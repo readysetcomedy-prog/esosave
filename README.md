@@ -307,7 +307,13 @@ Restoring into a different run reuses the same machinery: every recorded batch i
 target run, with item keys and crew row ids remapped, then pushed.
 
 Locked runs are detected from the state ESO returns and are cleared from the device after a
-configurable number of hours (default 0: cleared as soon as the lock is seen).
+configurable number of hours (default 0: cleared as soon as the lock is seen). A change ESO refused
+does not keep a run: a locked run can take no change, so it is cleared on the same schedule, and
+the 30-day clean-up applies whatever the run holds except changes still waiting to be sent.
+
+A refused save settles by itself once ESO takes a later save of the same fields (ESO's own screen
+saves again after an error): it is set aside and the run's log says so. Only fields no later save
+carried stay refused, and **Retry rejected** sends only those, never an older value over a newer one.
 
 ## What is verified and what is not
 
@@ -395,7 +401,8 @@ off a facesheet by Vision, to the extension through native messaging.
 ## Using it
 
 - The card in the bottom-left corner of every ESO page shows the state: green (signal OK, everything saved),
-  amber (no signal, or changes held), blue (pushing), red (logged out or ESO rejected a change). The
+  amber (no signal, or changes held), blue (pushing), red (logged out or ESO rejected a change on one
+  of the signed-in login's own runs that is not locked yet: what they can see in Details and act on). The
   "–" collapses it to just the logo with a coloured ring (and a count of held changes); tap the logo
   to expand. It stays collapsed through amber (no signal, changes held) and only expands by itself
   when it turns red.

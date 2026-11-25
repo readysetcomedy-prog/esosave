@@ -121,3 +121,12 @@ after each tab load and each acked save (and takes the answer when ESO's summary
 `esosave-val-err` / `esosave-val-warn` plus a `title`. Row issues (`ids` set) are skipped.
 Open setting `valHighlight`, on by default. The mock fakes `window.angular` for its fields.
 
+## Refused saves
+
+A refusal (`reject`, status `rejected`) is settled by `settleRejected` (inject.js) after each ack
+and when the stored runs are loaded: any of its ops whose address (keys resolved through the
+run's `keyMap`) a later acked batch carries is removed, and a refusal with none left becomes
+`dropped` with `settled: true`. The card's red count (`barState`) is only the login's own runs
+(`mine`) that are not locked, and `buildStatus().rejected` leaves locked runs out. A refusal never
+keeps a run on the device: `purgeLocked` (content.js) and `purge` (background.js) skip only runs
+with held changes or held sends.

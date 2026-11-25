@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.36';
+  const VERSION = '0.15.37';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -465,7 +465,29 @@
     batch.mappings = (j && Array.isArray(j.data)) ? j.data : [];
     applyMappings(run, batch.mappings);
     run.lastSavedAt = Date.now();
+    settleRejected(run);
     scheduleValidate(run, 1000);
+  }
+  // A refused save stops counting once ESO has taken a later save of the same fields: ESO's own
+  // screen saves again after an error, so the refusal no longer stands for anything missing. Only
+  // the fields no later save carried stay refused (and a retry sends only those, never older values
+  // over newer ones); a refusal with none left is dropped.
+  function settleRejected(run) {
+    if (!run.batches.some(b => b.status === 'rejected')) return 0;
+    const addr = (op) => op && typeof op.address === 'string' ? rewriteKeys(op.address, run.keyMap) : null;
+    const later = new Set();
+    let settled = 0, trimmed = 0;
+    for (let i = run.batches.length - 1; i >= 0; i--) {
+      const b = run.batches[i];
+      if (b.status === 'acked') { for (const op of b.ops || []) { const a = addr(op); if (a) later.add(a); } continue; }
+      if (b.status !== 'rejected' || !Array.isArray(b.ops)) continue;
+      const left = b.ops.filter(op => { const a = addr(op); return !a || !later.has(a); });
+      if (left.length === b.ops.length) continue;
+      if (left.length) { b.ops = left; trimmed++; continue; }
+      b.status = 'dropped'; b.settled = true; settled++;
+    }
+    if (settled) log(run, `${settled} earlier refused change${settled === 1 ? ' was' : 's were'} saved again since; nothing is missing from ${settled === 1 ? 'it' : 'them'}.`, 'good');
+    return settled + trimmed;
   }
   function reject(run, batch, res) {
     batch.status = 'rejected'; batch.error = summarize(res); batch.rejectedAt = Date.now();
@@ -1863,7 +1885,7 @@
       currentRecordId: S.currentRecordId, runs, lastEvent: S.lastEvent, lastView: S.lastView, user: S.user, userId: S.userId,
       held: runs.reduce((n, r) => n + r.counts.held + (r.pendingCreate ? 1 : 0) + r.sends.filter(x => x.status === 'held').length, 0),
       unsent: S.unsent || null,
-      rejected: runs.reduce((n, r) => n + r.counts.rejected, 0),
+      rejected: runs.reduce((n, r) => n + (r.locked ? 0 : r.counts.rejected), 0), // a locked run can take no change
       hasTemplates: !!(S.templates && S.templates.views && S.templates.views.Incident),
     };
   }
@@ -1899,6 +1921,7 @@
       if (type === 'init') {
         if (S.ready) return; // the stored state is merged once; a second copy would double every held batch
         mergeStored(payload.runs);
+        for (const run of Object.values(S.runs)) if (settleRejected(run)) persist(run);
         if (payload.templates && payload.templates.views) S.templates = payload.templates;
         if (payload.fieldDefs && typeof payload.fieldDefs === 'object') for (const [k, v] of Object.entries(payload.fieldDefs)) if (Array.isArray(v) && !S.fieldDefs[k]) S.fieldDefs[k] = v;
         if (payload.tabRequests && typeof payload.tabRequests === 'object') {

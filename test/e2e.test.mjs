@@ -181,12 +181,99 @@ test('a save ESO rejects turns the banner red and stays in the list; other saves
   await waitFor(async () => (await T.status()).rejected >= 1, { label: 'rejected' });
   const bar = await waitFor(async () => { const b = await T.bar(); return b && /bad/.test(b.cls) ? b : null; }, { label: 'bar red' });
   assert.match(bar.text, /REJECTED/);
-  await app(() => { window.app.edit('incident', 'incident.scene.callNature', 'fine now'); });
-  await waitFor(async () => (await T.record(id)).tree.incident.scene.callNature === 'fine now', { label: 'later save flowed' });
+  // a later save of another field flows, and the refusal stands: that field is still not on ESO
+  await app(() => { window.app.edit('incident', 'incident.scene.manualAddress.locationName', 'Other field'); });
+  await waitFor(async () => (await T.record(id)).tree.incident.scene.manualAddress?.locationName === 'Other field', { label: 'later save flowed' });
+  await sleep(300);
+  assert.equal((await T.status()).rejected, 1, 'a save of another field does not settle the refusal');
   await T.control({ rejectValue: null });
   await app((i) => window.postMessage({ __esosave: 'to-page', type: 'action', payload: { name: 'dropRejected', recordId: i } }, location.origin), id);
   await waitFor(async () => (await T.status()).rejected === 0, { label: 'dropped' });
   await waitFor(async () => /good/.test((await T.bar()).cls), { label: 'bar green again' });
+});
+
+test('a refused save settles by itself once ESO takes a later save of the same field', async () => {
+  const id = await app(() => window.app.recordId);
+  await T.control({ refuseAutosaves: 1 }); // an HTTP 500 from ESO, the refusal seen on the tablets
+  await app(() => { window.app.edit('narrative', 'narrative.narrative.text', 'first try'); });
+  await waitFor(async () => (await T.status()).rejected === 1, { label: 'refused' });
+  await waitFor(async () => { const b = await T.bar(); return b && /bad/.test(b.cls); }, { label: 'bar red' });
+  // ESO's screen saves the field again and ESO takes it: nothing is missing, so nothing is red
+  await app(() => { window.app.edit('narrative', 'narrative.narrative.text', 'second try'); });
+  await waitFor(async () => (await T.status()).rejected === 0, { label: 'settled' });
+  await waitFor(async () => /good/.test((await T.bar()).cls), { label: 'bar green again' });
+  const run = await T.run(id);
+  const b = run.batches.find(x => x.settled);
+  assert.ok(b && b.status === 'dropped', 'the refusal is set aside, not retried over the newer value');
+  assert.ok(run.log.some(l => /saved again since/.test(l.msg)), 'and the log says so');
+});
+
+test('a refusal keeps only the fields no later save carried, and a retry never puts an older value over a newer one', async () => {
+  const id = await freshRun();
+  await T.control({ rejectValue: 'PART' });
+  await app(() => { window.app.edit('incident', 'incident.scene.callNature', 'PART'); window.app.edit('incident', 'incident.scene.manualAddress.locationName', 'Keep me'); });
+  const refused = await waitFor(async () => (await T.run(id)).batches.find(b => b.status === 'rejected'), { label: 'refused' });
+  assert.equal(refused.ops.length, 2);
+  await T.control({ rejectValue: null });
+  await app(() => { window.app.edit('incident', 'incident.scene.callNature', 'newer'); });
+  await waitFor(async () => (await T.record(id)).tree.incident.scene.callNature === 'newer', { label: 'newer saved' });
+  const left = await waitFor(async () => { const b = (await T.run(id)).batches.find(x => x.status === 'rejected'); return b && b.ops.length === 1 ? b : null; }, { label: 'only the uncovered field stays refused' });
+  assert.equal(left.ops[0].address, 'incident.scene.manualAddress.locationName');
+  assert.equal((await T.status()).rejected, 1, 'still red: that field is not on ESO');
+  await app((i) => window.postMessage({ __esosave: 'to-page', type: 'action', payload: { name: 'retryRejected', recordId: i } }, location.origin), id);
+  await waitFor(async () => (await T.status()).rejected === 0, { label: 'retried' });
+  const tree = (await T.record(id)).tree.incident.scene;
+  assert.equal(tree.manualAddress.locationName, 'Keep me');
+  assert.equal(tree.callNature, 'newer', 'the retry did not put the refused value back');
+});
+
+test('a refusal a later save covered, stored from before, settles when the page loads', async () => {
+  const id = await freshRun();
+  await T.control({ rejectValue: 'OLD-REFUSAL' });
+  await app(() => { window.app.edit('incident', 'incident.scene.callNature', 'OLD-REFUSAL'); });
+  await waitFor(async () => (await T.storage())['run:' + id]?.batches?.some(b => b.status === 'rejected'), { label: 'refusal stored' });
+  await T.control({ rejectValue: null });
+  // the stored run as an older version left it: the refused save, then an accepted save of the same field
+  const stored = (await T.storage())['run:' + id];
+  const refused = stored.batches.find(b => b.status === 'rejected');
+  stored.batches.push({ ...refused, seq: stored.nextSeq, status: 'acked', error: null, ops: refused.ops.map(o => ({ ...o, value: 'taken later' })) });
+  stored.nextSeq++;
+  await T.setStorage({ ['run:' + id]: stored });
+  await T.page.goto(T.url);
+  await waitFor(() => T.page.evaluate(() => !!window.__esosave), { label: 'interceptor' });
+  await waitFor(async () => { const r = await T.run(id); return r && r.batches.some(b => b.settled) && !r.batches.some(b => b.status === 'rejected'); }, { label: 'settled on load' });
+  await waitFor(async () => !(await T.storage())['run:' + id].batches.some(b => b.status === 'rejected'), { label: 'settled in storage' });
+});
+
+test('the red card counts only refusals the login can act on: not another login\'s runs, not a locked run', async () => {
+  const id = await freshRun();
+  await T.control({ rejectValue: 'NOT-HERS' });
+  await app(() => { window.app.edit('incident', 'incident.scene.callNature', 'NOT-HERS'); });
+  await waitFor(async () => (await T.status()).rejected >= 1, { label: 'refused' });
+  await T.control({ rejectValue: null });
+  // another login on the same tablet, on a run of her own: his refusal is not hers to clear
+  await T.control({ userName: 'SMITH, JANE', userId: 'person-j' });
+  await freshRun();
+  await waitFor(() => T.page.evaluate(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'SMITH, JANE'), { label: 'her name on the card' });
+  assert.ok((await T.status()).rejected >= 1, 'the refusal is still on the device');
+  await waitFor(async () => /good/.test((await T.bar()).cls), { label: 'her card is not red' });
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+  // his own run, locked: it can take no change, so its refusal no longer turns his card red
+  await T.page.goto(T.url);
+  await waitFor(() => T.page.evaluate(() => !!window.__esosave), { label: 'interceptor' });
+  await app((i) => window.app.use(i), id);
+  await waitFor(async () => { const b = await T.bar(); return b && /bad/.test(b.cls); }, { label: 'his card red' });
+  await app(() => window.app.lock());
+  await waitFor(async () => (await T.status()).runs.find(x => x.recordId === id)?.locked, { label: 'locked seen' });
+  await waitFor(async () => (await T.status()).rejected === 0, { label: 'a locked run is not counted' });
+  await waitFor(async () => !/bad/.test((await T.bar()).cls), { label: 'card not red' });
+  // and the refusal does not keep the locked run on the device past the retention window
+  await waitFor(async () => (await T.storage())['run:' + id]?.locked, { label: 'lock stored' });
+  const stored = (await T.storage())['run:' + id];
+  assert.ok(stored.batches.some(b => b.status === 'rejected'), 'the refusal is still on the run');
+  await T.setStorage({ settings: { purgeHoursAfterLock: 0 }, ['run:' + id]: { ...stored, lockedAt: Date.now() - 11 * 60 * 1000 } });
+  await T.page.goto(T.url);
+  await waitFor(async () => !(await T.storage())['run:' + id], { label: 'locked run with a refusal purged' });
 });
 
 test('restore: push a whole recorded run into a brand-new run, crew and item keys remapped', async () => {

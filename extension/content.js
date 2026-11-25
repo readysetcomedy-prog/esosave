@@ -133,8 +133,10 @@
     const hours = Number(settings.purgeHoursAfterLock);
     const cutoff = Date.now() - Math.max(0, hours) * 3600 * 1000;
     const stale = Date.now() - 30 * 24 * 3600 * 1000;
+    // A refused change does not keep a run: once locked, the run can take no change, and a refusal
+    // would otherwise keep it (and its signature images) on the device for good.
     const dead = Object.values(runs).filter(r => {
-      if (r.batches.some(b => b.status === 'held' || b.status === 'rejected')) return false;
+      if (r.batches.some(b => b.status === 'held')) return false;
       if ((r.sends || []).some(x => x.status === 'held')) return false;
       if (r.locked && r.lockedAt && r.lockedAt <= Math.min(cutoff, Date.now() - 10 * 60 * 1000)) return true;
       if (!r.batches.length && !r.pendingCreate) return true;
@@ -256,6 +258,9 @@
   let facilities = null; // ESO's saved facilities, from its configuration bundle
   let facilityTypes = null; // ESO's location and destination type tables, kept from the last bundle seen
   let panelOpen = false;
+  // a run is its crew's: listed for any login on its personnel list. A run whose crew is not
+  // known yet falls back to the login that first worked it on this tablet.
+  const mine = (r) => !user || (r.crewIds && r.crewIds.length ? !!userId && r.crewIds.includes(userId) : !r.owner || r.owner === user);
   let host, shadow, bar, panel;
   const fmtTime = (t) => t ? new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '';
   const fmtWhen = (t) => t ? new Date(t).toLocaleString([], { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
@@ -445,7 +450,9 @@
     const cur = s.runs.find(r => r.recordId === s.currentRecordId);
     const num = cur && cur.incidentNumber ? cur.incidentNumber : null;
     const held = s.held ? `${s.held} change${s.held === 1 ? '' : 's'} held on this device` : '';
-    if (s.rejected) return { cls: 'bad', title: 'ESO REJECTED a save', msg: `${s.rejected} change${s.rejected === 1 ? '' : 's'} not accepted. Tap for details.`, num, btn: 'Details' };
+    // only refusals the login can see in Details and act on: their own runs, not yet locked
+    const rejected = s.runs.filter(r => mine(r) && !r.locked).reduce((n, r) => n + r.counts.rejected, 0);
+    if (rejected) return { cls: 'bad', title: 'ESO REJECTED a save', msg: `${rejected} change${rejected === 1 ? '' : 's'} not accepted. Tap for details.`, num, btn: 'Details' };
     if (s.loggedOut) return { cls: 'bad', title: 'LOGGED OUT of ESO', msg: s.held ? held + '. Will push after you log in.' : 'Log in again to keep saving.', num, btn: 'Details' };
     if (!s.online) return { cls: 'warn', title: 'NO SIGNAL', msg: s.held ? held + '. Keep working.' : 'Keep working. Changes are being kept here.', num, btn: s.held ? 'Push now' : null };
     if (s.pushing) return { cls: 'info', title: 'Pushing to ESO…', msg: held, num };
@@ -511,9 +518,6 @@
     const all = await sget(null);
     const parts = [];
     parts.push(`<h1><span>ESO Save <span class="muted" style="font-weight:400;font-size:11px">v${esc(api.runtime.getManifest().version)}</span></span><span class="x" data-act="close">×</span></h1>`);
-    // a run is its crew's: listed for any login on its personnel list. A run whose crew is not
-    // known yet falls back to the login that first worked it on this tablet.
-    const mine = (r) => !user || (r.crewIds && r.crewIds.length ? !!userId && r.crewIds.includes(userId) : !r.owner || r.owner === user);
     const nRuns = s.runs.filter(r => (r.counts.total || r.pendingCreate) && mine(r)).length;
     parts.push(`<div class="muted">${s.online ? 'Signal OK' : 'NO SIGNAL'}${s.loggedOut ? ' · logged out' : ''}${s.pushing ? ' · pushing' : ''} · ${nRuns} run${nRuns === 1 ? '' : 's'} on this device` +
       `${user ? ` · signed in as <b>${esc(user)}</b>` : ''}` +
