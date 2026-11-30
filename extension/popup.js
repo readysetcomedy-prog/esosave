@@ -38,4 +38,24 @@ async function exportRuns(ids) {
   const a = document.createElement('a'); a.href = url; a.download = `esosave-${String(name).replace(/[^\w.-]+/g, '_')}.json`; document.body.appendChild(a); a.click(); a.remove();
 }
 document.getElementById('export').addEventListener('click', () => exportRuns(null));
+// Capture: Chrome (a tab picture needs captureVisibleTab); the background script gathers it
+function stamp(d) { const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }
+if (api.tabs && typeof api.tabs.captureVisibleTab === 'function') {
+  document.getElementById('capbox').hidden = false;
+  document.getElementById('capture').addEventListener('click', async (e) => {
+    const btn = e.target, msg = document.getElementById('capmsg');
+    btn.disabled = true; msg.textContent = 'Capturing…';
+    try {
+      const [tab] = await new Promise(res => api.tabs.query({ active: true, currentWindow: true }, res));
+      if (!tab) throw new Error('no tab is open');
+      const cap = await new Promise(res => api.runtime.sendMessage({ type: 'captureTab', tab: { id: tab.id, windowId: tab.windowId, url: tab.url, title: tab.title } }, res));
+      if (!cap || cap.error) throw new Error(cap && cap.error || 'no answer');
+      const name = `esosave-capture-${stamp(new Date())}.json`;
+      const url = URL.createObjectURL(new Blob([JSON.stringify(cap, null, 1)], { type: 'application/json' }));
+      const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      msg.textContent = cap.page ? `Saved ${name}` : `Saved ${name} (no page: ${cap.pageError})`;
+    } catch (err) { msg.textContent = 'Could not capture: ' + (err && err.message || err); }
+    btn.disabled = false;
+  });
+}
 render();

@@ -421,6 +421,14 @@ off a facesheet by Vision, to the extension through native messaging.
   - **Log** — what happened to each save, and the signature images kept as a backup.
   - **Clear** — remove the run from the device.
 - The toolbar icon shows the number of held changes and offers export/clear when ESO is not open.
+- **Capture for support** (toolbar popup, Chrome): with the ESO tab in front, **Capture this tab**
+  saves one file, `esosave-capture-<date>-<time>.json`, to Downloads. It holds a picture of the tab,
+  the page as it is at that moment (what is typed in it, ESO Save's card and any same-origin frames;
+  elements not on screen are marked `data-capture-unseen`), the card's state, the page side's last
+  300 log lines, its last 200 requests to ESO (with what was sent and what ESO answered for every
+  refusal or error), the page's script errors, and the extension's storage without signature
+  images or each tab's cached copy. It holds what is on the screen, patient details included, and
+  never the session's token.
 
 ## Privacy
 

@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "ESO Save",
-  "version": "0.15.37",
+  "version": "0.15.38",
   "description": "Keeps every ESO EHR change on this device until ESO confirms it saved. Warns on lost signal and restores runs.",
   "permissions": [
     "storage",
     "unlimitedStorage",
     "alarms",
     "nativeMessaging",
-    "tabs"
+    "tabs",
+    "activeTab"
   ],
   "host_permissions": [
     "https://www.esosuite.net/*",

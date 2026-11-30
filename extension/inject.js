@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.37';
+  const VERSION = '0.15.38';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -100,7 +100,12 @@
     userId: null,                // and their agency person id, the same id the crew list uses
     lastProbeAt: 0,
     rejectedSeen: false,
+    // for a support capture (Capture in the toolbar popup): the latest of each, oldest first
+    trail: [],                   // every log line, of every run and none
+    net: [],                     // every request that went to ESO
+    errors: [],                  // the page's script errors
   };
+  const keepLast = (list, item, n) => { list.push(item); if (list.length > n) list.splice(0, list.length - n); };
 
   // ------------------------------------------------------------------ utils
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() :
@@ -151,6 +156,7 @@
 
   function log(run, msg, level = 'info') {
     const entry = { ts: Date.now(), msg, level };
+    keepLast(S.trail, { ...entry, recordId: run ? run.recordId : null }, 300);
     if (run) { run.log.push(entry); if (run.log.length > 400) run.log.splice(0, run.log.length - 400); persist(run); }
     S.lastEvent = { ...entry, recordId: run ? run.recordId : null };
     emit();
@@ -260,8 +266,20 @@
   }
 
   // ------------------------------------------------------------------ raw requests (never intercepted)
+  // A refusal's or an error page's text is kept (cut short) so a capture shows what ESO said.
+  function noteRequest(method, url, body, started, res) {
+    const bad = res.netError || res.status >= 400 || /"result"\s*:\s*"(?!Success")/.test(res.text.slice(0, 300));
+    const cut = (t) => typeof t === 'string' ? (t.length > 4000 ? t.slice(0, 4000) + `…[${t.length} chars]` : t) : (t == null ? null : `[${Object.prototype.toString.call(t).slice(8, -1)}]`);
+    keepLast(S.net, {
+      at: started, ms: Date.now() - started, method: String(method).toUpperCase(), url: relUrl(url), status: res.status, netError: res.netError,
+      contentType: res.contentType, sent: typeof body === 'string' ? body.length : (body == null ? 0 : null), got: res.text.length,
+      ...(bad ? { request: cut(body), response: cut(res.text) } : {}),
+    }, 200);
+  }
   function rawRequest({ method, url, headers, body, timeout }) {
-    return new Promise((resolve) => {
+    const started = Date.now();
+    return new Promise((resolve0) => {
+      const resolve = (res) => { try { noteRequest(method, url, body, started, res); } catch (e) { /* never in the way */ } resolve0(res); };
       let r;
       try {
         r = new RealXHR();
@@ -1878,6 +1896,17 @@
       tplFilled: run.tplFilled || null,
     };
   }
+  // What a support capture takes from the page side; never the session's token.
+  function captureState() {
+    return {
+      version: VERSION, online: S.online, loggedOut: S.loggedOut, pushing: S.pushing, ready: S.ready, hasToken: !!S.xsrf,
+      currentRecordId: S.currentRecordId, lastView: S.lastView, lastEvent: S.lastEvent, user: S.user, userId: S.userId,
+      settings: S.settings, attachTag: S.attachTag, learnedTabs: Object.keys(S.tabRequests || {}),
+      trail: S.trail, net: S.net, errors: S.errors,
+    };
+  }
+  addEventListener('error', (e) => keepLast(S.errors, { at: Date.now(), msg: String(e.message || e.type), src: e.filename ? relUrl(e.filename) + ':' + e.lineno + ':' + e.colno : null, stack: e.error && e.error.stack ? String(e.error.stack).slice(0, 2000) : null }, 50));
+  addEventListener('unhandledrejection', (e) => keepLast(S.errors, { at: Date.now(), msg: 'Unhandled rejection: ' + String(e.reason && e.reason.message || e.reason), stack: e.reason && e.reason.stack ? String(e.reason.stack).slice(0, 2000) : null }, 50));
   function buildStatus() {
     const runs = Object.values(S.runs).map(summary).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
     return {
@@ -1955,6 +1984,7 @@
         else if (a.name === 'attachTag') { S.attachTag = a.recordId && a.label ? { recordId: a.recordId, label: String(a.label), type: a.type || null, replace: !!a.replace, at: Date.now() } : null; }
         else if (a.name === 'attachUpload') { uploadScan(a); }
         else if (a.name === 'cadInUse') { cadInUse(a); }
+        else if (a.name === 'capture') { post('event', { name: 'capture', id: a.id, state: captureState() }); }
         else if (a.name === 'fillFacesheet') { fillFacesheet(a); }
         else if (a.name === 'fillTemplate') { fillTemplate(a); }
       }

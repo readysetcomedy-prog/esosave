@@ -2792,3 +2792,34 @@ test('New Record: ESO\'s button is greyed out and dead for everyone, the owner i
     await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
   }
 });
+
+test('Capture: one file with the page as it is, the card, the page side\'s log, requests and errors, and storage without signatures or the token', async () => {
+  const id = await freshRun();
+  await T.control({ rejectValue: 'CAPTURE-ME' });
+  await app(() => { window.app.edit('incident', 'incident.scene.callNature', 'CAPTURE-ME'); });
+  await waitFor(async () => (await T.status()).rejected >= 1, { label: 'refused' });
+  await T.control({ rejectValue: null });
+  await app((i) => window.postMessage({ __esosave: 'to-page', type: 'action', payload: { name: 'dropRejected', recordId: i } }, location.origin), id);
+  await T.page.evaluate(() => { setTimeout(() => { throw new Error('boom for the capture'); }, 0); });
+  await sleep(200);
+  const cap = await T.sw.evaluate(async (url) => {
+    const [tab] = await chrome.tabs.query({ url: url + '*' });
+    return captureTab({ id: tab.id, windowId: tab.windowId, url: tab.url, title: tab.title });
+  }, T.url);
+  assert.equal(cap.kind, 'esosave-capture');
+  assert.ok(cap.screenshot || cap.screenshotError, 'a picture, or why there is none');
+  assert.ok(cap.page, 'the page answered: ' + cap.pageError);
+  assert.match(cap.page.html, /^<!doctype html>/);
+  assert.match(cap.page.html, /id="esosave-host"[^>]*><template shadowrootmode="open">/, 'the card\'s own DOM is in');
+  assert.equal(cap.page.card.status.currentRecordId, id);
+  const side = cap.page.pageSide;
+  assert.ok(side.trail.some(l => /REJECTED/.test(l.msg)), 'the log');
+  const refused = side.net.find(n => n.status === 400 && /autosave/i.test(n.url));
+  assert.ok(refused && /Rejected value CAPTURE-ME/.test(refused.response) && /CAPTURE-ME/.test(refused.request), 'a refusal keeps what was sent and what ESO said');
+  assert.ok(side.net.some(n => n.status === 200 && !('response' in n)), 'a request that went through keeps no body');
+  assert.ok(side.errors.some(e => /boom for the capture/.test(e.msg)), 'page errors');
+  const stored = cap.storage['run:' + id];
+  assert.ok(stored && Array.isArray(stored.views), 'a run without its cached tabs');
+  for (const [k, v] of Object.entries(cap.storage)) if (k.startsWith('sigs:')) assert.match(v, /signature images left out/);
+  assert.ok(!/"xsrf"/.test(JSON.stringify(cap)), 'never the session token');
+});

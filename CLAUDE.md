@@ -85,6 +85,11 @@ write the app's own autosave ops (`sendSynthetic`), and those re-read the tab af
 
 ## Data that may leave the device
 
+A support capture (toolbar popup, `captureTab` in background.js, `snapshotHtml` and the
+`capture` message in content.js, `captureState`/`noteRequest` in inject.js) is a file saved on the
+computer, handed over by the person; it leaves out signature images, each run's cached `views`
+and the session token (`S.xsrf`), and keeps request and response text only for refusals and
+errors. When debugging something on ESO's page, ask for a capture rather than outer HTML.
 Only the open settings go to the table (`supabase/esosave_users.sql`); which runs a login may see
 is decided on the tablet from each run's crew list. Recorded runs, signature images, field definitions, the emailed
 map and the Not sent list never do. The Supabase Management token lives in `.env.local`

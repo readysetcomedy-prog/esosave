@@ -18,6 +18,35 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   } catch (e) { done({ native: false, error: String(e && e.message || e) }); }
   return true;
 });
+// Support capture (Capture in the toolbar popup): everything needed to see what happened on the
+// open ESO tab, in one file saved on this computer. Signature images, the cached copies of each
+// tab and the session's token stay out; what is on the screen, patient details included, is in.
+async function captureTab(tab) {
+  const out = { kind: 'esosave-capture', capturedAt: new Date().toISOString(), extensionVersion: api.runtime.getManifest().version, userAgent: navigator.userAgent, tab: { url: tab.url || null, title: tab.title || null } };
+  try {
+    out.screenshot = await new Promise((res, rej) => api.tabs.captureVisibleTab(tab.windowId, { format: 'png' }, (d) => { const e = api.runtime.lastError; if (e || !d) rej(e || new Error('no image')); else res(d); }));
+  } catch (e) { out.screenshot = null; out.screenshotError = String(e && e.message || e); }
+  out.page = await new Promise((res) => {
+    const t = setTimeout(() => res(null), 15000);
+    try { api.tabs.sendMessage(tab.id, { type: 'capture' }, { frameId: 0 }, (r) => { void api.runtime.lastError; clearTimeout(t); res(r || null); }); } catch (e) { clearTimeout(t); res(null); }
+  });
+  if (!out.page) out.pageError = 'ESO Save is not on this tab (open ESO and try again), or the page did not answer.';
+  const all = await new Promise(res => api.storage.local.get(null, v => res(v || {})));
+  out.storage = {};
+  for (const [k, v] of Object.entries(all)) {
+    if (k.startsWith('sigs:')) { out.storage[k] = `[${Array.isArray(v) ? v.length : 0} signature images left out]`; continue; }
+    let val = v;
+    if (k.startsWith('run:') && v && typeof v === 'object') { const { views, ...rest } = v; val = { ...rest, views: Object.keys(views || {}) }; }
+    const size = JSON.stringify(val === undefined ? null : val).length;
+    out.storage[k] = size > 300000 ? `[${size} characters left out]` : val;
+  }
+  return out;
+}
+api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.type !== 'captureTab' || !msg.tab) return;
+  captureTab(msg.tab).then(sendResponse, (e) => sendResponse({ kind: 'esosave-capture', error: String(e && e.message || e) }));
+  return true;
+});
 // After a scan, iOS's own "◀ Safari" link returns to the tab the scan left from; should the run
 // ever come back in a second tab on the same page, the other one is closed so tabs do not pile up.
 api.runtime.onMessage.addListener((msg, sender) => {

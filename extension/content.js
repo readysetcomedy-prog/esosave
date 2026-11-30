@@ -198,7 +198,7 @@
       if (panelOpen && (panelView === 'settings' || panelView === 'management')) renderPanel(); layoutQuick();
     } else if (type === 'event' && payload && payload.name === 'attached') {
       onAttached(payload);
-    } else if (type === 'event' && payload && payload.name === 'cadInUse') {
+    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture')) {
       const w = pageWaits.get(payload.id); if (w) { pageWaits.delete(payload.id); w(payload); }
     } else if (type === 'event' && payload && payload.name === 'attachStart') {
       onAttachStart(payload);
@@ -2576,6 +2576,52 @@
   function pageAsk(name, payload, timeout) {
     return new Promise(res => { const id = 'q' + (++pageAskN); pageWaits.set(id, res); toPage('action', { name, ...payload, id }); setTimeout(() => { if (pageWaits.has(id)) { pageWaits.delete(id); res(null); } }, timeout || 20000); });
   }
+  // ---- support capture: the toolbar popup's Capture asks the top frame for the page as it is
+  // (with what is typed in it, the card's own shadow DOM and same-origin frames), the card's state
+  // and the page side's log, requests and errors. It is saved as a file on this computer only.
+  function snapshotHtml(doc) {
+    const VOID = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
+    const text = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const attr = (t) => { t = String(t); if (t.length > 2000) t = t.slice(0, 200) + `…[${t.length} chars]`; return t.replace(/&/g, '&amp;').replace(/"/g, '&quot;'); };
+    const out = [];
+    const kids = (n) => { for (let c = n.firstChild; c; c = c.nextSibling) walk(c); };
+    const walk = (n) => {
+      if (n.nodeType === 3) { out.push(text(n.data)); return; }
+      if (n.nodeType !== 1) return;
+      const tag = n.localName;
+      const at = [];
+      for (const a of n.attributes) if (!(tag === 'input' && /^(value|checked)$/.test(a.name)) && !(tag === 'option' && a.name === 'selected')) at.push(` ${a.name}="${attr(a.value)}"`);
+      // the state on screen, not only what the markup started with
+      if (tag === 'input') { if (n.type !== 'password' && n.type !== 'file') at.push(` value="${attr(n.value)}"`); if (n.checked) at.push(' checked'); }
+      if (tag === 'option' && n.selected) at.push(' selected');
+      if (n.hidden || (n.getClientRects && !n.getClientRects().length && tag !== 'template' && tag !== 'head' && !/^(script|style|meta|link|title)$/.test(tag))) at.push(' data-capture-unseen');
+      out.push(`<${tag}${at.join('')}>`);
+      if (VOID.test(tag)) return;
+      if (n.shadowRoot) { out.push('<template shadowrootmode="open">'); kids(n.shadowRoot); out.push('</template>'); }
+      if (tag === 'script') out.push(n.src ? '' : `/* ${n.textContent.length} chars left out */`);
+      else if (tag === 'textarea') out.push(text(n.value));
+      else if (tag === 'template') kids(n.content);
+      else if (tag === 'iframe') { let d = null; try { d = n.contentDocument; } catch (e) { /* another origin */ } if (d && d.documentElement) { out.push('<template data-capture-frame>'); walk(d.documentElement); out.push('</template>'); } }
+      else kids(n);
+      out.push(`</${tag}>`);
+    };
+    walk(doc.documentElement);
+    return '<!doctype html>\n' + out.join('');
+  }
+  if (window.top === window) api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (!msg || msg.type !== 'capture') return;
+    (async () => {
+      const page = await pageAsk('capture', {}, 5000);
+      let html = null, htmlError = null;
+      try { html = snapshotHtml(document); } catch (e) { htmlError = String(e && e.message || e); }
+      sendResponse({
+        url: location.href, title: document.title, viewport: { width: innerWidth, height: innerHeight, scrollX, scrollY, dpr: devicePixelRatio },
+        html, htmlError, pageSide: page ? page.state : null,
+        card: { status: lastStatus, user, userId, settings, panelOpen, panelView, nativeScanner, pendingScan },
+      });
+    })();
+    return true;
+  });
   async function gateCad(btn, incident) {
     const run = currentRun();
     // first: a run number already on another run is never imported again (a second patient on
