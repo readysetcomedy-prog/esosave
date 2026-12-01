@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.44';
+  const VERSION = '0.15.45';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -846,6 +846,18 @@
     if (!lists || !lists['UDL.LOCATIONS']) return;
     bundleSeen = ver ? ver[1] : String(Date.now());
     const vals = (k) => (lists[k] && Array.isArray(lists[k].values)) ? lists[k].values : [];
+    try {
+      const size = (v) => Array.isArray(v) ? `array(${v.length})` : v && typeof v === 'object' ? `object(${Object.keys(v).length})` : typeof v;
+      const cut = (v) => { const t = JSON.stringify(v); return t.length > 2500 ? t.slice(0, 2500) + '…' : t; };
+      const reg = vals('UDL.FLOWCHARTTREATMENTREGISTRY');
+      S.bundleShape = {
+        keys: Object.fromEntries(Object.keys(j).map(k => [k, size(j[k])])),
+        treatmentKeys: Object.fromEntries(Object.keys(j).filter(k => /flowchart|treatment|shelf|form/i.test(k)).map(k => [k, cut(j[k])])),
+        treatmentLists: Object.keys(lists).filter(k => /FLOWCHART|TREATMENT/i.test(k)).map(k => `${k} (${vals(k).length})`),
+        registry: reg.filter(x => x && x.isMedication).slice(0, 2).concat(reg.filter(x => x && !x.isMedication).slice(0, 10)).map(cut),
+        registryNames: reg.filter(x => x && !x.isMedication).map(x => x.itemName),
+      };
+    } catch (e) { /* only for a capture */ }
     S.facilities = {
       at: Date.now(),
       items: vals('UDL.LOCATIONS').filter(x => x && x.itemId && x.itemName).map(x => ({ id: x.itemId, name: x.itemName, typeId: x.locationTypeId || null, city: x.city || null })),
@@ -1919,6 +1931,7 @@
       restoredFrom: run.restoredFrom, counts, pages, log: run.log.slice(-60), times: run.times || null, dates: run.dates || null,
       sends: (run.sends || []).map(x => ({ kind: x.kind, status: x.status, destinationName: x.destinationName, ts: x.ts })), emailedAt: run.emailedAt || null,
       lists: run.lists || null, owner: run.owner || null, crewIds: (run.crew || []).map(c => c && c.personnelId).filter(Boolean),
+      crew: (run.crew || []).filter(c => c && c.itemId).map(c => ({ itemId: c.itemId, name: `${c.lastName || ''}, ${c.firstName || ''}`.replace(/^, |, $/g, '').trim() || 'Crew' })),
       crewCerts: (run.crew || []).filter(c => c && c.personnelId).map(c => ({ id: c.personnelId, cert: c.certification || null })),
       hasViews: Object.keys(run.views).length, hasCrew: !!(run.crew && run.crew.length),
       attachments: (run.attachments || []).map(a => ({ itemId: a.itemId, name: a.name, description: a.description })),
@@ -1931,7 +1944,7 @@
       version: VERSION, online: S.online, loggedOut: S.loggedOut, pushing: S.pushing, ready: S.ready, hasToken: !!S.xsrf,
       currentRecordId: S.currentRecordId, lastView: S.lastView, lastEvent: S.lastEvent, user: S.user, userId: S.userId,
       settings: S.settings, attachTag: S.attachTag, learnedTabs: Object.keys(S.tabRequests || {}),
-      trail: S.trail, net: S.net, errors: S.errors,
+      trail: S.trail, net: S.net, errors: S.errors, bundleShape: S.bundleShape || null,
     };
   }
   addEventListener('error', (e) => keepLast(S.errors, { at: Date.now(), msg: String(e.message || e.type), src: e.filename ? relUrl(e.filename) + ':' + e.lineno + ':' + e.colno : null, stack: e.error && e.error.stack ? String(e.error.stack).slice(0, 2000) : null }, 50));

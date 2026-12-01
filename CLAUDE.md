@@ -116,9 +116,20 @@ unanswered questions and entry fields it names are outlined (`.need`). A vital's
 Unable-to-obtain fields are `VITAL_PN` (`vitals.vitalSigns.<name>PertinentNegativeId`, refs
 `VITALS<NAME>PERTINENTNEGATIVEID`, beside the groups and not under them; from ESO's own Unable to
 Obtain shelf, captured 2026-12-01): each is drawn after the field it stands in for, and
-`quickUtoAll` is the shelf's Mark All. The shape of `constraints` in ESO's field list is not
-known yet: a capture from 0.15.43 on carries the catalog's fields (`f.c` holds a field's
-constraints as given). The owner's rule for this form: fewer questions, less on
+`quickUtoAll` is the shelf's Mark All. A PN is drawn as one UTO button (`data-utobtn`, reasons
+on a tap, `modal.utoOpen`) and dropped as soon as its field has a value. ESO's field list gives
+`constraints` as `{ numberRange: { max, min, precision }, regex: { pattern }, length: { max } }`
+(`f.c`; `quickLimit`, `limitOk` hold the pad and typing to them; `OWN_LIMITS` where ESO gives
+none, the pain scale). `vitalNeeds` is what ESO's validation summary asked of a vital (captured
+2026-12-01: AVPU, GCS selection, respiration rate; with one pressure the other and the method;
+also "Additional Vitals Set required" on the run). `quickOrdinary` / `quickGcs15` set the usual
+findings by ESO's own names. A treatment's 241 fields are flat in the field list and most of
+its choice fields carry no list (their choices are the treatment's own, not learned yet):
+`quickTreatBody` asks medication or procedure (`e.med`), shows `TREAT_MED` / `TREAT_COMMON`
+first and the rest under `TREAT_GROUPS`, leaves out choice fields without a list (`tappable`),
+and offers the run's crew for `provider` (a crew row's `itemId`). `S.bundleShape` (in a
+capture's `pageSide`) records the configuration bundle's top-level keys and raw registry
+entries, to learn how ESO ties a treatment to its fields and lists. The owner's rule for this form: fewer questions, less on
 the page, no scrolling where it can be helped; ask nothing that is known or does not apply. Locks are not applied there (`lockedHere`). The draft is
 `qpcr:<recordId>` (`v: 3`, with `facts` from `quickFacts`, the narrative's inputs; saved after
 every change; removed with its run, or after 30 days). `quickSend` posts the same `fillTemplate`

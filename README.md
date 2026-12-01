@@ -201,8 +201,22 @@ to bad signal or a hung page.
   every choice in alphabetical order to search and tap, with Done kept in view; history,
   allergies and home medications are picked that way, all that apply, each pick an entry; a
   number has a pad above its box (0-9, ← and C); Yes/No is two bubbles. A vital is laid out in
-  its groups, each Unable to obtain right after what it stands in for (and one button at the top,
-  **Unable to obtain…**, gives one reason to everything not measured, as ESO's Mark All does); the Glasgow scores are numbers with a word
+  its groups. Each thing has one small **UTO** button with what it stands in for; its reasons
+  show when it is tapped, and once a value is entered the UTO is gone (a value and an Unable to
+  obtain are never both kept), back again if the value is erased. One button at the top,
+  **Unable to obtain…**, gives one reason to everything not measured, as ESO's Mark All does;
+  **Ordinary** sets a regular strong pulse, pain 0 on the numeric scale, alert, Glasgow 15 and
+  normal for the patient; **15** on the Glasgow box sets the three scores. A number goes no
+  further than ESO takes (its own limits from its field list, shown in the empty box; pain stops
+  at 10). What ESO's validation asks of every vital (AVPU, the Glasgow scores, a respiration
+  rate, and with one pressure the other and the method) is outlined in red until it is there or
+  marked unable to obtain, and a vital still missing some is red on the tab. A treatment starts
+  with what was done, **A medication** or **A procedure**, chosen from ESO's list of that kind;
+  then only what goes with it shows (dose, measure, route and indications for a medication; who
+  did it, from the crew on the run; response, complications, comments), with the rest behind a
+  few named groups. Choice fields whose choices are the treatment's own (a site, a size, a
+  device) are not offered yet. Entries are named by their number ("Vital 2", "Treatment 1 ·
+  Oxygen"), on the tab and where a copy is offered; the Glasgow scores are numbers with a word
   above each; what only matters once something else is entered (a method, a rhythm) shows only
   then; a pediatric score is not shown for an adult, and with no injury the injury findings and
   scores leave the assessment and the vitals. An entry's time follows its stretch: while the

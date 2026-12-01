@@ -412,6 +412,7 @@
     .tplwin .qtime { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid #e2e8f0; } .tplwin .qtime input { font: inherit; font-size: 17px; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; }
     .tplwin .more { border: 1px dashed #64748b; background: #f8fafc; color: #0f172a; }
     .tplwin .morelist { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0; }
+    .tplwin .chip.need { border: 2px solid #dc2626; background: #fef2f2; color: #7f1d1d; }
     .tplwin .chip { border: 1px solid #86efac; background: #f0fdf4; color: #14532d; border-radius: 10px; padding: 8px 12px; font: inherit; font-weight: 600; cursor: pointer; text-align: left; } .tplwin .chip.sent { border-color: #cbd5e1; background: #f1f5f9; color: #475569; }
     .tplwin .qmodal { position: absolute; inset: 0; z-index: 10; background: rgba(15,23,42,.55); display: flex; align-items: flex-start; justify-content: center; padding: 20px 12px; }
     .tplwin .qcard { background: #fff; border: 0; border-radius: 14px; width: 100%; max-width: 860px; max-height: 100%; overflow: auto; margin: 0; padding: 4px 16px 16px; box-sizing: border-box; }
@@ -3168,7 +3169,7 @@
     };
     for (const r of roots) content += rootBlock(r);
     // one entry's own fields, for the Quick PCR's entry window
-    const itemBody = (it, i) => it.kind === 'assessment' ? assessmentUi(it) : it.kind === 'vital' ? quickVitalBody(it, i, fieldRow) : groupedRows(memberFields(it.root).filter(m => !(it.kind === 'vital' && /vitalSignDateTime|softDeleted/.test(m.rel))), it, i, fieldRow, it.kind);
+    const itemBody = (it, i) => it.kind === 'assessment' ? assessmentUi(it) : it.kind === 'vital' ? quickVitalBody(it, i, fieldRow) : it.kind === 'treatment' && quick ? quickTreatBody(it, i, fieldRow) : groupedRows(memberFields(it.root).filter(m => !(it.kind === 'vital' && /vitalSignDateTime|softDeleted/.test(m.rel))), it, i, fieldRow, it.kind);
     if (quick) content = quickContent();
     else if (!content) content = '<div class="muted">Nothing on this tab can be templated.</div>';
     const nf = Object.keys(ed.fields).length, ni = ed.items.length;
@@ -3847,7 +3848,7 @@
     for (const root of bar) {
       const kind = catalog.items[root];
       if (LISTED.includes(kind)) { const its = ed.items.filter(it => it.root === root); if (its.length) chips.push(`<button class="chip ${its.every(it => it.sent) ? 'sent' : ''}" data-openlist="${esc(root)}">${esc(ADD_LABEL[kind] || kind)}: ${esc(its.map(itemTitle).join(', '))}</button>`); continue; }
-      ed.items.forEach((it, i) => { if (it.root === root && it.ph === qk.step) chips.push(`<button class="chip ${it.sent ? 'sent' : ''}" data-openitem="${i}">${esc(it.kind === 'vital' ? 'Vital · ' : '')}${esc(quickSummary(it))}${it.sent ? ' · sent' : ''}</button>`); });
+      ed.items.forEach((it, i) => { if (it.root === root && it.ph === qk.step) chips.push(`<button class="chip ${it.sent ? 'sent' : it.kind === 'vital' && vitalNeeds(it).length ? 'need' : ''}" data-openitem="${i}"${!it.sent && it.kind === 'vital' && vitalNeeds(it).length ? ' title="ESO expects more in this vital: open it, what is missing is outlined in red"' : ''}>${esc(TIMED.includes(it.kind) ? quickName(it) : quickSummary(it))}${it.at && TIMED.includes(it.kind) ? ' · ' + esc(hhmm(it.at)) : ''}${it.sent ? ' · sent' : ''}</button>`); });
     }
     const adds = qk.pick || (!bar.length && !ph.times) ? '' : `<div class="qadd">${bar.map(root => `<button class="tb" data-qadd="${esc(root)}">＋ ${esc(ADD_LABEL[catalog.items[root]] || catalog.items[root])}</button>`).join('')}${ph.times ? '<button class="tb cad" data-qact="cad" title="Opens ESO\'s own CAD Import, then comes back here with the times">↻ CAD times</button>' : ''}</div>${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}`;
     return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button><button class="tb pri" data-qact="send">Send to ESO</button><button class="tb sec" data-qact="close">Close</button></div>
@@ -3867,7 +3868,7 @@
       const prior = ed.items.map((it, i) => ({ it, i })).filter(x => x.it.root === m.choose && !quickEmpty(x.it)).reverse();
       return `<div class="qmodal" data-qmodal><div class="item qcard" data-key="choose:${esc(m.choose)}"><div class="ih">Copy one you already did?<span style="flex:1"></span><button class="tb sec" data-qact="closeitem" title="Close">✕</button></div>
         <div class="muted" style="margin:10px 0">A copy starts with the same values. Change what is different.</div>
-        ${prior.map(({ it, i }) => `<div class="tpl"><div class="tn" style="flex:1">${esc(quickSummary(it))}</div><button class="tb pri" data-copyitem="${i}">Copy this one</button></div>`).join('')}
+        ${prior.map(({ it, i }) => `<div class="tpl"><div class="tn" style="flex:1">${esc(quickName(it))}${it.at ? ` <span class="muted" style="font-weight:400">${esc(hhmm(it.at))}</span>` : ''}</div><button class="tb pri" data-copyitem="${i}">Copy this one</button></div>`).join('')}
         <button class="tb sec" data-newitem style="margin-top:10px">New blank ${esc((ADD_LABEL[kind] || kind).toLowerCase())}</button></div></div>`;
     }
     if (m.list) {
@@ -3880,7 +3881,7 @@
         <div class="qa" style="padding:12px 0" data-listpick="${esc(m.list)}">${shown.map(e => `<button type="button" class="bub ${quickListHas(m.list, e.id) ? 'on' : ''}" data-listid="${esc(e.id)}">${esc(e.n)}</button>`).join('')}<button type="button" class="bub more" data-morelist="${esc(m.list)}">More…</button></div></div></div>`;
     }
     const it = ed.items[m.item]; if (!it) return '';
-    return `<div class="qmodal" data-qmodal><div class="item qcard" data-item="${m.item}" data-key="item:${m.item}"><div class="ih">${esc(it.kind === 'vital' ? 'Vital' : itemTitle(it))}<span style="flex:1"></span>${it.sent ? '' : '<button class="tb danger" data-remove>Remove</button>'}<button class="tb pri" data-qact="closeitem" title="Done">✕ Done</button></div>
+    return `<div class="qmodal" data-qmodal><div class="item qcard" data-item="${m.item}" data-key="item:${m.item}"><div class="ih">${esc(TIMED.includes(it.kind) && it.kind !== 'assessment' ? quickName(it) : itemTitle(it))}<span style="flex:1"></span>${it.sent ? '' : '<button class="tb danger" data-remove>Remove</button>'}<button class="tb pri" data-qact="closeitem" title="Done">✕ Done</button></div>
       ${TIMED.includes(it.kind) ? quickTimeBlock(it) : ''}
       ${it.sent ? '<div class="muted" style="margin:14px 0">This one has been sent to ESO. Change it there.</div><button class="tb sec" data-remove title="Takes it off this form only; it stays on the run in ESO">Hide it here</button>' : itemBody(it, m.item)}</div></div>`;
   }
@@ -3892,10 +3893,15 @@
     for (const r of Object.values(SINGLE_ROWS)) if (r.ref === f.r) return r.items.map(x => x[1]);
     return [];
   };
-  const isNumeric = (f) => f.t === 'number' || f.t === 'integer' || (f.t === 'string' && f.i === 'vitals.vitalSigns' && !/notes|comment/i.test(f.a));
+  const isNumeric = (f) => f.t === 'number' || f.t === 'integer' || !!(f.c && f.c.numberRange) || (f.t === 'string' && f.i === 'vitals.vitalSigns' && !/notes|comment/i.test(f.a));
   function quickInputFor(f, v, key, top) {
     const val = v == null ? '' : v;
     if (f.t === 'boolean') { const cur = val === true || val === 'true' ? 'true' : val === false || val === 'false' ? 'false' : ''; return `<div class="pills" data-pills="one" style="display:flex;gap:8px">${[['true', 'Yes'], ['false', 'No']].map(([id, n]) => `<button type="button" data-pill="${id}" class="bub ${cur === id ? 'on' : ''}">${n}</button>`).join('')}</div>`; }
+    // who did it: the crew on the run (a treatment names a crew member by their row on the run)
+    if (!f.l && f.t === 'singleselect' && /(^|\.)provider$/.test(f.a)) {
+      const crew = ((currentRun() || {}).crew) || [];
+      return crew.length ? `<div class="pills" data-pills="one" style="display:flex;flex-wrap:wrap;gap:8px">${crew.map(c => `<button type="button" data-pill="${esc(c.itemId)}" class="bub ${String(val) === String(c.itemId) ? 'on' : ''}">${esc(c.name)}</button>`).join('')}</div>` : '<span class="muted">The crew is not on the run yet.</span>';
+    }
     if (f.l && ['singleselect', 'multiselect', 'pertinentNegative'].includes(f.t)) {
       const entries = entriesFor(f, key), multi = f.t === 'multiselect';
       const arr = val === '' ? [] : (Array.isArray(val) ? val : [val]); const on = (id) => arr.map(String).includes(String(id));
@@ -3909,8 +3915,10 @@
       return wrap(shown.map(bub).join('') + '<button type="button" class="bub more" data-more>More…</button>');
     }
     if (isNumeric(f)) {
-      const dec = f.t === 'number' || /temp|dose|weight|percent|kpa|decimal|glucose/i.test(f.a);
-      return `<div class="npad" data-npad>${'1234567890'.split('').map(d => `<button type="button" data-np="${d}">${d}</button>`).join('')}${dec ? '<button type="button" data-np=".">.</button>' : ''}<button type="button" class="fn" data-np="back" title="Delete the last digit">←</button><button type="button" class="fn" data-np="clear" title="Clear">C</button></div><input type="text" data-in inputmode="decimal" value="${esc(val)}">`;
+      const lim = quickLimit(f);
+      const dec = lim.re ? /\\\./.test(lim.re) : (f.t === 'number' || /temp|dose|weight|percent|kpa|decimal/i.test(f.a));
+      const hint = lim.max != null ? (lim.min != null ? `${lim.min} to ${lim.max}` : `up to ${lim.max}`) : '';
+      return `<div class="npad" data-npad>${'1234567890'.split('').map(d => `<button type="button" data-np="${d}">${d}</button>`).join('')}${dec ? '<button type="button" data-np=".">.</button>' : ''}<button type="button" class="fn" data-np="back" title="Delete the last digit">←</button><button type="button" class="fn" data-np="clear" title="Clear">C</button></div><input type="text" data-in inputmode="decimal" value="${esc(val)}" placeholder="${esc(hint)}" data-max="${lim.max != null ? lim.max : ''}" data-min="${lim.min != null ? lim.min : ''}" data-re="${esc(lim.re || '')}">`;
     }
     return inputBase(f, v, key);
   }
@@ -3920,6 +3928,7 @@
     if (m.root) { const kind = catalog.items[m.root], kf = memberFields(m.root).find(x => x.rel === ITEM_KEY[kind]); if (!kf) return null; return { title: ITEM_NAMES[kind] || kind, entries: listOf(kf.l), multi: true, has: (id) => quickListHas(m.root, id), toggle: (id) => quickListToggle(m.root, id) }; }
     const d = fieldDef(m.key); if (!d || !d.f.l) return null;
     const multi = d.f.t === 'multiselect';
+    if (m.med !== undefined) return { title: m.med ? 'Medications' : 'Procedures', entries: listOf(d.f.l).filter(e => !!e.med === m.med), multi: false, has: (id) => { const c = d.get(); return !!c && String(c.v) === String(id); }, toggle: (id) => { const it = ed.items[Number(m.key.split('|')[0])]; if (it) { const keep = it.fields[ITEM_KEY.treatment]; if (!keep || String(keep.v) !== String(id)) it.fields = {}; } d.set({ r: d.f.r, t: d.f.t, v: id, l: d.f.l }); } };
     const cur = () => { const c = d.get(); return c ? (Array.isArray(c.v) ? c.v : [c.v]) : []; };
     const put = (v) => { if (v == null || (Array.isArray(v) && !v.length)) d.set(null); else d.set({ r: d.f.r, t: d.f.t, v, l: d.f.l }); };
     return { title: d.f.n, entries: entriesFor(d.f, m.key), multi, has: (id) => cur().map(String).includes(String(id)),
@@ -3961,8 +3970,9 @@
   // belongs in, what it is called, and the field it follows
   const VITAL_PN = {
     bloodPressure: ['bloodPressure', 'blood pressure', /^bloodPressure\.bloodPressure(Systolic|Diastolic)$/], pulse: ['pulse', 'pulse', /^pulse\.pulseRate$/], respiration: ['respiration', 'respirations', /^respiration\.respirationRate$/],
-    spO2: ['etCO2SPO2CO', 'SpO₂', /\.spO2$/], etcO2: ['etCO2SPO2CO', 'EtCO₂', /\.etCO2/], co: ['etCO2SPO2CO', 'CO', /\.coDecimal$/],
+    spO2: ['etCO2SPO2CO', 'SpO₂', /\.spO2$/], etcO2: ['etCO2SPO2CO', 'EtCO₂', /\.etCO2/], co: ['etCO2SPO2CO', 'CO', /\.co(Decimal)?$/],
     temperature: ['glucoseAndTemp', 'temperature', /\.temperature[FC]$/], glucose: ['glucoseAndTemp', 'glucose', /\.glucose$/], ecg: ['cardiacMonitoring', 'ECG', /\.ecgTypeId$/], painScale: ['pain', 'pain scale', /^painScale$/],
+    glasgowComaScale: ['glasgowComaScale', 'whole score', /\.glascowComa(Eyes|Verbal|Motor)Id$/],
     glasgowComaScaleEyes: ['glasgowComaScale', 'eyes', /\.glascowComaEyesId$/], glasgowComaScaleVerbal: ['glasgowComaScale', 'verbal', /\.glascowComaVerbalId$/], glasgowComaScaleMotor: ['glasgowComaScale', 'motor', /\.glascowComaMotorId$/],
     rassScaleScore: ['rassScore', 'RASS', /\.rassScoreId$/], barsScore: ['rassScore', 'BARS', /\.barsScoreId$/],
   };
@@ -3984,9 +3994,42 @@
     for (const m of plain) for (const [a, b] of [[T, String(m.r).toUpperCase()], [L, m.rel.split('.').pop().toUpperCase()]]) { let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++; if (n > score) { score = n; best = m; } }
     return score >= 4 ? best : null;
   }
-  const vitalVis = (it) => VITAL_DEPS.map(([, needs]) => Object.keys(it.fields || {}).some(rel => needs.test(rel)) ? '1' : '0').join('');
+  // what is on show in a vital depends on what has been entered: a method once there is a value, no Unable to obtain once it is measured
+  const vitalVis = (it) => { const rels = Object.keys(it.fields || {}); return VITAL_DEPS.map(([, needs]) => rels.some(rel => needs.test(rel)) ? '1' : '0').join('') + Object.values(VITAL_PN).map(sp => rels.some(rel => sp[2].test(rel)) ? '1' : '0').join(''); };
+  // ESO's own limits on a number (its field list: the most it takes, its pattern), so a slip of the finger is not entered and ESO does not refuse it
+  const OWN_LIMITS = { painScale: { max: 10, min: 0, re: '^\\d{0,2}$' } };
+  function quickLimit(f) {
+    const c = f.c || {}, own = OWN_LIMITS[(f.rel || f.a).split('.').pop()] || {};
+    const nr = c.numberRange || {};
+    return { max: nr.max != null ? nr.max : own.max != null ? own.max : null, min: nr.min != null ? nr.min : own.min != null ? own.min : null, re: (c.regex && c.regex.pattern) || own.re || null, len: (c.length && c.length.max) || null };
+  }
+  const limitOk = (v, max, re) => v === '' || ((!re || new RegExp(re).test(v)) && isFinite(Number(v)) && (max === '' || max == null || Number(v) <= Number(max)));
+  // what ESO's validation asks of every vital (its summary, captured 2026-12-01): AVPU, the three Glasgow scores and a respiration rate, each
+  // unless it is marked Unable to obtain; and once there is one pressure, the other and the method
+  function vitalNeeds(it) {
+    const F = it.fields || {}; const has = (rel) => !!F[rel]; const uto = (...k) => k.some(x => F[x + 'PertinentNegativeId']);
+    const out = [];
+    if (!has('avpuId')) out.push('avpuId');
+    for (const part of ['Eyes', 'Verbal', 'Motor']) if (!has(`glasgowComaScale.glascowComa${part}Id`) && !uto('glasgowComaScale' + part, 'glasgowComaScale')) out.push(`glasgowComaScale.glascowComa${part}Id`);
+    if (!has('respiration.respirationRate') && !uto('respiration')) out.push('respiration.respirationRate');
+    const sys = has('bloodPressure.bloodPressureSystolic'), dia = has('bloodPressure.bloodPressureDiastolic');
+    if (sys && !dia) out.push('bloodPressure.bloodPressureDiastolic'); if (dia && !sys) out.push('bloodPressure.bloodPressureSystolic');
+    if ((sys || dia) && !has('bloodPressure.bloodPressureMethodId')) out.push('bloodPressure.bloodPressureMethodId');
+    const known = new Set(memberFields(it.root).map(m => m.rel));
+    return out.filter(rel => known.has(rel));
+  }
+  const setByName = (it, m, name) => { if (!m) return; const multi = m.t === 'multiselect'; const e = m.l ? listOf(m.l).find(x => (name instanceof RegExp ? name.test(x.n) : String(x.n).trim().toLowerCase() === String(name).toLowerCase())) : null; if (m.l && !e) return; it.fields[m.rel] = { r: m.r, t: m.t, v: m.l ? (multi ? [e.id] : e.id) : name, ...(m.l ? { l: m.l } : {}) }; };
+  function quickGcs15(it) { const ms = memberFields(it.root); for (const [k, n] of [['glascowComaEyesId', /^\s*4\b/], ['glascowComaVerbalId', /^\s*5\b/], ['glascowComaMotorId', /^\s*6\b/]]) { setByName(it, ms.find(m => m.rel === 'glasgowComaScale.' + k), n); } for (const k of ['glasgowComaScale', 'glasgowComaScaleEyes', 'glasgowComaScaleVerbal', 'glasgowComaScaleMotor']) delete it.fields[k + 'PertinentNegativeId']; }
+  // an ordinary patient in one tap: regular strong pulse, no pain on the numeric scale, alert, Glasgow 15 and normal for the patient
+  function quickOrdinary(it) {
+    const ms = memberFields(it.root); const m = (rel) => ms.find(x => x.rel === rel);
+    setByName(it, m('pulse.pulseRhythmId'), 'Regular'); setByName(it, m('pulse.pulseStrengthId'), 'Strong');
+    setByName(it, m('painScaleTypeId'), 'Numeric'); if (m('painScale')) it.fields.painScale = { r: m('painScale').r, t: m('painScale').t, v: '0' };
+    setByName(it, m('avpuId'), 'Alert'); quickGcs15(it); setByName(it, m('glasgowComaScale.glasgowComaQualifierIds'), 'Normal for Patient');
+    delete it.fields.painScalePertinentNegativeId;
+  }
   function quickVitalBody(it, i, fieldRow) {
-    const F = it.fields || {};
+    const F = it.fields || {}; const mod = ed.quick.modal || {};
     const members = memberFields(it.root).filter(m => !/vitalSignDateTime|softDeleted/.test(m.rel) && !VITAL_COMPUTED.test(m.rel));
     const plain = members.filter(m => !isPN(m)), pns = members.filter(isPN);
     const depOk = (m) => { const d = VITAL_DEPS.find(([re]) => re.test(m.rel)); return !d || Object.keys(F).some(rel => d[1].test(rel)); };
@@ -3997,6 +4040,8 @@
       const sp = pnSpec(p), partner = sp ? null : pnPartner(p, plain);
       const g = sp ? sp[0] : p.rel.includes('.') ? vitalGroup(p.rel) : partner ? vitalGroup(partner.rel) : vitalGroup(p.rel.replace(/PertinentNegative(Id)?$/i, ''));
       if (quickHides('vital', g + '.') && !F[p.rel]) continue;
+      // measured: there is nothing to be unable to obtain, and an earlier Unable to obtain gives way to the value
+      if (sp && Object.keys(F).some(rel => sp[2].test(rel))) { delete F[p.rel]; continue; }
       put(g).uto.push({ p, label: sp ? sp[1] : partner ? partner.n.toLowerCase() : humanize(p.rel.split('.').pop().replace(/PertinentNegative(Id)?$/i, '')).toLowerCase(), after: sp ? sp[2] : null });
     }
     const keys = [...groups.keys()].sort((a, b) => (VITAL_ORDER.indexOf(a) + 1 || 99) - (VITAL_ORDER.indexOf(b) + 1 || 99));
@@ -4008,11 +4053,13 @@
       return `<div class="tf ${cur ? 'on' : ''}" data-key="${i}|${esc(m.rel)}"><input type="checkbox" data-sel ${cur ? 'checked' : ''}><div class="fl">${esc(label)}</div><div><div class="gcs" data-pills="one">${es.map(({ e, n }) => `<button type="button" data-pill="${esc(e.id)}" class="${cur === String(e.id) ? 'on' : ''}" title="${esc(e.n)}"><small>${esc(brief[n] || '')}</small><b>${n}</b></button>`).join('')}</div></div></div>`;
     };
     const gcsTotal = () => { const ns = Object.keys(GCS_ROWS).map(k => F['glasgowComaScale.' + k]).map(f => f ? Number((nameOf(f.l, f.v).match(/^\s*(\d)/) || [])[1]) : NaN); return ns.every(n => !isNaN(n)) ? ns.reduce((a, b) => a + b, 0) : null; };
-    const utoRow = ({ p, label }) => `<div class="tf ${F[p.rel] ? 'on' : ''}" data-key="${i}|${esc(p.rel)}" data-uto><input type="checkbox" data-sel ${F[p.rel] ? 'checked' : ''}><div class="fl">Unable to obtain ${esc(label)}</div><div>${quickInputFor(p, F[p.rel] ? F[p.rel].v : null, `${i}|${p.rel}`)}</div></div>`;
-    // at the top, for all of them at once: the reasons every one of them takes
+    // an Unable to obtain is one small button; its reasons show when it is tapped (or one is chosen)
+    const utoRow = ({ p, label }, alone) => { const on = !!F[p.rel], open = on || (mod.utoOpen || {})[p.rel]; return `<div class="tf ${on ? 'on' : ''}" data-key="${i}|${esc(p.rel)}" data-uto><input type="checkbox" data-sel ${on ? 'checked' : ''}><div class="fl"><button type="button" class="bub more" data-utobtn="${esc(p.rel)}" style="padding:6px 12px;min-height:36px;font-size:14px" title="Unable to obtain ${esc(label)}">UTO${alone ? '' : ' ' + esc(label)}</button></div><div>${open ? quickInputFor(p, on ? F[p.rel].v : null, `${i}|${p.rel}`) : ''}</div></div>`; };
+    // at the top: an ordinary patient in one tap, and one reason for everything not measured
     const reasons = pns.length ? listOf(pns[0].l).map(e => e.n).filter(n => pns.every(p => listOf(p.l).some(e => e.n === n))) : [];
     const allSet = (n) => { const set = pns.filter(p => F[p.rel]); return set.length > 1 && set.every(p => nameOf(p.l, F[p.rel].v) === n); };
-    const top = reasons.length ? `<div class="qtime" data-utotop><button type="button" class="bub more" data-utoopen style="padding:8px 14px;min-height:40px">Unable to obtain…</button>${ed.quick.modal && ed.quick.modal.uto ? `<span class="muted" style="font-weight:700">everything not measured:</span>${reasons.map(n => `<button type="button" class="bub ${allSet(n) ? 'on' : ''}" data-utoall="${esc(n)}" style="padding:8px 14px;min-height:40px">${esc(n)}</button>`).join('')}` : ''}</div>` : '';
+    const small = 'style="padding:8px 14px;min-height:40px"';
+    const top = `<div class="qtime" data-vitaltop><button type="button" class="bub" data-ordinary ${small} title="Regular strong pulse, pain 0 on the numeric scale, alert, Glasgow 15, normal for the patient">Ordinary</button>${reasons.length ? `<button type="button" class="bub more" data-utoopen ${small}>Unable to obtain…</button>${mod.uto ? `<span class="muted" style="font-weight:700">everything not measured:</span>${reasons.map(n => `<button type="button" class="bub ${allSet(n) ? 'on' : ''}" data-utoall="${esc(n)}" ${small}>${esc(n)}</button>`).join('')}` : ''}` : ''}</div>`;
     return top + keys.map(g => {
       const { rows, uto } = groups.get(g);
       if (!rows.length && !uto.length) return '';
@@ -4020,12 +4067,57 @@
       const placed = new Set(); let html = '';
       rows.forEach((m, n) => {
         html += GCS_ROWS[m.rel.split('.').pop()] && m.l ? gcsRow(m) : fieldRow(m, F[m.rel], String(i));
-        for (const u of uto) if (!placed.has(u) && u.after && u.after.test(m.rel) && !rows.slice(n + 1).some(x => u.after.test(x.rel))) { placed.add(u); html += utoRow(u); }
+        for (const u of uto) if (!placed.has(u) && u.after && u.after.test(m.rel) && !rows.slice(n + 1).some(x => u.after.test(x.rel))) { placed.add(u); html += utoRow(u, uto.length === 1); }
       });
-      html += uto.filter(u => !placed.has(u)).map(utoRow).join('');
+      html += uto.filter(u => !placed.has(u)).map(u => utoRow(u, uto.length === 1)).join('');
       const total = g === 'glasgowComaScale' ? gcsTotal() : null;
-      return `<div class="vg" data-vg="${esc(g)}"><h4>${esc(VITAL_GROUP_NAMES[g] || VITAL_MORE_NAMES[g] || humanize(g))}${total ? ` <span class="muted">total ${total}</span>` : ''}</h4><div>${html}</div></div>`;
+      return `<div class="vg" data-vg="${esc(g)}"><h4 style="display:flex;align-items:center;gap:10px">${esc(VITAL_GROUP_NAMES[g] || VITAL_MORE_NAMES[g] || humanize(g))}${total ? ` <span class="muted">total ${total}</span>` : ''}${g === 'glasgowComaScale' ? '<span style="flex:1"></span><button type="button" class="bub" data-gcs15 style="padding:4px 14px;min-height:34px" title="Eyes 4, Verbal 5, Motor 6">15</button>' : ''}</h4><div>${html}</div></div>`;
     }).join('');
+  }
+  // ---- a treatment: what was done first (a medication or a procedure, from ESO's own list), then only what goes with it
+  const TREAT_GROUPS = [
+    ['Airway and oxygen', /^(device|flowRate|lpm|size|placedAt|placementVerifications|assistingDevice|adjunct|supplementalOxygen|cuffPressure|visualizationMethod|method|humidification|heated|highFlow\w*|heatedHighFlow|cannulaSize|specialtyGas|nitricOxide|no2|tank\w+|measuredFiO2)$/],
+    ['Ventilator', /^(mode|ventilatorRate|peep|vt|iTime|fiO2|fiO2Units|pip|hz|map|cwf|ipap|epap|ps|pc|ieRatio|cycle|flowTerm|flowTrigger|pressureTrigger|riseTime|pRamp|hmeFilterUsed|standardHEPAFilterUsed|spontaneousRate|vte|minuteVolume|pplat|cStat|autoPEEP|rinsp|vleak|timeTerm|ibw\w+|\w+Alarm)$/],
+    ['IV and fluids', /^(site|fluid|totalFluid|volume|amount|contents|pressure)$/],
+    ['Pacing, shock and CPR', /^(pacingRate|milliamps|capture|joules|rosc)$/],
+    ['Blood products', /^(donorBloodType|patientBloodType|bloodProduct\w+|lotNumber|expirationDate|unitNumber|verificationProtocolsCompleted|adverseReactions\w*|warmerUsed|pumpUsed|unknownStopTime|personBloodBagWasGivenTo|transfusionistWitness)$/],
+    ['Ultrasound', /^(ultrasoundExamPerformed|contractilityActivity|pericardialEffusion|tamponade|rvDilation|ivc|\w+UTOReason|slidingSigns\w+|bLines\w+|pleuralEffusion\w+|generalFreeFluid|aaa|dissectionFlap\w+|fetal\w+|uterusFindings|\w+ExamComments|abdominalAAAComments|obComments|otherExamPerformed|otherUltraSoundExamComments)$/],
+    ['Heart pump', /^(sealId\w+|deviceName|actionsTaken|resolution|motorCurrent|meanFlowRate|placementSignal|purgeFlowInfusionRate|depthOfCatheter|presenceOfHematoma|placementConfirmed\w+|performanceLevel|distalPulse|pulseIntensity|alarm)$/],
+    ['Labs', /./], // what is left of ESO's list is its lab values
+  ];
+  const TREAT_MED = /^(dose|measure|doseUnitId|route|routeId|indicationsForGiving|indicationForGivingIds)$/;
+  const TREAT_COMMON = /^(provider|successful|patientResponse|responseId|complications|genInfoComplicationsMulti|priorToArrival|comments)$/;
+  const TREAT_REST = /^(medication|medicalControl|physician|treatmentBy|agency|movedTo|indication|reason|modifiedBorgScale|pertinentNegative|pertinentNegativeReasons|stopTime|thirdPartyDataImportId|treatmentDate)$/;
+  // a choice field ESO's field list gives no choices for cannot be tapped (its choices are the treatment's own, not learned yet): it is left for ESO
+  const tappable = (m) => !['singleselect', 'multiselect', 'pertinentNegative'].includes(m.t) || !!m.l || /^provider$/.test(m.rel);
+  function quickTreatBody(it, i, fieldRow) {
+    const F = it.fields || {}, mod = ed.quick.modal || {}, key = ITEM_KEY.treatment;
+    const members = memberFields(it.root), kf = members.find(m => m.rel === key);
+    if (!kf) return '';
+    const cur = F[key] ? listOf(kf.l).find(e => String(e.id) === String(F[key].v)) : null;
+    if (!cur) return `<div class="qq" style="border:0;padding:12px 0" data-treatpick><div class="qt">What was done?</div><div class="qa"><button type="button" class="bub" data-treatcat="med">A medication</button><button type="button" class="bub" data-treatcat="proc">A procedure</button></div></div>`;
+    const isMed = !!cur.med;
+    const rest = members.filter(m => m.rel !== key && tappable(m) && !/Date$|softDeleted/.test(m.rel));
+    const row = (m) => fieldRow(m, F[m.rel], String(i));
+    const med = isMed ? rest.filter(m => TREAT_MED.test(m.rel)) : [];
+    const common = rest.filter(m => TREAT_COMMON.test(m.rel) && !(isMed && m.rel === 'successful'));
+    const order = ['dose', 'measure', 'doseUnitId', 'route', 'routeId', 'indicationsForGiving', 'indicationForGivingIds', 'provider', 'successful', 'patientResponse', 'responseId', 'complications', 'genInfoComplicationsMulti', 'priorToArrival', 'comments'];
+    const first = med.concat(common).sort((a, b) => order.indexOf(a.rel) - order.indexOf(b.rel));
+    const other = rest.filter(m => !first.includes(m) && !TREAT_MED.test(m.rel) && !TREAT_REST.test(m.rel));
+    const used = new Set();
+    const sections = TREAT_GROUPS.map(([name, re]) => { const ms = other.filter(m => !used.has(m) && re.test(m.rel)); ms.forEach(m => used.add(m)); return [name, ms]; }).filter(([, ms]) => ms.length);
+    const open = mod.tgroup || null;
+    return `<div class="qtime"><span class="muted" style="font-weight:700">${isMed ? 'Medication' : 'Procedure'}</span><button type="button" class="bub on" data-treatcat="${isMed ? 'med' : 'proc'}" style="padding:8px 14px;min-height:40px" title="Tap to change it">${esc(cur.n)}</button></div>
+      ${first.map(row).join('')}
+      <div class="qa" style="padding:12px 0 4px" data-treatmore><span class="muted" style="font-weight:700;align-self:center">More about it:</span>${sections.map(([name, ms]) => { const n = ms.filter(m => F[m.rel]).length; return `<button type="button" class="bub ${open === name ? 'on' : ''}" data-tgroup="${esc(name)}" style="padding:8px 14px;min-height:40px">${esc(name)}${n ? ` (${n})` : ''}</button>`; }).join('')}</div>
+      ${sections.filter(([name]) => name === open).map(([name, ms]) => `<div class="vg"><h4>${esc(name)}</h4><div>${ms.map(row).join('')}</div></div>`).join('')}`;
+  }
+  // "Vital 2", "Treatment 1 · Oxygen": an entry by its place among its kind, as it was entered
+  function quickName(it) {
+    const n = ed.items.filter(x => x.root === it.root).indexOf(it) + 1;
+    if (it.kind === 'vital') return `Vital ${n}`;
+    if (it.kind === 'treatment') return `Treatment ${n}${it.fields[ITEM_KEY.treatment] ? ' · ' + itemTitle(it) : ''}`;
+    return itemTitle(it);
   }
   function quickContent() {
     const qk = ed.quick, ph = QPCR[qk.step];
@@ -4179,11 +4271,27 @@
     // the number pad above a number box
     W.querySelectorAll('[data-np]').forEach(b => b.addEventListener('click', () => {
       const inp = b.closest('.tf, .qq').querySelector('[data-in]'); if (!inp) return; const k = b.dataset.np;
-      inp.value = k === 'clear' ? '' : k === 'back' ? inp.value.slice(0, -1) : (k === '.' && inp.value.includes('.') ? inp.value : inp.value + k);
+      const next = k === 'clear' ? '' : k === 'back' ? inp.value.slice(0, -1) : (k === '.' && inp.value.includes('.') ? inp.value : inp.value + k);
+      if (!limitOk(next, inp.dataset.max, inp.dataset.re)) return; // more than ESO takes: not entered
+      inp.value = next; inp.dataset.last = next;
       inp.dispatchEvent(new Event('change', { bubbles: true }));
     }));
+    W.querySelectorAll('[data-in][data-max]').forEach(inp => {
+      inp.dataset.last = inp.value;
+      inp.addEventListener('input', () => { if (limitOk(inp.value, inp.dataset.max, inp.dataset.re)) inp.dataset.last = inp.value; else inp.value = inp.dataset.last || ''; });
+      const low = () => { const under = inp.value !== '' && inp.dataset.min !== '' && Number(inp.value) < Number(inp.dataset.min); inp.classList.toggle('need', under); inp.title = under ? `ESO takes ${inp.dataset.min} or more here` : ''; };
+      inp.addEventListener('change', low); low();
+    });
+    const itemOf = (el) => ed.items[Number(el.closest('.item').dataset.item)];
+    W.querySelectorAll('[data-utobtn]').forEach(b => b.addEventListener('click', () => { const it = itemOf(b), rel = b.dataset.utobtn; if (!it) return; const m = qk.modal; m.utoOpen = m.utoOpen || {}; if (it.fields[rel]) { delete it.fields[rel]; m.utoOpen[rel] = false; } else m.utoOpen[rel] = !m.utoOpen[rel]; renderEditor(); }));
+    W.querySelectorAll('[data-gcs15]').forEach(b => b.addEventListener('click', () => { const it = itemOf(b); if (it) quickGcs15(it); renderEditor(); }));
+    W.querySelectorAll('[data-ordinary]').forEach(b => b.addEventListener('click', () => { const it = itemOf(b); if (it) quickOrdinary(it); renderEditor(); }));
+    W.querySelectorAll('[data-treatcat]').forEach(b => b.addEventListener('click', () => { qk.more = { key: `${b.closest('.item').dataset.item}|${ITEM_KEY.treatment}`, med: b.dataset.treatcat === 'med' }; renderEditor(); }));
+    W.querySelectorAll('[data-tgroup]').forEach(b => b.addEventListener('click', () => { qk.modal.tgroup = qk.modal.tgroup === b.dataset.tgroup ? null : b.dataset.tgroup; renderEditor(); }));
     // a vital: a value entered or cleared can bring in, or take away, what depends on it
     const openIt = qk.modal && qk.modal.item != null ? ed.items[qk.modal.item] : null;
+    // what ESO asks of every vital is outlined until it is there
+    if (openIt && openIt.kind === 'vital' && !openIt.sent) for (const rel of vitalNeeds(openIt)) { const row = W.querySelector(`.qcard .tf[data-key="${qk.modal.item}|${rel}"]`); if (row) { row.classList.add('need'); row.title = 'ESO expects this in every vital'; } }
     if (openIt && openIt.kind === 'vital') { const was = vitalVis(openIt); W.querySelectorAll('.qcard [data-in]').forEach(inp => inp.addEventListener('change', () => setTimeout(() => { if (ed && ed.quick && ed.items.includes(openIt) && vitalVis(openIt) !== was) renderEditor(); }, 0))); }
     W.querySelectorAll('[data-utoopen]').forEach(b => b.addEventListener('click', () => { qk.modal.uto = !qk.modal.uto; renderEditor(); }));
     W.querySelectorAll('[data-utoall]').forEach(b => b.addEventListener('click', () => { const it = ed.items[Number(b.closest('.item').dataset.item)]; if (it) quickUtoAll(it, b.dataset.utoall); renderEditor(); }));

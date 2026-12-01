@@ -2965,28 +2965,52 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.match(await tw('.qcard [data-qwindow]'), /On scene 14:11 → Left scene 14:29/);
   assert.equal(await val('.qcard [data-itemtime]'), '');
   assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-settime]')).map(b => b.dataset.settime)), ['14:11', '14:16', '14:20', '14:25', '14:29']);
-  // a number is punched on the pad above its box; what depends on a value shows once the value is there
-  assert.ok(!(await twHas('.qcard ' + rowSel('0|bloodPressure.bloodPressureMethodId'))) , 'no method until there is a pressure');
+  // a number is punched on the pad above its box, and no further than ESO takes; what depends on a value shows once the value is there
   const punch = (rel, keys) => shEval(([s, ks]) => { for (const k of ks) document.getElementById('esosave-host').shadowRoot.querySelector(`.tplwin .qcard ${s} [data-np="${k}"]`).click(); }, [rowSel('0|' + rel), keys]);
-  await punch('pulse.pulseRate', ['9', '2', '7', 'back']);
-  assert.equal(await val('.qcard ' + rowSel('0|pulse.pulseRate') + ' [data-in]'), '92');
+  const fields0 = async () => (await draft())?.items?.[0]?.fields || {};
+  await punch('pulse.pulseRate', ['9', '2', '7']);
+  assert.equal(await val('.qcard ' + rowSel('0|pulse.pulseRate') + ' [data-in]'), '92', 'a third digit would pass ESO\'s 500: not entered');
+  await punch('painScale', ['1', '1']);
+  assert.equal(await val('.qcard ' + rowSel('0|painScale') + ' [data-in]'), '1', 'pain stops at 10');
+  // square one for the blood pressure: its boxes and one small UTO button; no method, no reasons
+  const bpUto = '.vg[data-vg="bloodPressure"] ' + rowSel('0|bloodPressurePertinentNegativeId');
+  assert.ok(await twHas(bpUto + ' [data-utobtn]') && !(await twHas(bpUto + ' [data-pill]')), 'a UTO button, its reasons not shown until it is tapped');
+  assert.ok(!(await twHas('.qcard ' + rowSel('0|bloodPressure.bloodPressureMethodId'))), 'no method until there is a pressure');
+  await twClick(bpUto + ' [data-utobtn]');
+  await waitFor(() => twHas(bpUto + ' [data-pill]'), { label: 'the reasons, on a tap' });
+  // a pressure goes in: the UTO is gone and the method is there; erased, it is back to square one
   await punch('bloodPressure.bloodPressureSystolic', ['1', '2', '8']);
-  await waitFor(() => twHas('.qcard ' + rowSel('0|bloodPressure.bloodPressureMethodId') + ' [data-pill]'), { label: 'the method, as bubbles, once a pressure is in' });
+  await waitFor(async () => (await twHas('.qcard ' + rowSel('0|bloodPressure.bloodPressureMethodId') + ' [data-pill]')) && !(await twHas(bpUto)), { label: 'method in, UTO out' });
+  await waitFor(() => twHas('.qcard ' + rowSel('0|bloodPressure.bloodPressureDiastolic') + '.need'), { label: 'ESO wants the other pressure and the method now' });
   await punch('bloodPressure.bloodPressureSystolic', ['clear']);
-  await waitFor(async () => !(await twHas('.qcard ' + rowSel('0|bloodPressure.bloodPressureMethodId'))), { label: 'and gone again with it' });
-  // each Unable to obtain sits with what it stands in for; the Glasgow scores are numbers with a word
-  assert.match(await tw('.vg[data-vg="bloodPressure"] ' + rowSel('0|bloodPressurePertinentNegativeId') + ' .fl'), /Unable to obtain blood pressure/, 'the pressure\'s Unable to obtain is in the pressure\'s box');
-  assert.ok(await twHas('.vg[data-vg="pulse"] ' + rowSel('0|pulsePertinentNegativeId')) && await twHas('.vg[data-vg="glasgowComaScale"] ' + rowSel('0|glasgowComaScaleEyesPertinentNegativeId')), 'each with what it stands in for');
-  // and one button at the top marks everything not measured, as ESO's Mark All does
+  await waitFor(async () => !(await twHas('.qcard ' + rowSel('0|bloodPressure.bloodPressureMethodId'))) && (await twHas(bpUto + ' [data-utobtn]')), { label: 'back to square one' });
+  // each UTO sits with what it stands in for; the Glasgow scores are numbers with a word; no pediatric score for an adult
+  assert.ok(await twHas('.vg[data-vg="pulse"]') && !(await twHas('.vg[data-vg="pulse"] [data-uto]')), 'the pulse was measured: no UTO for it');
+  assert.ok(await twHas('.vg[data-vg="glasgowComaScale"] ' + rowSel('0|glasgowComaScaleEyesPertinentNegativeId') + ' [data-utobtn]'));
+  assert.match(await tw('.vg[data-vg="glasgowComaScale"] ' + rowSel('0|glasgowComaScale.glascowComaEyesId') + ' .gcs'), /Spontaneous4To voice3To pain2None1/);
+  assert.ok(!(await twHas('.vg[data-vg="pediatricTraumaScore"]')), 'an adult has no pediatric trauma score');
+  // what ESO expects in every vital is outlined in red until it is there (or marked unable to obtain)
+  assert.ok(await twHas('.qcard ' + rowSel('0|respiration.respirationRate') + '.need') && await twHas('.qcard ' + rowSel('0|glasgowComaScale.glascowComaEyesId') + '.need'));
+  // one button at the top marks everything not measured, as ESO's Mark All does
   await twClick('.qcard [data-utoopen]');
   await waitFor(() => twHas('.qcard [data-utoall="Patient Refused"]'), { label: 'the reasons for all' });
   assert.ok(!(await twHas('.qcard [data-utoall="Exam Finding Not Present"]')), 'only the reasons every one of them takes');
   await twClick('.qcard [data-utoall="Patient Refused"]');
-  await waitFor(async () => { const f = (await draft())?.items?.[0]?.fields || {}; return f.bloodPressurePertinentNegativeId?.v === 9311 && f.glasgowComaScaleEyesPertinentNegativeId?.v === 9301 && !f.pulsePertinentNegativeId; }, { label: 'all but the pulse, which was measured' });
+  await waitFor(async () => { const f = await fields0(); return f.bloodPressurePertinentNegativeId?.v === 9311 && f.glasgowComaScaleEyesPertinentNegativeId?.v === 9301 && f.respirationPertinentNegativeId?.v === 9311 && !f.pulsePertinentNegativeId; }, { label: 'all but the pulse, which was measured' });
+  assert.ok(!(await twHas('.qcard ' + rowSel('0|respiration.respirationRate') + '.need')), 'marked unable to obtain: no longer asked for');
   await twClick('.qcard [data-utoall="Patient Refused"]');
-  await waitFor(async () => !Object.keys((await draft())?.items?.[0]?.fields || {}).some(k => /PertinentNegative/.test(k)), { label: 'the same reason again takes it back' });
-  assert.match(await tw('.vg[data-vg="glasgowComaScale"] ' + rowSel('0|glasgowComaScale.glascowComaEyesId') + ' .gcs'), /Spontaneous4To voice3To pain2None1/);
-  assert.ok(!(await twHas('.vg[data-vg="pediatricTraumaScore"]')), 'an adult has no pediatric trauma score');
+  await waitFor(async () => !Object.keys(await fields0()).some(k => /PertinentNegative/.test(k)), { label: 'the same reason again takes it back' });
+  // Glasgow 15 in one tap; Ordinary sets the usual findings in one more
+  await twClick('.qcard [data-gcs15]');
+  await waitFor(async () => (await fields0())['glasgowComaScale.glascowComaEyesId']?.v === 9401, { label: 'eyes 4' });
+  assert.ok(!(await twHas('.vg[data-vg="glasgowComaScale"] [data-uto]')), 'scored: no UTO for it');
+  await twClick('.qcard [data-ordinary]');
+  await waitFor(async () => (await fields0()).painScale?.v === '0', { label: 'no pain, among the ordinary findings' });
+  // the respirations go in by their own UTO
+  await twClick('.vg[data-vg="respiration"] [data-utobtn]');
+  await waitFor(() => twHas('.vg[data-vg="respiration"] [data-uto] [data-pill]'), { label: 'its reasons' });
+  await twClickText('.vg[data-vg="respiration"] [data-uto] [data-pill]', 'Not Indicated');
+  await waitFor(async () => (await fields0()).respirationPertinentNegativeId?.v === 9312, { label: 'respirations unable to obtain' });
   // it cannot be closed without its time; one tap gives it one
   await twClick('.qcard [data-qact=closeitem]');
   assert.ok(await twHas('.qcard [data-needtime]'), 'still open: the time is asked for');
@@ -2994,7 +3018,8 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => (await val('.qcard [data-itemtime]')) === '14:20', { label: 'the time, from one tap' });
   await twClick('.qcard [data-qact=closeitem]');
   await waitFor(async () => !(await twHas('.qmodal')), { label: 'closed' });
-  assert.match(await tw('.qhead .chips .chip'), /Vital · 14:20 · Rate 92/);
+  assert.match(await tw('.qhead .chips .chip'), /^Vital 1 · 14:20$/);
+  assert.ok(!(await twHas('.qhead .chips .chip.need')), 'nothing ESO expects is missing from it');
   // history: bubbles, all that apply; More lists every choice, to search and tap, with Done in view
   await twClick('[data-qadd="patient.patientMedicalHistories"]');
   await waitFor(() => twHas('.qcard [data-morelist="patient.patientMedicalHistories"]'), { label: 'the history bubbles' });
@@ -3010,11 +3035,27 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => !(await twHas('[data-qmore]')), { label: 'More closed' });
   await twClick('.qcard [data-qact=closeitem]');
   await waitFor(async () => /History: Hypertension, COPD/.test((await tw('.qhead .chips')) || ''), { label: 'one line for the history' });
-  // a treatment opened and left empty is not kept
+  // a treatment: a medication or a procedure first, then only what goes with it
   await twClick('[data-qadd="flowchartTreatments.treatments"]');
-  await waitFor(() => twHas('.qmodal .qcard[data-item]'), { label: 'a treatment window (nothing to copy yet)' });
+  await waitFor(() => twHas('.qcard [data-treatcat="med"]'), { label: 'what was done?' });
+  await twClick('.qcard [data-treatcat="med"]');
+  await waitFor(() => twHas('[data-qmore] [data-moreid]'), { label: 'the medications' });
+  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-qmore] [data-moreid]')).map(b => b.textContent)), ['Aspirin', 'Oxygen'], 'medications only');
+  await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-qmore] [data-moreid]')).find(b => b.textContent === 'Oxygen').click());
+  await waitFor(() => twHas('.qcard ' + rowSel('3|dose') + ' [data-np]'), { label: 'its dose, with a pad' });
+  await shEval((s) => { for (const k of ['1', '5']) document.getElementById('esosave-host').shadowRoot.querySelector(`.tplwin .qcard ${s} [data-np="${k}"]`).click(); }, rowSel('3|dose'));
+  await pick('3|doseUnitId', 'L/min');
+  await twClick('.qcard [data-settime="14:25"]');
   await twClick('.qcard [data-qact=closeitem]');
-  await waitFor(async () => (await draft())?.items?.length === 3, { label: 'the empty one is gone' });
+  await waitFor(async () => /Treatment 1 · Oxygen · 14:25/.test((await tw('.qhead .chips')) || ''), { label: 'the treatment, by its number and name' });
+  // the next one offers a copy by number and name; a new one left empty is not kept
+  await twClick('[data-qadd="flowchartTreatments.treatments"]');
+  await waitFor(() => twHas('.qmodal [data-copyitem]'), { label: 'copy a treatment?' });
+  assert.match(await tw('.qmodal .tpl .tn'), /^Treatment 1 · Oxygen/);
+  await twClick('.qmodal [data-newitem]');
+  await waitFor(() => twHas('.qcard [data-treatcat="proc"]'), { label: 'a blank one' });
+  await twClick('.qcard [data-qact=closeitem]');
+  await waitFor(async () => (await draft())?.items?.length === 4, { label: 'the empty one is gone' });
   // the last stretch has vitals and treatments too; a new vital offers a copy; its stretch is still open, so its time is now
   await twClick('[data-step="3"]');
   await waitFor(() => twHas('.qq[data-q="handoff"]'), { label: 'destination' });
@@ -3022,12 +3063,13 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.ok(!(await twHas('.qhead .chips .chip')), 'the scene\'s entries are not listed here');
   await twClick('[data-qadd="vitals.vitalSigns"]');
   await waitFor(() => twHas('.qmodal [data-copyitem]'), { label: 'asked whether to copy' });
-  assert.match(await tw('.qmodal .qcard'), /Copy one you already did\?[\s\S]*14:20 · Rate 92/);
+  assert.match(await tw('.qmodal .qcard'), /Copy one you already did\?[\s\S]*Vital 1\s*14:20/);
+  assert.ok(!/Rate 92/.test(await tw('.qmodal .qcard')), 'by its number, not everything in it');
   await twClick('.qmodal [data-copyitem]');
-  await waitFor(() => twHas('.qmodal .qcard[data-item="3"]'), { label: 'the copy, open to change' });
-  assert.equal(await val('.qcard ' + rowSel('3|pulse.pulseRate') + ' [data-in]'), '92');
+  await waitFor(() => twHas('.qmodal .qcard[data-item="4"]'), { label: 'the copy, open to change' });
+  assert.equal(await val('.qcard ' + rowSel('4|pulse.pulseRate') + ' [data-in]'), '92');
   assert.notEqual(await val('.qcard [data-itemtime]'), '', 'an open stretch: the time is now');
-  await twType('.qcard ' + rowSel('3|pulse.pulseRate') + ' [data-in]', '88');
+  await twType('.qcard ' + rowSel('4|pulse.pulseRate') + ' [data-in]', '88');
   await twType('.qcard [data-itemtime]', '14:40');
   await waitFor(async () => (await val('.qcard [data-itemtime]')) === '14:40', { label: 'time typed' });
   await twClick('.qcard [data-qact=closeitem]');
@@ -3061,6 +3103,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.equal(rec.tree.incident.response.priorityId, 331);
   assert.equal(rec.tree.narrative.clinicalImpression.primaryImpressionId, 500);
   assert.deepEqual(Object.values(rec.tree.patient.patientMedicalHistories).map(h => h.itemId).sort(), [1337168, 1337172], 'each history picked is an entry');
+  assert.deepEqual(Object.values(rec.tree.flowchartTreatments.treatments).map(x => [x.flowchartTreatmentRegistryId, Number(x.dose), x.treatmentDate]), [[1416, 15, '09/15/2026 14:25:00']], 'the treatment, with its dose and its time');
   const vitals = () => T.record(id).then(r => Object.values(r.tree.vitals?.vitalSigns || {}));
   assert.ok((await vitals()).some(v => v.vitalSignDateTime === '09/15/2026 14:20:00'), 'a time picked in a finished stretch is on the stretch\'s own day');
   assert.ok((await vitals()).some(v => / 14:40:00$/.test(v.vitalSignDateTime)));
@@ -3091,7 +3134,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('[data-act=save]');
   const t = await waitFor(async () => (await tplDb()).templates.find(x => x.name === 'From quick'), { label: 'saved as a template' });
   assert.equal(t.body.fields['incident.response.priorityId'].v, 330);
-  assert.equal(t.body.items.length, 4);
+  assert.equal(t.body.items.length, 5);
   assert.ok(!('sent' in t.body.items[0]) && !('ph' in t.body.items[0]) && !('at' in t.body.items[0]) && !t.body.from);
   await twClick('[data-act=close]');
 });

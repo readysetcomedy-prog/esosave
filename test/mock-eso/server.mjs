@@ -227,7 +227,10 @@ export function createMockEso() {
     'vitals.vitalSigns.vitalSignDateTime': F('VITALSIGNDATETIME', 'datetime', 'Vital Sign Date Time'),
     'vitals.vitalSigns.bloodPressure.bloodPressureSystolic': F('BLOODPRESSURESYSTOLIC', 'string', 'Systolic'),
     'vitals.vitalSigns.bloodPressure.bloodPressureDiastolic': F('BLOODPRESSUREDIASTOLIC', 'string', 'Diastolic'),
-    'vitals.vitalSigns.pulse.pulseRate': F('PULSERATE', 'string', 'Rate'),
+    'vitals.vitalSigns.pulse.pulseRate': { ...F('PULSERATE', 'string', 'Rate'), constraints: { numberRange: { max: 500, min: null, precision: null }, regex: { pattern: '^\\d{0,3}$' } } },
+    'vitals.vitalSigns.respiration.respirationRate': { ...F('RESPIRATIONRATE', 'string', 'Rate'), constraints: { numberRange: { max: 100, min: null, precision: null }, regex: { pattern: '^\\d{0,3}$' } } },
+    'vitals.vitalSigns.respirationPertinentNegativeId': F('VITALSRESPIRATIONPERTINENTNEGATIVEID', 'pertinentNegative', 'Respiration', 'SL.PNVITAL4'),
+    'vitals.vitalSigns.painScale': F('PAINSCALE', 'integer', 'Pain Scale'),
     'vitals.vitalSigns.bloodPressure.bloodPressureMethodId': F('BLOODPRESSUREMETHODID', 'singleselect', 'Method', 'SL.BPMETHOD'),
     // a vital's Unable to obtain fields sit beside its groups, not under them, as on real ESO
     'vitals.vitalSigns.bloodPressurePertinentNegativeId': F('VITALSBLOODPRESSUREPERTINENTNEGATIVEID', 'pertinentNegative', 'UTO (Unable to Obtain)', 'SL.PNVITAL4'),
