@@ -142,9 +142,12 @@
       if (!r.batches.length && !r.pendingCreate) return true;
       return (r.lastSeenAt || 0) < stale;
     });
+    // a Quick PCR draft goes with its run, and one left untouched for 30 days goes by itself
+    const oldDrafts = Object.entries(all).filter(([k, v]) => k.startsWith('qpcr:') && (!v || (v.at || 0) < stale)).map(([k]) => k);
+    if (oldDrafts.length) await sremove(oldDrafts);
     if (!dead.length) return;
     const keys = [];
-    for (const r of dead) { keys.push('run:' + r.recordId, 'sigs:' + r.recordId); toPage('action', { name: 'forget', recordId: r.recordId }); }
+    for (const r of dead) { keys.push('run:' + r.recordId, 'sigs:' + r.recordId, 'qpcr:' + r.recordId); toPage('action', { name: 'forget', recordId: r.recordId }); }
     await sremove(keys.filter(k => k in all || k.startsWith('run:')));
   }
 
@@ -198,7 +201,7 @@
       if (panelOpen && (panelView === 'settings' || panelView === 'management')) renderPanel(); layoutQuick();
     } else if (type === 'event' && payload && payload.name === 'attached') {
       onAttached(payload);
-    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture')) {
+    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels')) {
       const w = pageWaits.get(payload.id); if (w) { pageWaits.delete(payload.id); w(payload); }
     } else if (type === 'event' && payload && payload.name === 'attachStart') {
       onAttachStart(payload);
@@ -321,7 +324,7 @@
     .tabs .a { min-height: 32px; }
     .mgmt .tpl { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid #f1f5f9; font-size: 13px; } .mgmt .tpl .actions { margin: 0; }
     .bar .num { font-weight: 700; }
-    .bar .btns { display: flex; gap: 6px; margin-top: 7px; }
+    .bar .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
     .bar .title { justify-content: space-between; }
     .bar .fold { margin-left: auto; width: 22px; height: 22px; border-radius: 6px; border: 1px solid rgba(255,255,255,.5); background: rgba(255,255,255,.15); color: #fff; font-size: 14px; line-height: 20px; text-align: center; cursor: pointer; flex: none; }
     .bar.collapsed { width: 56px; height: 56px; padding: 0; border-radius: 14px; background: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
@@ -379,7 +382,11 @@
     .tplwin .tb.pri { background: #1d4ed8; color: #fff; } .tplwin .tb.danger { background: #fee2e2; color: #991b1b; } .tplwin .tb.sec { background: #e2e8f0; }
     .tplwin h2 { font-size: 17px; margin: 18px 0 8px; color: #334155; }
     .tplwin .tpl { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin: 6px 0; flex-wrap: wrap; }
-    .tplwin .tpl .tn { font-weight: 700; font-size: 17px; flex: 1; min-width: 160px; } .tplwin .tpl .by { color: #64748b; font-size: 13px; }
+    .tplwin .tpl .tn { font-weight: 700; font-size: 17px; } .tplwin .tpl .by { color: #64748b; font-size: 13px; } .tplwin .tpl .desc { color: #334155; font-size: 14px; margin: 2px 0; white-space: pre-wrap; }
+    .tplwin .descbox { width: 100%; box-sizing: border-box; font: inherit; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 8px; min-height: 64px; background: #fff; }
+    .tplwin .warnbox { background: #fef3c7; border: 1px solid #f59e0b; color: #78350f; border-radius: 10px; padding: 10px 12px; margin: 8px 0; font-weight: 600; }
+    .tplwin .notebox { background: #dbeafe; border: 1px solid #60a5fa; color: #1e3a8a; border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
+    .tplwin .stepnav { display: flex; gap: 10px; justify-content: space-between; margin: 16px 0 0; }
     .tplwin .pages { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 12px; }
     .tplwin .pages button { border: 1px solid #cbd5e1; background: #fff; border-radius: 20px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; min-height: 40px; }
     .tplwin .pages button.on { background: #1d4ed8; color: #fff; border-color: #1d4ed8; } .tplwin .pages button .cnt { background: #fbbf24; color: #111; border-radius: 10px; padding: 0 7px; margin-left: 6px; font-size: 12px; }
@@ -487,11 +494,12 @@
     bar.innerHTML = `<div class="title"><span class="dot"></span><span>${esc(st.title)}</span><span class="fold" data-act="collapse" title="Collapse to just the logo">–</span></div>` +
       (user ? `<div class="who" title="Signed in to ESO as ${esc(user)}: the runs and settings shown are theirs">${esc(user)}</div>` : '') +
       `<div class="msg">${st.num ? `<span class="num">${esc(st.num)}</span> · ` : ''}${esc(st.msg)}</div>` +
-      `<div class="btns">${st.btn ? `<span class="btn" data-act="${st.btn === 'Push now' ? 'push' : 'open'}">${esc(st.btn)}</span>` : ''}<span class="btn" data-act="templates">Templates</span><span class="btn" data-act="open">Runs</span></div>`;
+      `<div class="btns">${st.btn ? `<span class="btn" data-act="${st.btn === 'Push now' ? 'push' : 'open'}">${esc(st.btn)}</span>` : ''}<span class="btn" data-act="templates">Templates</span><span class="btn" data-act="open">Runs</span><span class="btn" data-act="quick">Quick PCR</span></div>`;
     bar.querySelectorAll('.btn, .fold').forEach(b => b.addEventListener('click', (e) => {
       e.stopPropagation();
       if (b.dataset.act === 'push') toPage('action', { name: 'pushNow' });
       else if (b.dataset.act === 'templates') openTemplates();
+      else if (b.dataset.act === 'quick') openQuick();
       else if (b.dataset.act === 'collapse') setCollapsed(true, true);
       else togglePanel(true);
     }));
@@ -573,6 +581,8 @@
         <div class="actions">
           <button class="a" data-act="into-current" ${!s.currentRecordId || s.currentRecordId === r.recordId || !c.total ? 'disabled' : ''} title="Push every recorded change of this run into the run that is open in ESO right now (open a new run first to restore into a fresh one)">Push into the open run</button>
           ${c.rejected ? '<button class="a sec" data-act="retry">Retry rejected</button><button class="a sec" data-act="drop">Drop rejected</button>' : ''}
+          <button class="a sec" data-act="mktpl" title="A template of your own from what this run holds now; nothing is saved until you name it and press Save">${tplOfRun(r.recordId) ? 'Update template' : 'Make a Template'}</button>
+          ${r.recordId === s.currentRecordId && !r.locked ? '<button class="a sec" data-act="quick" title="The short step-by-step form for this run">Quick PCR</button>' : ''}
           <button class="a sec" data-act="toggle-log">Log</button>
           <button class="a danger" data-act="clear" title="Remove this run's recorded changes and signature images from this device">Clear</button>
         </div>
@@ -757,7 +767,7 @@
     if (can('approveTemplates')) {
       const P = mgmt.pending;
       parts.push(`<div class="msec"><div class="mh">Templates waiting for approval${P && P.length ? ` (${P.length})` : ''}</div><div class="muted">A template someone shares is seen by the people it is shared with only once it is approved here; its owner can use it meanwhile, and a private template needs no approval. Yours are approved as you save them. A change to a shared template puts it back here.</div>` +
-        (P === null ? '<div class="muted">Looking…</div>' : P.length ? P.map(t => `<div class="tpl" data-tid="${esc(t.id)}"><div><b>${esc(t.name)}</b><div class="muted">by ${esc(t.owner_name || '')} · ${t.share === 'everyone' ? 'shared to everyone' : t.share === 'some' ? 'shared with certain people' : 'private'} · ${esc(tplHeld(t))} · ${esc(fmtWhen(t.updated_at))}</div></div><div class="actions"><button class="a" data-act="tpl-approve">Approve</button>${can('deleteTemplates') ? '<button class="a danger" data-act="tpl-del">Delete</button>' : ''}</div></div>`).join('') : '<div class="muted">Nothing is waiting.</div>') + '</div>');
+        (P === null ? '<div class="muted">Looking…</div>' : P.length ? P.map(t => `<div class="tpl" data-tid="${esc(t.id)}"><div><b>${esc(t.name)}</b>${tplDesc(t) ? `<div>${esc(tplDesc(t))}</div>` : ''}<div class="muted">by ${esc(t.owner_name || '')} · ${t.share === 'everyone' ? 'shared to everyone' : t.share === 'some' ? 'shared with certain people' : 'private'} · ${esc(tplHeld(t))} · ${esc(fmtWhen(t.updated_at))}</div></div><div class="actions"><button class="a" data-act="tpl-approve">Approve</button>${can('deleteTemplates') ? '<button class="a danger" data-act="tpl-del">Delete</button>' : ''}</div></div>`).join('') : '<div class="muted">Nothing is waiting.</div>') + '</div>');
     } else parts.push(locked('Approve templates'));
     if (can('deleteTemplates')) {
       const A = mgmt.all;
@@ -916,10 +926,12 @@
     }
     else if (act === 'into-current') showPagePicker(id, false);
     else if (act === 'retry') toPage('action', { name: 'retryRejected', recordId: id });
+    else if (act === 'mktpl') makeTemplateFromRun(id);
+    else if (act === 'quick') openQuick();
     else if (act === 'drop') { if (confirm('Drop the rejected changes? They will stay in the export but will not be pushed again.')) toPage('action', { name: 'dropRejected', recordId: id }); }
     else if (act === 'clear') {
       if (!confirm('Remove this run\'s recorded changes and signature images from this device? This cannot be undone.')) return;
-      await sremove(['run:' + id, 'sigs:' + id]);
+      await sremove(['run:' + id, 'sigs:' + id, 'qpcr:' + id]);
       toPage('action', { name: 'forget', recordId: id });
       openLogs.delete(id);
       renderPanel();
@@ -2879,6 +2891,11 @@
   const humanize = (seg) => SHORT_NAMES[String(seg || '').toLowerCase()] || String(seg || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_.]/g, ' ').replace(/^./, c => c.toUpperCase()).replace(/\bId\b/g, '').trim();
   // what a template holds, in a few words: "3 fields · 1 vital · 2 treatments"
   const tplHeld = (t) => { const nf = Object.keys((t.body && t.body.fields) || {}).length, its = (t.body && t.body.items) || []; const kinds = {}; for (const it of its) kinds[it.kind] = (kinds[it.kind] || 0) + 1; return [`${nf} field${nf === 1 ? '' : 's'}`].concat(Object.entries(kinds).map(([k, n]) => `${n} ${n === 1 ? (ITEM_ONE[k] || k).replace(/^(a|an) /, '') : (ITEM_NAMES[k] || k).toLowerCase()}`)).join(' · '); };
+  // a template's description rides in its body (the table has no column for it)
+  const tplDesc = (t) => (t && t.body && typeof t.body.desc === 'string' ? t.body.desc : '').trim();
+  // the template of one's own that was made from this run, if any (its body remembers the run)
+  const tplOfRun = (recordId) => (tpls.mine || []).find(t => t.body && t.body.from && t.body.from.record === recordId) || null;
+  const TPL_WARNING = 'Title and describe this template in as much detail as you can, so it is never used on a call it does not fit. Take out anything that identifies the patient before you save.';
   const tplHeaders = (extra) => ({ apikey: AGENCY_DB.key, Authorization: 'Bearer ' + AGENCY_DB.key, 'Content-Type': 'application/json', ...(extra || {}) });
   async function tplReq(url, opts) {
     const r = await fetch(url, { ...opts, headers: tplHeaders(opts && opts.headers) });
@@ -2924,7 +2941,7 @@
   // ---- the window
   function openTemplates() {
     if (!shadow) return;
-    if (!tplWin) { tplWin = document.createElement('div'); tplWin.className = 'tplwin'; shadow.appendChild(tplWin); }
+    ensureTplWin();
     tplView = 'list'; ed = null;
     renderTemplates();
     if (!catalog) toPage('action', { name: 'catalog' });
@@ -2940,7 +2957,7 @@
     const canFill = !!run && !run.locked;
     const held = tplHeld;
     const wait = (t) => t.share !== 'private' && !t.approved ? ' · <span style="color:#b45309;font-weight:600">pending: others see it once a manager approves it under Management; you can use it</span>' : '';
-    const row = (t, kind) => `<div class="tpl" data-id="${esc(t.id)}"><div><div class="tn">${esc(t.name)}</div><div class="by">${kind !== 'mine' ? `shared by ${esc(t.owner_name || '')}` : (t.share === 'everyone' ? 'yours, shared with everyone' : t.share === 'some' ? 'yours, shared with some people' : 'yours, private')} · ${esc(held(t))}${kind === 'mine' ? wait(t) : ''}</div></div>
+    const row = (t, kind) => `<div class="tpl" data-id="${esc(t.id)}"><div style="flex:1;min-width:160px"><div class="tn">${esc(t.name)}</div>${tplDesc(t) ? `<div class="desc">${esc(tplDesc(t))}</div>` : ''}<div class="by">${kind !== 'mine' ? `shared by ${esc(t.owner_name || '')}` : (t.share === 'everyone' ? 'yours, shared with everyone' : t.share === 'some' ? 'yours, shared with some people' : 'yours, private')} · ${esc(held(t))}${kind === 'mine' ? wait(t) : ''}</div></div>
       <button class="tb pri" data-act="fill" ${canFill ? '' : 'disabled title="Open an unlocked run first"'}>Fill this run</button>
       ${kind === 'mine' ? '<button class="tb sec" data-act="edit">Edit</button><button class="tb sec" data-act="copy" title="A new template of your own, starting from this one">Copy</button><button class="tb danger" data-act="delete">Delete</button>' : '<button class="tb sec" data-act="copy" title="A new template of your own, starting from this one">Copy to mine</button>' + (can('deleteTemplates') ? '<button class="tb danger" data-act="delete" title="A manager\'s delete: the owner and everyone it was shared with lose it">Delete</button>' : '')}</div>`;
     // a copy's name: "(copy)", then "(copy 2)", "(copy 3)"... among the person's own
@@ -2969,7 +2986,10 @@
   async function startEditor(t) {
     if (!catalog) { toPage('action', { name: 'catalog' }); alert("ESO Save: ESO's field list has not been seen yet on this device. Open any run once, then try again."); return; }
     if (t && t.body) t = { ...t, body: onlyOffered(t.body) };
-    ed = { id: t ? t.id : null, name: t ? t.name : '', share: t ? t.share || 'private' : 'private', people: [], page: 'incident', q: '', fields: {}, items: [] };
+    ed = { id: t ? t.id : null, name: t ? t.name : '', desc: t ? tplDesc(t) : '', share: t ? t.share || 'private' : 'private', people: [], page: 'incident', q: '', fields: {}, items: [],
+      // made from a run: the run, and what was offered from it (what is left out at Save is remembered, so an update does not bring it back)
+      from: t && t.id && t.body && t.body.from ? t.body.from : null, offered: (t && t._offered) || null, note: (t && t._note) || '' };
+    if (t && t._from) ed.from = t._from;
     if (t && t.body) { ed.fields = JSON.parse(JSON.stringify(t.body.fields || {})); ed.items = JSON.parse(JSON.stringify(t.body.items || [])); }
     if (t && t.id && t.share === 'some') { try { ed.people = (await tplPeople(t.id)).map(p => ({ id: p.person_id, name: p.person_name })); } catch (e) { /* offline */ } }
     tplView = 'edit'; renderEditor();
@@ -2989,6 +3009,7 @@
     if (tplWin) renderTemplates();
     if (panelOpen) renderPanel();
   }
+  const lockedHere = (key) => !(ed && ed.quick) && tplLocked(key); // a lock is on templates, not on what the medic enters in the Quick PCR
   const lockNote = () => `<span class="muted" style="font-weight:600">🔒 Locked by the agency</span>`;
   // Fields ESO shows only once something else is picked (the mutual aid agency once the run type is
   // mutual aid, the injury fields once there is an injury, the transport fields once the patient
@@ -3068,9 +3089,11 @@
     const oldBody = tplWin.querySelector('.body'); const keepTop = oldBody ? oldBody.scrollTop : 0;
     const openFolds = new Set(Array.from(tplWin.querySelectorAll('details.sec[open]')).map(d => d.querySelector('summary') && d.querySelector('summary').textContent.trim()));
     const openLocs = new Set(Array.from(tplWin.querySelectorAll('details.axg[open]')).map(d => d.dataset.axg));
-    const q = ed.q.trim().toLowerCase();
+    const quick = ed.quick || null;
+    const q = quick ? '' : ed.q.trim().toLowerCase();
     const counts = {}; for (const a of Object.keys(ed.fields)) { const p = a.split('.')[0]; counts[p] = (counts[p] || 0) + 1; } for (const it of ed.items) { const p = it.root.split('.')[0]; counts[p] = (counts[p] || 0) + 1; }
-    const pageBtns = TPL_PAGES.map(([k, l]) => `<button data-page="${k}" class="${ed.page === k ? 'on' : ''}">${l}${counts[k] ? `<span class="cnt">${counts[k]}</span>` : ''}</button>`).join('');
+    const pageBtns = quick ? QPCR_STEPS.map((st, i) => { const n = quickCount(i); return `<button data-step="${i}" class="${quick.step === i ? 'on' : ''}">${i + 1}. ${esc(st.n)}${n ? `<span class="cnt">${n}</span>` : ''}</button>`; }).join('')
+      : TPL_PAGES.map(([k, l]) => `<button data-page="${k}" class="${ed.page === k ? 'on' : ''}">${l}${counts[k] ? `<span class="cnt">${counts[k]}</span>` : ''}</button>`).join('');
     const crew = ((facilityTypes && facilityTypes.crew) || []).filter(c => c.name && c.id !== userId);
     const shareUi = `<div class="share"><span class="muted">Share:</span>
       <label><input type="radio" name="share" value="private" ${ed.share === 'private' ? 'checked' : ''}> Private</label>
@@ -3079,12 +3102,12 @@
       ${ed.share === 'some' ? `<div class="pick" style="min-width:260px"><input type="text" class="search" data-people placeholder="Search a name…"><div class="picklist" hidden data-peoplelist></div><div class="chosen">${ed.people.map(p => `<span>${esc(p.name)} <a data-unshare="${esc(p.id)}" style="cursor:pointer">✕</a></span>`).join('')}</div></div>` : ''}
       ${ed.share !== 'private' && !can('approveTemplates') ? `<div class="muted" data-approvalnote style="flex-basis:100%">Others see a shared template once a manager approves it under Management; you can use it right away. A private one needs no approval.</div>` : ''}</div>`;
     let content = '';
-    const page = ed.page;
-    const secs = sectionsOf(page), roots = itemRootsOf(page);
+    const page = quick ? 'step' + quick.step : ed.page;
+    const secs = quick ? quickSections(quick.step) : sectionsOf(page), roots = quick ? quickRoots(quick.step) : itemRootsOf(page);
     // ESO names its unable-to-obtain fields "UTO" or "Reason Unable To Obtain"; the editor names the field each stands in for (Last Known Well · UTO)
     const fieldRow = (f, cur, prefix) => {
       const on = !!cur; const key = prefix ? `${prefix}|${f.rel}` : f.a;
-      const locked = tplLocked(f.a);
+      const locked = !quick && tplLocked(f.a); // a lock is on templates; what the medic enters for this run is theirs
       const shut = locked && !can('lockTemplates');
       const rule = prefix ? null : ruleFor(f.a); const unmet = rule && !ruleMet(rule, ed.fields);
       const blanks = f.t === 'string' && /narrative/i.test(f.a) && /narrativeText|narrative$/i.test(f.a) ? '<div class="muted" style="font-weight:400">Leave blanks like ____ to fill on the run; {incident}, {unit}, {date} and {time} are filled in for you.</div>' : '';
@@ -3097,23 +3120,25 @@
       // the delay fields: one press sets every one of them to ESO's own None/No Delay
       const delays = fields.filter(f => f.t === 'multiselect' && /Delays$/.test(f.a) && listOf(f.l).some(e => /none\/no delay/i.test(e.n)));
       const delayBtn = delays.length ? `<button class="tb sec" data-nodelays style="margin:6px 0">No delays (None/No Delay on all ${delays.length})</button>` : '';
-      content += `<details class="sec" ${q || n ? 'open' : ''}><summary>${esc(humanize(sec.includes('.') ? sec.split('.')[1] : sec))}${n ? ` <span class="cnt" style="background:#fbbf24;border-radius:10px;padding:0 7px;font-size:12px">${n}</span>` : ''}</summary>${delayBtn}${shown.map(f => fieldRow(f, ed.fields[f.a], null)).join('')}</details>`;
+      content += `<details class="sec" ${q || n || quick ? 'open' : ''}><summary>${esc(humanize(sec.includes('.') ? sec.split('.')[1] : sec))}${n ? ` <span class="cnt" style="background:#fbbf24;border-radius:10px;padding:0 7px;font-size:12px">${n}</span>` : ''}</summary>${delayBtn}${shown.map(f => fieldRow(f, ed.fields[f.a], null)).join('')}</details>`;
     }
     for (const [root, kind] of roots) {
       const items = ed.items.map((it, i) => ({ it, i })).filter(x => x.it.root === root);
       const members = memberFields(root);
-      const rootLocked = tplLocked(root), rootShut = rootLocked && !can('lockTemplates');
-      content += `<details class="sec" ${items.length || q ? 'open' : ''}><summary><span style="flex:1">${esc(ITEM_NAMES[kind] || humanize(root.split('.').pop()))}${items.length ? ` <span class="cnt" style="background:#fbbf24;border-radius:10px;padding:0 7px;font-size:12px">${items.length}</span>` : ''}${rootLocked ? ' ' + lockNote() : ''}</span></summary>
+      const rootLocked = !quick && tplLocked(root), rootShut = rootLocked && !can('lockTemplates');
+      content += `<details class="sec" ${items.length || q || quick ? 'open' : ''}><summary><span style="flex:1">${esc(ITEM_NAMES[kind] || humanize(root.split('.').pop()))}${items.length ? ` <span class="cnt" style="background:#fbbf24;border-radius:10px;padding:0 7px;font-size:12px">${items.length}</span>` : ''}${rootLocked ? ' ' + lockNote() : ''}</span></summary>
         ${rootShut ? `<div class="muted" style="padding:0 0 10px">${esc(ITEM_NAMES[kind] || 'These')} are locked by the agency: a template cannot add them. Enter them on the run yourself.</div>` : ''}
         ${!rootShut && utoSet(ed.fields, root) ? `<div data-utonote style="color:#b45309;padding:0 0 10px">Unable to obtain is set for ${esc((ITEM_NAMES[kind] || 'these').toLowerCase())}: ESO takes one or the other, so a fill writes the Unable to obtain and leaves ${items.length ? 'these entries' : 'any entries'} out. Clear it to fill entries instead.</div>` : ''}
-        ${items.map(({ it, i }) => `<div class="item" data-item="${i}"><div class="ih">${esc(itemTitle(it))}<span style="flex:1"></span><button class="tb danger" data-remove>Remove</button></div>
+        ${items.map(({ it, i }) => it.sent ? `<div class="item" data-item="${i}" data-sent><div class="ih">${esc(itemTitle(it))} <span class="muted" style="font-weight:400">sent to ESO; change it there</span><span style="flex:1"></span><button class="tb sec" data-remove title="Takes it off this form only; it stays on the run in ESO">Hide</button></div></div>` : `<div class="item" data-item="${i}"><div class="ih">${esc(itemTitle(it))}<span style="flex:1"></span><button class="tb danger" data-remove>Remove</button></div>
           ${rootShut ? `<div class="muted">${lockNote()} Not filled.</div>` : kind === 'assessment' ? assessmentUi(it) : groupedRows(members.filter(m => !(kind === 'vital' && /vitalSignDateTime|softDeleted/.test(m.rel))), it, i, fieldRow, kind)}</div>`).join('')}
         ${rootShut ? '' : `<button class="tb pri" data-additem="${esc(root)}" data-kind="${esc(kind)}" style="margin:8px 0">Add ${esc(ITEM_ONE[kind] || 'one')}</button>`}</details>`;
     }
-    if (!content) content = '<div class="muted">Nothing on this tab can be templated.</div>';
+    if (quick) content = quickContent(content);
+    else if (!content) content = '<div class="muted">Nothing on this tab can be templated.</div>';
     const nf = Object.keys(ed.fields).length, ni = ed.items.length;
-    tplWin.innerHTML = `<div class="tophead"><input class="name" type="text" placeholder="Template name" value="${esc(ed.name)}" data-name><span class="muted" style="color:#d1fae5">${nf} field${nf === 1 ? '' : 's'}${ni ? `, ${ni} item${ni === 1 ? '' : 's'}` : ''}</span><span style="flex:1"></span><button class="tb pri" data-act="save">Save</button><button class="tb sec" data-act="cancel">Cancel</button></div>
-      <div class="body">${shareUi}<input type="text" class="search" placeholder="Find a field on this tab…" value="${esc(ed.q)}" data-q><div class="pages">${pageBtns}</div>${content}</div>`;
+    if (quick) tplWin.innerHTML = quickFrame(content, pageBtns);
+    else tplWin.innerHTML = `<div class="tophead"><input class="name" type="text" placeholder="Template name" value="${esc(ed.name)}" data-name><span class="muted" style="color:#d1fae5">${nf} field${nf === 1 ? '' : 's'}${ni ? `, ${ni} item${ni === 1 ? '' : 's'}` : ''}</span><span style="flex:1"></span><button class="tb pri" data-act="save">Save</button><button class="tb sec" data-act="cancel">Cancel</button></div>
+      <div class="body">${ed.note ? `<div class="notebox" data-tplnote>${esc(ed.note)}</div>` : ''}<textarea class="descbox" data-desc placeholder="Description: what kind of call this is for, and when not to use it">${esc(ed.desc || '')}</textarea><div class="warnbox" data-tplwarn>${esc(TPL_WARNING)}</div>${shareUi}<input type="text" class="search" placeholder="Find a field on this tab…" value="${esc(ed.q)}" data-q><div class="pages">${pageBtns}</div>${content}</div>`;
     if (tplWin._page === page) {
       for (const d of tplWin.querySelectorAll('details.sec')) { const t = d.querySelector('summary') && d.querySelector('summary').textContent.trim(); if (t && openFolds.has(t)) d.open = true; }
       for (const d of tplWin.querySelectorAll('details.axg')) if (openLocs.has(d.dataset.axg)) d.open = true;
@@ -3124,6 +3149,7 @@
   }
   // a vital's members in their groups (Blood pressure: Systolic, Diastolic, Method; Pulse: Rate,
   // Rhythm...), the key of a treatment first, the rest of a treatment's 250 fields folded away
+  const VITAL_COMPUTED = /shockIndex|temperatureC$|etCO2mmHg|etCO2Percentage|etCO2kPa|coDecimal|patientSide|patientPosture|glascowComaTotalScore|revisedTrauma/;
   const VITAL_ORDER = ['bloodPressure', 'pulse', 'respiration', 'etCO2SPO2CO', 'glucoseAndTemp', 'pain', 'avpu', 'position', 'glasgowComaScale', 'revisedTraumaScore', 'cardiacMonitoring'];
   const VITAL_GROUP_NAMES = { bloodPressure: 'Blood pressure', pulse: 'Pulse', respiration: 'Respirations', etCO2SPO2CO: 'SpO₂, EtCO₂ and CO', glucoseAndTemp: 'Glucose and temperature', pain: 'Pain', avpu: 'AVPU', position: 'Patient side and posture', glasgowComaScale: 'Glasgow Coma Scale', revisedTraumaScore: 'Revised trauma score', cardiacMonitoring: 'Cardiac monitoring' };
   const vitalGroup = (rel) => rel.includes('.') ? rel.split('.')[0] : /^pain/i.test(rel) ? 'pain' : /^avpu/i.test(rel) ? 'avpu' : /^patient(Side|Posture)/i.test(rel) ? 'position' : 'other';
@@ -3132,14 +3158,14 @@
   function groupedRows(members, it, i, fieldRow, kind) {
     if (kind === 'vital') {
       // what ESO works out itself, or takes from a figure, is not typed into a template
-      const skip = /shockIndex|temperatureC$|etCO2mmHg|etCO2Percentage|etCO2kPa|coDecimal|patientSide|patientPosture|glascowComaTotalScore|revisedTrauma/;
+      const skip = VITAL_COMPUTED;
       const groups = new Map();
       for (const m of members) { if (skip.test(m.rel)) continue; const g = /PertinentNegativeId$/.test(m.rel) ? vitalGroup(m.rel.replace(/PertinentNegativeId$/, '').replace(/^(bloodPressure|pulse|respiration|glasgowComaScale(Eyes|Verbal|Motor)?|painScale).*/, (x, g1) => g1.startsWith('glasgow') ? 'glasgowComaScale' : g1 === 'painScale' ? 'pain' : g1)) : vitalGroup(m.rel); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); }
       const keys = [...groups.keys()].sort((a, b) => (VITAL_ORDER.indexOf(a) + 1 || 99) - (VITAL_ORDER.indexOf(b) + 1 || 99));
       const gcs = ['glascowComaEyesId', 'glascowComaVerbalId', 'glascowComaMotorId'].map(k => it.fields['glasgowComaScale.' + k]).map(f => f ? Number((nameOf(f.l, f.v).match(/^(\d)/) || [])[1]) : NaN);
       const total = gcs.every(n => !isNaN(n)) ? gcs.reduce((a, b) => a + b, 0) : null;
       return `<div style="display:flex;flex-direction:column;gap:10px">` + keys.map(g => {
-        const gk = g === 'other' ? null : `${it.root}.${g}`; const gl = gk && tplLocked(gk);
+        const gk = g === 'other' ? null : `${it.root}.${g}`; const gl = gk && lockedHere(gk);
         const rows = gl && !can('lockTemplates') ? '' : groups.get(g).filter(m => !/PertinentNegativeId$/.test(m.rel)).map(m => fieldRow(m, it.fields[m.rel], String(i))).join('') + groups.get(g).filter(m => /PertinentNegativeId$/.test(m.rel)).map(m => fieldRow({ ...m, n: 'Unable to obtain' }, it.fields[m.rel], String(i))).join('');
         return `<div style="border:1px solid #e2e8f0;border-radius:10px;background:#fff"><div style="padding:8px 12px;background:#f1f5f9;border-radius:10px 10px 0 0;font-weight:700;color:#334155;display:flex;gap:10px;align-items:center">${esc(VITAL_GROUP_NAMES[g] || humanize(g))}${g === 'glasgowComaScale' && total ? ` <span class="muted">total ${total}</span>` : ''}${gl ? lockNote() : ''}</div><div style="padding:4px 12px 8px">${rows}</div></div>`;
       }).join('') + '</div>';
@@ -3233,13 +3259,13 @@
     if (!it._cat || !cats.some(c => c.id === it._cat)) it._cat = cats[0].id;
     const catState = (c) => { const fs = axCatLocs(c).flatMap(at); if (fs.some(f => !isNA(f.id))) return '#b91c1c'; if (fs.length && fs.every(f => f.id === 'No_Abnormalities')) return '#15803d'; if (fs.some(f => f.id === 'Not_Assessed')) return '#64748b'; return '#b45309'; };
     const idx = ed.items.indexOf(it);
-    const lockAll = tplLocked(it.root + '.findings');
+    const lockAll = lockedHere(it.root + '.findings');
     const catKeyOf = (c) => `${it.root}.findings.${c.id}`;
     let html = `<div class="ax"><div style="display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 10px"><button type="button" class="tb sec" data-allnormal>All No Abnormalities</button><button type="button" class="tb sec" data-allna>All Not Assessed</button><button type="button" class="tb sec" data-aox4>Alert and Oriented x4</button><button type="button" class="tb sec" data-axclear>Clear all</button></div>
-      <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap"><div style="min-width:150px;display:flex;flex-direction:column;gap:4px">${cats.map(c => `<button type="button" data-cat="${esc(c.id)}" style="text-align:left;border:0;border-radius:8px;padding:10px 12px;font:inherit;font-weight:700;cursor:pointer;background:${it._cat === c.id ? '#22c55e' : '#f1f5f9'};color:${it._cat === c.id ? '#fff' : '#334155'};display:flex;align-items:center;gap:8px"><span style="width:10px;height:10px;border-radius:5px;background:${catState(c)};flex:none"></span>${esc(c.n.toUpperCase())}${lockAll || tplLocked(catKeyOf(c)) ? ' 🔒' : ''}</button>`).join('')}</div>
+      <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap"><div style="min-width:150px;display:flex;flex-direction:column;gap:4px">${cats.map(c => `<button type="button" data-cat="${esc(c.id)}" style="text-align:left;border:0;border-radius:8px;padding:10px 12px;font:inherit;font-weight:700;cursor:pointer;background:${it._cat === c.id ? '#22c55e' : '#f1f5f9'};color:${it._cat === c.id ? '#fff' : '#334155'};display:flex;align-items:center;gap:8px"><span style="width:10px;height:10px;border-radius:5px;background:${catState(c)};flex:none"></span>${esc(c.n.toUpperCase())}${lockAll || lockedHere(catKeyOf(c)) ? ' 🔒' : ''}</button>`).join('')}</div>
       <div style="flex:1;min-width:280px">`;
     const cat = cats.find(c => c.id === it._cat);
-    const catLocked = lockAll || tplLocked(catKeyOf(cat));
+    const catLocked = lockAll || lockedHere(catKeyOf(cat));
     html += `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 8px"><b style="font-size:17px">${esc(cat.n)}</b>${catLocked ? lockNote() : ''}</div>`;
     const toggle = (loc, id) => { const f = has(loc, id); const on = f && f.present !== false, off = f && f.present === false; return `<span style="display:inline-flex;border:1px solid #cbd5e1;border-radius:20px;overflow:hidden;flex:none"><button type="button" data-tog="${esc(loc)}|${esc(id)}|1" title="Present" style="border:0;padding:6px 12px;font:inherit;font-weight:700;cursor:pointer;background:${on ? '#22c55e' : '#fff'};color:${on ? '#fff' : '#64748b'}">✓</button><button type="button" data-tog="${esc(loc)}|${esc(id)}|0" title="Not present" style="border:0;border-left:1px solid #cbd5e1;padding:6px 12px;font:inherit;font-weight:700;cursor:pointer;background:${off ? '#ef4444' : '#fff'};color:${off ? '#fff' : '#64748b'}">✕</button></span>`; };
     const group = (g, fold) => {
@@ -3275,8 +3301,14 @@
   }
   function wireEditor() {
     const W = tplWin;
+    if (ed.quick) wireQuick(W);
+    else {
     W.querySelector('[data-name]').addEventListener('input', (e) => { ed.name = e.target.value; });
+    W.querySelector('[data-desc]').addEventListener('input', (e) => { ed.desc = e.target.value; });
+    W.querySelector('[data-act=cancel]').addEventListener('click', () => { tplView = 'list'; ed = null; renderTemplates(); });
+    W.querySelector('[data-act=save]').addEventListener('click', saveEditor);
     W.querySelector('[data-q]').addEventListener('input', (e) => { ed.q = e.target.value; clearTimeout(W._qt); W._qt = setTimeout(() => { const el = W.querySelector('[data-q]'); const pos = el.selectionStart; renderEditor(); const n = tplWin.querySelector('[data-q]'); n.focus(); try { n.setSelectionRange(pos, pos); } catch (x) { /* ignore */ } }, 250); });
+    }
     W.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => { ed.page = b.dataset.page; renderEditor(); }));
     W.querySelectorAll('input[name=share]').forEach(r => r.addEventListener('change', () => { ed.share = r.value; renderEditor(); }));
     W.querySelectorAll('[data-unshare]').forEach(a => a.addEventListener('click', () => { ed.people = ed.people.filter(p => p.id !== a.dataset.unshare); renderEditor(); }));
@@ -3289,8 +3321,6 @@
       // clicking away closes the list (a moment later, so a tap on a name still lands)
       pp.addEventListener('blur', () => setTimeout(() => { if (!list.contains(shadow.activeElement)) list.hidden = true; }, 250));
     }
-    W.querySelector('[data-act=cancel]').addEventListener('click', () => { tplView = 'list'; ed = null; renderTemplates(); });
-    W.querySelector('[data-act=save]').addEventListener('click', saveEditor);
     W.querySelectorAll('[data-additem]').forEach(b => b.addEventListener('click', () => {
       const root = b.dataset.additem, kind = b.dataset.kind, rootField = null;
       const rootDef = { r: rootRef(root), t: rootType(kind) };
@@ -3300,7 +3330,7 @@
       const last = tplWin.querySelectorAll('.item'); if (last.length) last[last.length - 1].scrollIntoView({ block: 'nearest' });
     }));
     W.querySelectorAll('[data-nodelays]').forEach(b => b.addEventListener('click', () => {
-      for (const f of fieldsOfPage(ed.page)) {
+      for (const f of (ed.quick ? [...quickSections(ed.quick.step).values()].flat() : fieldsOfPage(ed.page))) {
         if (!(f.t === 'multiselect' && /Delays$/.test(f.a))) continue;
         const none = listOf(f.l).find(e => /none\/no delay/i.test(e.n)); if (!none) continue;
         ed.fields[f.a] = { r: f.r, t: f.t, v: [none.id], l: f.l };
@@ -3418,9 +3448,16 @@
     // an item without its key (a treatment with no treatment picked, an empty vital) cannot be written
     const empty = ed.items.filter(it => !(it.kind === 'vital' || it.kind === 'assessment' ? (it.kind === 'assessment' ? (it.findings || []).length || Object.keys(it.fields).length : Object.keys(it.fields).length) : it.fields[ITEM_KEY[it.kind]]));
     if (empty.length) { alert(`ESO Save: ${empty.length === 1 ? 'one item is' : empty.length + ' items are'} empty (${empty.map(it => ITEM_ONE[it.kind] || it.kind).join(', ')}): pick ${empty.some(it => ITEM_KEY[it.kind]) ? 'what it is' : 'at least one value'}, or remove it.`); return; }
-    const items = ed.items.map(it => { const { _open, _cat, ...rest } = it; return rest; });
+    const items = ed.items.map(it => { const { _open, _cat, sent, ...rest } = it; return rest; });
     let body = { v: 1, fields: ed.fields, items };
     if (!can('lockTemplates')) { const r = applyLocks(body); body = r.body; }
+    if ((ed.desc || '').trim()) body.desc = ed.desc.trim();
+    if (ed.from) {
+      // what the run offered and this save leaves out stays left out on the next update
+      const off = ed.offered || { f: [], i: [] }; const srcs = new Set(body.items.map(it => it.src).filter(Boolean));
+      const xf = new Set((ed.from.xf || []).concat(off.f)), xi = new Set((ed.from.xi || []).concat(off.i));
+      body.from = { record: ed.from.record, xf: [...xf].filter(a => !body.fields[a]), xi: [...xi].filter(k => !srcs.has(k)) };
+    }
     if (!Object.keys(body.fields).length && !body.items.length) { alert('ESO Save: the template is empty. Tick at least one field.'); return; }
     if (!userId) { alert('ESO Save: ESO has not said who is signed in yet. Open a run, then save.'); return; }
     const btn = tplWin.querySelector('[data-act=save]'); btn.disabled = true; btn.textContent = 'Saving…';
@@ -3438,6 +3475,229 @@
       ed.id = id; await tplLoad();
       tplView = 'list'; ed = null; renderTemplates();
     } catch (e) { btn.disabled = false; btn.textContent = 'Save'; alert(/409/.test(e.message) ? `ESO Save: that name is already taken in this sharing. Change it a little, "${name}2" for instance.` : 'ESO Save: could not save the template (no signal, or the table is away). ' + e.message); }
+  }
+  // ---- a template made from a run: what the chart holds now, every tab, as ESO has it. The call's
+  // own things are never offered (the catalog leaves out the patient's name, the times, the crew,
+  // the signatures); dates and times are left out too, and so is what was typed in on the Patient
+  // and Billing pages (a policy number, an employer: that patient's). Agency-locked fields are
+  // left out. Nothing is saved until the medic names it, describes it and presses Save.
+  const getAt = (obj, path) => { let cur = obj; for (const seg of path.split('.')) { if (cur == null || typeof cur !== 'object') return undefined; cur = cur[seg]; } return cur; };
+  const TYPED_TYPES = ['string', 'number', 'integer', 'phone', 'ssn'];
+  function fieldFromChart(f, raw, deliberate) {
+    if (['date', 'datetime', 'time', 'strokes', 'binary'].includes(f.t)) return null;
+    let v = raw;
+    if (v === null || v === undefined || v === '') return null;
+    if (f.t === 'multiselect') { v = (Array.isArray(v) ? v : [v]).filter(x => x !== null && x !== '' && typeof x !== 'object'); if (!v.length) return null; }
+    else if (typeof v === 'object') return null;
+    else if (f.t === 'boolean') { if (v !== true && !(v === false && deliberate)) return null; } // a No counts only where it was answered here
+    return { r: f.r, t: f.t, v, ...(f.l ? { l: f.l } : {}) };
+  }
+  const patientsOwn = (a, t) => t === 'phone' || t === 'ssn' || (TYPED_TYPES.includes(t) && /^(patient|billing)\./.test(a));
+  function bodyFromModels(models, edited) {
+    const fields = {}, items = []; let left = 0;
+    const seen = new Set(edited || []);
+    for (const f of (catalog.fields || [])) {
+      if (f.i) continue;
+      const dot = f.a.indexOf('.'); const m = models[f.a.slice(0, dot)]; if (!m) continue;
+      const x = fieldFromChart(f, getAt(m, f.a.slice(dot + 1)), seen.has(f.a)); if (!x) continue;
+      if (patientsOwn(f.a, f.t)) { left++; continue; }
+      fields[f.a] = x;
+    }
+    for (const [root, kind] of Object.entries(catalog.items || {})) {
+      const dot = root.indexOf('.'); const m = models[root.slice(0, dot)]; if (!m) continue;
+      const raw = getAt(m, root.slice(dot + 1));
+      const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.entries(raw).map(([k, x]) => (x && typeof x === 'object' ? { itemId: k, ...x } : null)) : []);
+      const members = memberFields(root), key = ITEM_KEY[kind];
+      list.forEach((row, n) => {
+        if (!row || typeof row !== 'object' || row.softDeleted === true) return;
+        const it = { root, kind, r: rootRef(root), t: rootType(kind), fields: {}, findings: [] };
+        for (const mf of members) {
+          if (kind === 'vital' && VITAL_COMPUTED.test(mf.rel)) continue;
+          const x = fieldFromChart(mf, getAt(row, mf.rel), false); if (!x) continue;
+          if (mf.rel !== key && patientsOwn(mf.a, mf.t)) { left++; continue; }
+          it.fields[mf.rel] = x;
+        }
+        if (kind === 'assessment') { const fs = Array.isArray(row.findings) ? row.findings : Object.values(row.findings || {}); it.findings = fs.filter(x => x && x.findingId && x.findingLocationId).map(x => ({ loc: x.findingLocationId, id: x.findingId, ...(x.present === false ? { present: false } : {}) })); }
+        // an entry is its pick (a history's condition, a treatment's treatment): without one ESO's list knows, it is not offered
+        if (key) { const kf = it.fields[key]; if (!kf || (kf.l && listOf(kf.l).length && !listOf(kf.l).some(e => String(e.id) === String(kf.v)))) return; }
+        else if (!Object.keys(it.fields).length && !it.findings.length) return;
+        it.src = `${root}:${row.itemId != null ? row.itemId : '#' + n}`; // which entry of the run it came from, so an update does not add it twice
+        items.push(it);
+      });
+    }
+    return { body: { v: 1, fields, items }, left };
+  }
+  function ensureTplWin() { if (!tplWin) { tplWin = document.createElement('div'); tplWin.className = 'tplwin'; shadow.appendChild(tplWin); } }
+  async function makeTemplateFromRun(recordId) {
+    if (!shadow || off()) return;
+    if (!userId) { alert('ESO Save: ESO has not said who is signed in yet. Open a run, then try again.'); return; }
+    if (!catalog) { toPage('action', { name: 'catalog' }); alert("ESO Save: ESO's field list has not been seen yet on this device. Open any run once, then try again."); return; }
+    showVeilMessage('Reading the run…', 'Every tab, as ESO has it now.');
+    const r = await pageAsk('runModels', { recordId }, 120000);
+    try { await tplLoad(); } catch (e) { /* no signal: the templates last seen */ }
+    hideVeil();
+    if (!r || !r.ok) { alert(`ESO Save: the run could not be read (${(r && r.error) || 'no answer'}). Open it in ESO, then try again.`); return; }
+    const built = bodyFromModels(r.models || {}, r.edited);
+    const locked = applyLocks(built.body);
+    const body = locked.body;
+    const inc = r.incidentNumber || 'this run';
+    const nNew = Object.keys(body.fields).length + body.items.length;
+    const leftOut = [built.left ? `${built.left} typed-in entr${built.left === 1 ? 'y' : 'ies'} from the Patient and Billing pages (that patient's)` : '', locked.dropped ? `${locked.dropped} locked by the agency` : '', (r.missing || []).length ? `the ${r.missing.join(', ')} tab${r.missing.length === 1 ? '' : 's'} (not read yet: open ${r.missing.length === 1 ? 'it' : 'them'} once with signal)` : ''].filter(Boolean);
+    const offered = { f: Object.keys(body.fields), i: body.items.map(it => it.src) };
+    const old = tplOfRun(recordId);
+    let t;
+    if (old) {
+      // an update only adds: what the template holds stays as it was saved, what was taken out stays out
+      const ob = onlyOffered(old.body);
+      const xf = new Set(old.body.from.xf || []), xi = new Set(old.body.from.xi || []);
+      const fields = JSON.parse(JSON.stringify(ob.fields || {})), items = JSON.parse(JSON.stringify(ob.items || []));
+      const have = new Set(items.map(it => it.src).filter(Boolean));
+      let added = 0;
+      for (const [a, f] of Object.entries(body.fields)) if (!fields[a] && !xf.has(a)) { fields[a] = f; added++; }
+      for (const it of body.items) if (!have.has(it.src) && !xi.has(it.src)) { items.push(it); added++; }
+      t = { ...old, body: { ...ob, fields, items }, _offered: offered,
+        _note: added ? `Updated from ${inc}: ${added} new thing${added === 1 ? '' : 's'} added since "${old.name}" was last saved. What you took out before stays out. Save keeps the update; Cancel leaves the template as it was.` : `Nothing new on ${inc} since "${old.name}" was last saved.` };
+    } else {
+      if (!nNew) { alert(`ESO Save: nothing on ${inc} can go into a template yet.${leftOut.length ? ' Left out: ' + leftOut.join('; ') + '.' : ''}`); return; }
+      t = { id: null, name: '', share: 'private', body, _from: { record: recordId, xf: [], xi: [] }, _offered: offered,
+        _note: `Made from ${inc}: everything ticked here goes into the template. Go through the tabs and untick or remove what should not be in it.${leftOut.length ? ' Left out: ' + leftOut.join('; ') + '.' : ''}` };
+    }
+    ensureTplWin();
+    await startEditor(t);
+    if (panelOpen) renderPanel();
+  }
+
+  // ================================================================ Quick PCR
+  // The short form: the call in the order it runs, one step at a time, built on the template
+  // editor's own inputs and bound to the open run. What is entered is a draft kept on this
+  // device (qpcr:<run>) until Send to ESO writes it the way a template fill does: ESO's own
+  // saves, a tab at a time, held with no signal. A template can be brought into it, and what it
+  // holds can be saved as one. A step names its fields by address (a pattern) or by ESO's field
+  // name (a string); a field this agency's ESO does not have is simply not shown.
+  const QPCR_STEPS = [
+    { n: 'Dispatch', f: [/^incident\.response\.runTypeId$/, /^incident\.response\.priorityId$/, /^incident\.response\.responseMode/, /^incident\.response\.mutualAidID$/, 'EMDCOMPLAINTID', /^incident\.response\.emdPerformedID$/, /^incident\.additionalFactors\.\w*Delays$/] },
+    { n: 'Patient', f: [/^patient\.demographics\.(genderId|sexId|weight\w*|raceIds|ethnicity\w*)$/i, /^patient\.patient(Histories|Allergies|Medications)PertinentNegativeId$/], items: ['patient.patientMedicalHistories', 'patient.patientAllergies', 'patient.patientMedications'] },
+    { n: 'Complaint', f: [/^narrative\.patientComplaint\./, /^narrative\.clinicalImpression\.(primary|secondary)ImpressionId$/i, /^narrative\.injuries\.injuredId$/, /^narrative\.injuries\./, /^narrative\.otherFactors\./], items: ['narrative.supportingSignsAndSymptomsEnhanced.signsAndSymptomsEnhanced'] },
+    { n: 'Vitals', items: ['vitals.vitalSigns'] },
+    { n: 'Assessment', items: ['assessments.assessmentsV2'] },
+    { n: 'Treatments', items: ['flowchartTreatments.treatments'] },
+    { n: 'Disposition', f: [/^incident\.disposition\./] },
+    { n: 'Narrative', f: [/^narrative\.narrative\./] },
+    { n: 'Send' },
+  ];
+  function quickFields(i) {
+    const st = QPCR_STEPS[i]; const out = [], had = new Set();
+    for (const spec of (st && st.f) || []) for (const f of (catalog.fields || [])) {
+      if (f.i || had.has(f.a)) continue;
+      if (typeof spec === 'string' ? f.r === spec : spec.test(f.a)) { had.add(f.a); out.push(f); }
+    }
+    return out;
+  }
+  const quickSections = (i) => { const fs = quickFields(i); return new Map(fs.length ? [[QPCR_STEPS[i].n, fs]] : []); };
+  const quickRoots = (i) => ((QPCR_STEPS[i] && QPCR_STEPS[i].items) || []).filter(root => catalog.items && catalog.items[root]).map(root => [root, catalog.items[root]]);
+  const quickCount = (i) => quickFields(i).filter(f => ed.fields[f.a]).length + ed.items.filter(it => (QPCR_STEPS[i].items || []).includes(it.root)).length;
+  // what Send writes: the answered fields ESO shows for these answers, and the items not sent yet
+  function quickBody() {
+    const fields = {}; for (const [a, f] of Object.entries(ed.fields)) if (fieldShown(a, ed.fields)) fields[a] = f;
+    const items = ed.items.filter(it => !it.sent && !utoSet(ed.fields, it.root)).map(it => { const { _open, _cat, sent, ...rest } = it; return rest; });
+    return onlyOffered({ v: 1, fields, items });
+  }
+  function quickFrame(content, stepBtns) {
+    const qk = ed.quick;
+    return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button><button class="tb pri" data-qact="send">Send to ESO</button><button class="tb sec" data-qact="close">Close</button></div>
+      <div class="body"><div class="pages">${stepBtns}</div>${content}</div>`;
+  }
+  function quickContent(content) {
+    const qk = ed.quick, last = QPCR_STEPS.length - 1;
+    if (qk.pick) {
+      const all = [...tpls.mine, ...tpls.shared, ...tpls.everyone];
+      return `<h2>Use a template</h2><div class="muted">Its fields are put into this form over what is here; its vitals, treatments and other entries are added. Nothing goes to ESO until you press Send to ESO.</div>
+        ${all.length ? all.map(t => `<div class="tpl" data-id="${esc(t.id)}"><div style="flex:1;min-width:160px"><div class="tn">${esc(t.name)}</div>${tplDesc(t) ? `<div class="desc">${esc(tplDesc(t))}</div>` : ''}<div class="by">${t.owner_id === userId ? 'yours' : 'shared by ' + esc(t.owner_name || '')} · ${esc(tplHeld(t))}</div></div><button class="tb pri" data-usetpl>Use</button></div>`).join('') : '<div class="muted">No templates yet.</div>'}
+        <div class="stepnav"><button class="tb sec" data-qact="unpick">Back to the form</button><span></span></div>`;
+    }
+    if (qk.step === last) {
+      const b = quickBody(); const nf = Object.keys(b.fields).length, ni = b.items.length, sent = ed.items.filter(it => it.sent).length;
+      const rows = QPCR_STEPS.slice(0, last).map((st, i) => `<div class="tpl"><div class="tn" style="flex:1">${i + 1}. ${esc(st.n)}</div><div class="by">${quickCount(i) ? quickCount(i) + ' entered' : 'nothing entered'}</div><button class="tb sec" data-step="${i}">Open</button></div>`).join('');
+      content = `<h2>Ready to send</h2><div data-qsummary>${nf} field${nf === 1 ? '' : 's'}${ni ? ` and ${ni} entr${ni === 1 ? 'y' : 'ies'} (vitals, treatments, history…)` : ''} to write onto ${esc(qk.incident || 'the open run')}${sent ? `; ${sent} entr${sent === 1 ? 'y' : 'ies'} already sent` : ''}.</div>
+        <div class="muted" style="margin:6px 0 10px">Sending writes each tab the way ESO's own screen saves it. What is already on the run for these fields is replaced. With no signal it is held and goes when signal is back. The form stays here afterwards, so you can add to it and send again.</div>${rows}
+        <button class="tb pri" data-qact="send" style="margin-top:14px;font-size:18px;padding:16px 28px" ${nf || ni ? '' : 'disabled'}>Send to ESO</button>`;
+    } else if (!content) content = '<div class="muted">This agency\'s ESO has none of this step\'s fields.</div>';
+    return `${content}<div class="stepnav"><button class="tb sec" data-qnav="-1" ${qk.step === 0 ? 'disabled' : ''}>◀ Back</button>${qk.step < last ? `<button class="tb pri" data-qnav="1">Next: ${esc(QPCR_STEPS[qk.step + 1].n)} ▶</button>` : '<span></span>'}</div>`;
+  }
+  let quickSaveTimer = null;
+  function quickSave() {
+    clearTimeout(quickSaveTimer); quickSaveTimer = null;
+    if (!ed || !ed.quick) return Promise.resolve();
+    const items = ed.items.map(it => { const { _open, _cat, ...rest } = it; return rest; });
+    return sset({ ['qpcr:' + ed.quick.recordId]: { fields: ed.fields, items, step: ed.quick.step, at: Date.now() } });
+  }
+  function wireQuick(W) {
+    // the draft is kept as it is entered: after every change, tap or redraw
+    if (!W._draft) { W._draft = true; for (const ev of ['change', 'click', 'input']) W.addEventListener(ev, () => { if (!ed || !ed.quick) return; clearTimeout(quickSaveTimer); quickSaveTimer = setTimeout(quickSave, 400); }, true); }
+    quickSave();
+    W.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => { ed.quick.step = Number(b.dataset.step); ed.quick.pick = false; renderEditor(); }));
+    W.querySelectorAll('[data-qnav]').forEach(b => b.addEventListener('click', () => { ed.quick.step = Math.max(0, Math.min(QPCR_STEPS.length - 1, ed.quick.step + Number(b.dataset.qnav))); renderEditor(); tplWin.querySelector('.body').scrollTop = 0; }));
+    W.querySelectorAll('[data-qact]').forEach(b => b.addEventListener('click', async () => {
+      const act = b.dataset.qact;
+      if (act === 'close') { await quickSave(); closeTemplates(); }
+      else if (act === 'use') { ed.quick.pick = true; renderEditor(); tplLoad().then(() => { if (tplWin && ed && ed.quick && ed.quick.pick) renderEditor(); }).catch(() => {}); }
+      else if (act === 'unpick') { ed.quick.pick = false; renderEditor(); }
+      else if (act === 'send') quickSend();
+      else if (act === 'astpl') {
+        const b2 = quickBody(); const items = ed.items.map(it => { const { _open, _cat, sent, src, ...rest } = it; return rest; });
+        if (!Object.keys(b2.fields).length && !items.length) { alert('ESO Save: there is nothing on the form yet to make a template from.'); return; }
+        await quickSave();
+        startEditor({ id: null, name: '', share: 'private', body: { v: 1, fields: JSON.parse(JSON.stringify(ed.fields)), items: JSON.parse(JSON.stringify(items)) }, _note: `Made from the Quick PCR for ${ed.quick.incident || 'this run'}. Agency-locked fields are left out when it is saved. Untick or remove what should not be in it.` });
+      }
+    }));
+    W.querySelectorAll('[data-usetpl]').forEach(b => b.addEventListener('click', () => {
+      const id = b.closest('.tpl').dataset.id; const t = [...tpls.mine, ...tpls.shared, ...tpls.everyone].find(x => x.id === id); if (!t) return;
+      const { body, dropped } = applyLocks(onlyOffered(t.body || {}));
+      Object.assign(ed.fields, JSON.parse(JSON.stringify(body.fields)));
+      for (const it of body.items) { const { src, ...rest } = JSON.parse(JSON.stringify(it)); ed.items.push(rest); }
+      ed.quick.pick = false; renderEditor();
+      notice(`"${t.name}" is on the form`, `${Object.keys(body.fields).length} fields and ${body.items.length} entr${body.items.length === 1 ? 'y' : 'ies'}${dropped ? `; ${dropped} locked by the agency left out` : ''}. Go through the steps, then Send to ESO.`, 4500);
+    }));
+  }
+  async function openQuick() {
+    if (!shadow || off()) return;
+    const run = currentRun();
+    if (!run || run.locked) { alert('ESO Save: open an unlocked run in ESO first. Quick PCR fills the run that is open.'); return; }
+    if (!catalog) { toPage('action', { name: 'catalog' }); alert("ESO Save: ESO's field list has not been seen yet on this device. Open any tab of the run once, then try again."); return; }
+    const key = 'qpcr:' + run.recordId; const d = (await sget(key))[key] || {};
+    ensureTplWin();
+    ed = { quick: { recordId: run.recordId, incident: run.incidentNumber || '', step: Math.max(0, Math.min(QPCR_STEPS.length - 1, Number(d.step) || 0)), pick: false },
+      id: null, name: '', desc: '', share: 'private', people: [], page: 'incident', q: '', from: null, offered: null, note: '',
+      fields: onlyOffered({ fields: d.fields || {} }).fields, items: Array.isArray(d.items) ? d.items : [] };
+    tplView = 'edit'; renderEditor();
+    tplLoad().catch(() => {});
+  }
+  async function quickSend() {
+    const run = currentRun();
+    if (!run || run.recordId !== ed.quick.recordId) { alert('ESO Save: the run this form is for is not the one open in ESO. Open it, then send.'); return; }
+    if (run.locked) { alert('ESO Save: the run is locked.'); return; }
+    const body = quickBody();
+    for (const it of body.items) if (it.kind === 'assessment') it.findings = axComplete(it.findings);
+    const blank = (f) => f && f.t === 'string' && typeof f.v === 'string' ? { ...f, v: fillBlanks(f.v, run) } : f;
+    for (const a of Object.keys(body.fields)) body.fields[a] = blank(body.fields[a]);
+    for (const it of body.items) { it.fields = { ...it.fields }; for (const k of Object.keys(it.fields)) it.fields[k] = blank(it.fields[k]); }
+    const nf = Object.keys(body.fields).length, ni = body.items.length;
+    if (!nf && !ni) { alert('ESO Save: there is nothing new on the form to send.'); return; }
+    await quickSave();
+    const recordId = run.recordId;
+    closeTemplates();
+    askBox('Send this to ESO?', `${run.incidentNumber || 'This run'} gets ${nf} field${nf === 1 ? '' : 's'}${ni ? ` and ${ni} entr${ni === 1 ? 'y' : 'ies'}` : ''} from the Quick PCR. Anything already on the run for those fields is replaced.`, [['Yes, send it', true], ['Not yet', false]], (yes) => {
+      if (!yes) { openQuick(); return; }
+      tplFilling = { name: 'Quick PCR', at: Date.now(), quick: recordId };
+      showProgress('Sending the Quick PCR to ESO…', 'Starting', 0);
+      toPage('action', { name: 'fillTemplate', recordId, body, tplName: 'Quick PCR', tplId: null, items: true });
+    });
+  }
+  // sent: the entries that went are marked, so the next send does not add them again
+  async function quickSent(recordId) {
+    const key = 'qpcr:' + recordId; const d = (await sget(key))[key]; if (!d) return;
+    d.items = (d.items || []).map(it => ({ ...it, sent: true })); d.sentAt = Date.now();
+    await sset({ [key]: d });
   }
   // ---- the fill
   let tplFilling = null;
@@ -3482,8 +3742,9 @@
     showProgress(`Filling from "${tplFilling.name}"…`, `${label}: ${p.done} of ${p.total} fields${p.held ? ' (held, no signal)' : ''}`, p.total ? p.done / p.total : 0);
   }
   async function onTemplateFilled(p) {
-    const name = tplFilling ? tplFilling.name : 'the template'; tplFilling = null;
+    const name = tplFilling ? tplFilling.name : 'the template'; const quickFor = tplFilling && tplFilling.quick; tplFilling = null;
     hideVeil();
+    if (p.ok && quickFor) await quickSent(quickFor);
     if (!p.ok) { const m = /^ESO refused the (\w+) tab: (HTTP \d+)(.*)$/.exec(p.error || ''); const w = p.written || []; alert(m ? `ESO Save: ESO would not take the ${m[1]} tab from "${name}" (${m[2]}${m[3] || ''}). ${w.length ? `Written before it: ${w.join(', ')}. Nothing after it was written.` : 'Nothing was written.'} Tell Michael which template it was; the details are in the ESO Save log.` : `ESO Save: could not fill from "${name}". ${p.error || ''}`); return; }
     if (p.refused && p.refused.length) alert(`ESO Save: ESO would not take ${p.refused.length} thing${p.refused.length === 1 ? '' : 's'} from "${name}" and ${p.refused.length === 1 ? 'it was' : 'they were'} left out:\n${p.refused.map(r => `• ${r.name} (${r.scope} tab): ${r.error}`).join('\n')}\nEverything else went in. Tell Michael; the details are in the ESO Save log.`);
     // the app shows what it has loaded: step off the open tab and back so it re-reads it

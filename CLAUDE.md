@@ -74,6 +74,28 @@ capability / level of care (ESO sets them from the unit) and the protocol age ca
 patient's age) are in `CATALOG_SKIP`: ESO refused each on its own (recorded 2026-09-20). A fill
 that ESO refuses (400) is bisected (`saveOpsIsolating`), the refused ops named to the medic.
 
+A template's description is `body.desc` and a run-made template's origin is `body.from`
+(`{ record, xf, xi }`: the run, and the offered fields and item sources left out at Save); the
+table has no columns for them, and `applyLocks` drops both (a fill does not need them), so
+`saveEditor` puts them back after it. **Make a Template** (`makeTemplateFromRun`, content.js)
+asks the page for every tab's model (`runModels` in inject.js, through `currentModel`), builds
+the body with `bodyFromModels` (catalog fields read at their address; items from each root's
+list, each with `src` = root:itemId so an update does not add it twice; no dates or times; no
+typed values under `patient.`/`billing.`, `patientsOwn`), applies the locks and opens the
+editor. An update (`tplOfRun` finds the template by `from.record`) only adds.
+
+## Quick PCR
+
+`openQuick` puts the template editor in quick mode (`ed.quick = { recordId, incident, step,
+pick }`): `renderEditor` takes its sections and item roots from `QPCR_STEPS` (a step's fields are
+address patterns or fieldRefs resolved against the catalog) instead of a tab, `quickFrame` /
+`quickContent` / `wireQuick` draw and wire the rest, and the editor's own inputs are reused as
+they are. Locks are not applied there (`lockedHere`). The draft is `qpcr:<recordId>` in storage
+(saved after every change; removed with its run, or after 30 days). `quickSend` posts the same
+`fillTemplate` action a template fill does (`tplFilling.quick` set), and `quickSent` marks the
+draft's items `sent` once the fill reports ok. The step list is the generic starting point the
+owner asked for; shape it with him, and record any field ESO refuses.
+
 ## Quick buttons go through ESO's own controls
 
 A quick button sets a field the way a finger would: ESO's quick-picks, its list shelf (`openPicker`,
@@ -90,6 +112,8 @@ A support capture (toolbar popup, `captureTab` in background.js, `snapshotHtml` 
 computer, handed over by the person; it leaves out signature images, each run's cached `views`
 and the session token (`S.xsrf`), and keeps request and response text only for refusals and
 errors. When debugging something on ESO's page, ask for a capture rather than outer HTML.
+A Quick PCR draft is run data and stays on the device. A template made from a run is saved to
+the templates table only when the medic presses Save, after the review screen.
 Only the open settings go to the table (`supabase/esosave_users.sql`); which runs a login may see
 is decided on the tablet from each run's crew list. Recorded runs, signature images, field definitions, the emailed
 map and the Not sent list never do. The Supabase Management token lives in `.env.local`

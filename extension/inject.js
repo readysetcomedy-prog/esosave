@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.38';
+  const VERSION = '0.15.39';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1712,6 +1712,24 @@
     post('event', { name: 'templateFilled', recordId: a.recordId, ok: true, held, total: total - refused.length, scopes, refused });
   }
 
+  // The chart as ESO holds it now, every tab (re-read with signal, the saved copy otherwise, held
+  // changes laid over it), for a template made from the run. `edited` names the fields this
+  // device saw saved, so a deliberate No is told from a field never touched.
+  const RUN_VIEWS = { incident: 'Incident', patient: 'Patient', vitals: 'Vitals', flowchartTreatments: 'FlowchartTreatments', assessments: 'Assessments', narrative: 'Narrative', forms: 'Forms', billing: 'Billing', signatures: 'Signatures' };
+  async function runModels(a) {
+    const run = S.runs[a.recordId];
+    if (!run) return post('event', { name: 'runModels', id: a.id, ok: false, error: 'Run not found.' });
+    const models = {}, missing = [];
+    for (const [scope, view] of Object.entries(RUN_VIEWS)) {
+      let m = null;
+      try { m = await currentModel(run, view, view === 'Assessments' ? '?getAssessmentListsData=true' : ''); } catch (e) { m = null; }
+      if (m) models[scope] = m; else missing.push(view);
+    }
+    const edited = new Set();
+    for (const b of run.batches) for (const op of (b.ops || [])) if (op && op.verb === 'EDIT' && typeof op.address === 'string') edited.add(op.address);
+    post('event', { name: 'runModels', id: a.id, ok: true, recordId: run.recordId, incidentNumber: run.incidentNumber, models, missing, edited: [...edited] });
+  }
+
   // Blank views of a freshly created run, kept so a run can be started with no signal at all.
   function captureTemplate(run, view, text) {
     if (!S.templates || S.templates.recordId !== run.recordId) S.templates = { recordId: run.recordId, views: {}, crew: run.crew || null, ts: Date.now() };
@@ -1984,6 +2002,7 @@
         else if (a.name === 'attachTag') { S.attachTag = a.recordId && a.label ? { recordId: a.recordId, label: String(a.label), type: a.type || null, replace: !!a.replace, at: Date.now() } : null; }
         else if (a.name === 'attachUpload') { uploadScan(a); }
         else if (a.name === 'cadInUse') { cadInUse(a); }
+        else if (a.name === 'runModels') { runModels(a); }
         else if (a.name === 'capture') { post('event', { name: 'capture', id: a.id, state: captureState() }); }
         else if (a.name === 'fillFacesheet') { fillFacesheet(a); }
         else if (a.name === 'fillTemplate') { fillTemplate(a); }

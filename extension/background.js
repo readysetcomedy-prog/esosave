@@ -74,7 +74,7 @@ async function purge() {
   for (const [k, r] of Object.entries(all)) {
     if (!k.startsWith('run:') || !r || !r.locked || !r.lockedAt || r.lockedAt > cutoff) continue;
     if ((r.batches || []).some(b => b.status === 'held')) continue; // a refusal does not keep a locked run
-    keys.push(k, 'sigs:' + r.recordId);
+    keys.push(k, 'sigs:' + r.recordId, 'qpcr:' + r.recordId);
   }
   if (keys.length) await new Promise(res => api.storage.local.remove(keys, () => res()));
 }

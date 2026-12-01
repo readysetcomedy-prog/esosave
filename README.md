@@ -178,6 +178,26 @@ to bad signal or a hung page.
   was read" shows what the text recognition produced. A setting, on by
   default; off, ESO's camera and Add Attachment work untouched. On a desktop the facesheet is
   attached and named but not read (no text recognition there).
+- **Quick PCR.** A Quick PCR button on the card (and on the open run under Current Runs): a short
+  form for the run that is open, the call in the order it runs, one step at a time (Dispatch,
+  Patient, Complaint, Vitals, Assessment, Treatments, Disposition, Narrative, Send), built from
+  ESO's own fields and pick lists. What is entered is a draft kept on this device and comes back
+  when the form is reopened; nothing is on ESO until **Send to ESO**, which writes each tab the
+  way a template fill does (held with no signal, refusals named). The form stays afterwards: more
+  can be added and sent again, and a vital, treatment or other entry already sent is not sent
+  twice. **Use a template** brings one onto the form; **Save as template** makes one from it.
+  Fields that only apply after another answer (the transport fields once it is a transport) show
+  when they apply. The agency's template locks do not apply to what a medic enters here. The
+  steps and their fields are one list (`QPCR_STEPS` in content.js), meant to be built on.
+- **Make a Template (from a run).** Each run under Current Runs has **Make a Template**: it reads
+  every tab of the run as ESO has it now and opens the template editor with all of it ticked, to
+  name, describe, trim and save as a private template. Never offered: the call's own things (as
+  for any template), dates and times, anything typed in on the Patient and Billing pages (a
+  weight, a policy number: that patient's), and fields the agency locked. Once made, the button
+  reads **Update template**: it adds what the run has gained since, leaves what the template
+  holds as saved, and does not bring back what was taken out. Nothing is saved without Save.
+- **A template has a description** as well as a name, shown wherever it is listed, and the editor
+  warns to title and describe it in detail and to take out anything that identifies the patient.
 - **Templates.** A Templates button on the card. Anyone can make their own fill-ins from ESO's own
   field list (the configuration bundle names every field on every tab, its type and its pick
   list): the editor is a mock chart, laid out as close to ESO's own as it can be. Tick a
@@ -433,7 +453,10 @@ off a facesheet by Vision, to the extension through native messaging.
 ## Privacy
 
 Everything recorded is protected health information and stays in the extension's local storage on
-that device only. Templates carry no patient: they are the crew member's own fill-ins and go to
+that device only. A Quick PCR draft is the same: on the device, with its run, until it is sent to ESO. Templates
+are meant to carry no patient: they are the crew member's own fill-ins (one made from a run
+leaves out what was typed on the Patient and Billing pages, and the editor warns before a save)
+and go to
 the agency's table (`esosave_templates`, `esosave_template_shares`) under their ESO id. It is never sent anywhere but ESO. Locked runs are purged automatically as soon as the lock is seen; a
 retention window can be set in Settings.
 
