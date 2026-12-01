@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.42';
+  const VERSION = '0.15.43';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -649,9 +649,12 @@
     const num = (model && (model.incidentNumber || (model.response && model.response.incidentNumber))) || null;
     if (num && run.incidentNumber !== num) { run.incidentNumber = num; persist(run); emit(); }
     if (model && model.incidentTimes && typeof model.incidentTimes === 'object') {
-      const t = {};
-      for (const [k, v] of Object.entries(model.incidentTimes)) if (/Time$/.test(k)) t[k] = v == null ? null : hhmm(v);
-      if (JSON.stringify(t) !== JSON.stringify(run.times || {})) { run.times = t; emit(); }
+      const t = {}, d = {};
+      for (const [k, v] of Object.entries(model.incidentTimes)) {
+        if (/Time$/.test(k)) { t[k] = v == null ? null : hhmm(v); if (mdy(v)) d[k.replace(/Time$/, 'Date')] = mdy(v); }
+        else if (/Date$/.test(k) && mdy(v)) d[k] = mdy(v);
+      }
+      if (JSON.stringify(t) !== JSON.stringify(run.times || {}) || JSON.stringify(d) !== JSON.stringify(run.dates || {})) { run.times = t; run.dates = d; emit(); }
     }
     const patients = j.data && j.data.optionalData && j.data.optionalData.patients;
     if (Array.isArray(patients)) {
@@ -661,11 +664,16 @@
     if (model && Array.isArray(model.crew) && model.crew.length && model.crew[0] && 'personnelId' in model.crew[0]) run.crew = model.crew;
   }
   // ESO stores a call time as "01/01/1890 13:05:00": only the clock part means anything.
+  // the day of one of ESO's dates ("09/15/2026 14:02:00"), when it is a real one (a bare time carries 1890)
+  function mdy(v) { const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(v == null ? '' : v)); return m && Number(m[3]) > 1950 ? `${m[1].padStart(2, '0')}/${m[2].padStart(2, '0')}/${m[3]}` : null; }
   function hhmm(v) { const m = /(\d{1,2}):(\d{2})(?::\d{2})?\s*$/.exec(String(v)); return m ? `${m[1].padStart(2, '0')}:${m[2]}` : null; }
   const TIME_ADDR_RE = /^incident\.incidentTimes\.(\w+Time)$/;
+  const DATE_ADDR_RE = /^incident\.incidentTimes\.(\w+Date)$/;
   function noteTimes(run, ops) {
     let changed = false;
     for (const op of ops) {
+      const dm = DATE_ADDR_RE.exec(op.address || '');
+      if (dm && op.verb !== 'ADD') { run.dates = run.dates || {}; const dv = op.verb === 'DELETE' ? null : mdy(op.value); if (run.dates[dm[1]] !== dv) { run.dates[dm[1]] = dv; changed = true; } continue; }
       const m = TIME_ADDR_RE.exec(op.address || '');
       if (!m || op.verb === 'ADD') continue;
       const v = op.verb === 'DELETE' || op.value == null ? null : hhmm(op.value);
@@ -903,6 +911,7 @@
       if (root && a === root) continue; // the item itself is added, not edited
       const f = { a, r: c.fieldRef, t: c.dataType, n: c.displayName || a.split('.').pop() };
       if (c.listRef) { f.l = c.listRef; need.add(c.listRef); }
+      if (c.constraints && typeof c.constraints === 'object' && Object.keys(c.constraints).length) f.c = c.constraints;
       if (root) f.i = root;
       fields.push(f);
     }
@@ -1907,7 +1916,7 @@
       recordId: run.recordId, realId: run.realId, tmp: run.tmp, pendingCreate: !!run.pendingCreate,
       incidentNumber: run.incidentNumber, state: run.state, locked: run.locked, lockedAt: run.lockedAt,
       createdAt: run.createdAt, lastSeenAt: run.lastSeenAt, lastSavedAt: run.lastSavedAt,
-      restoredFrom: run.restoredFrom, counts, pages, log: run.log.slice(-60), times: run.times || null,
+      restoredFrom: run.restoredFrom, counts, pages, log: run.log.slice(-60), times: run.times || null, dates: run.dates || null,
       sends: (run.sends || []).map(x => ({ kind: x.kind, status: x.status, destinationName: x.destinationName, ts: x.ts })), emailedAt: run.emailedAt || null,
       lists: run.lists || null, owner: run.owner || null, crewIds: (run.crew || []).map(c => c && c.personnelId).filter(Boolean),
       crewCerts: (run.crew || []).filter(c => c && c.personnelId).map(c => ({ id: c.personnelId, cert: c.certification || null })),
@@ -2005,6 +2014,7 @@
         else if (a.name === 'attachUpload') { uploadScan(a); }
         else if (a.name === 'cadInUse') { cadInUse(a); }
         else if (a.name === 'runModels') { runModels(a); }
+        else if (a.name === 'valIssues') { post('event', { name: 'valIssues', id: a.id, issues: VAL.issues && VAL.recordId === a.recordId ? VAL.issues.filter(i => i && i.fieldRef).map(i => ({ ref: String(i.fieldRef).toUpperCase(), err: i.severityId === 1, msg: `${i.label || ((S.catalog && S.catalog.fields.find(f => f.r === String(i.fieldRef).toUpperCase())) || {}).n || String(i.address || i.fieldRef).split('.').pop()}: ${String(i.summary || i.description || '')}`, row: Array.isArray(i.ids) && i.ids.length > 0 })) : null }); }
         else if (a.name === 'capture') { post('event', { name: 'capture', id: a.id, state: captureState() }); }
         else if (a.name === 'fillFacesheet') { fillFacesheet(a); }
         else if (a.name === 'fillTemplate') { fillTemplate(a); }

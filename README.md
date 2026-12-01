@@ -192,11 +192,26 @@ to bad signal or a hung page.
   and EMD Performed; "No" to delays sets None/No Delay on every delay field) and is kept as a
   fact for the narrative. Where a question is one of ESO's own fields, its choices are the
   bubbles; a long list shows the most used, then the whole list to search. Vitals and treatments
-  or medications are buttons at the top of every tab with the patient (the scene tab also has
-  the assessment, history, allergies and home medications). Each entry opens in its own window,
+  or medications are buttons that stay in view with the tabs on every tab with the patient (the
+  scene tab also has the assessment, history, allergies and home medications). Each entry opens in its own window,
   closed with ✕, and shows on the tab as one line; a new vital or treatment offers to copy one
   already entered; each carries the time it was entered (changeable), which is the time it is
-  written with. Text boxes say that more detail makes a better narrative. On a wide screen the
+  written with. In an entry's window everything is tapped: a list of ten or fewer is all bubbles;
+  a longer one shows the most used (the quick buttons' own choices) and **More**, which opens
+  every choice in alphabetical order to search and tap, with Done kept in view; history,
+  allergies and home medications are picked that way, all that apply, each pick an entry; a
+  number has a pad above its box (0-9, ← and C); Yes/No is two bubbles. A vital is laid out in
+  its groups, each with its own Unable to obtain; the Glasgow scores are numbers with a word
+  above each; what only matters once something else is entered (a method, a rhythm) shows only
+  then; a pediatric score is not shown for an adult, and with no injury the injury findings and
+  scores leave the assessment and the vitals. An entry's time follows its stretch: while the
+  stretch is still open (its end is not on the chart) it is now; once both times are on the
+  chart and the end has passed, the time is left empty, the stretch is shown, and a few likely
+  times across it are offered to tap (on the stretch's own day), and the window does not close
+  without one. **CAD times** opens ESO's own CAD Import from the form and brings the form back
+  when ESO's dialog is done (also after ESO reloads the page). What ESO's own validation of the
+  run requires and the form has not answered is outlined in red, as ESO outlines it, and listed
+  on the review. Text boxes say that more detail makes a better narrative. On a wide screen the
   form sits in one centred column. A choice this agency's ESO does not have is not set and is
   named on the review. Everything is a draft kept on this device and comes back when the form is
   reopened; nothing is on ESO until **Send to ESO**, which writes each tab the way a template

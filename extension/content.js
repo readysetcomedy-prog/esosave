@@ -201,7 +201,7 @@
       if (panelOpen && (panelView === 'settings' || panelView === 'management')) renderPanel(); layoutQuick();
     } else if (type === 'event' && payload && payload.name === 'attached') {
       onAttached(payload);
-    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels')) {
+    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels' || payload.name === 'valIssues')) {
       const w = pageWaits.get(payload.id); if (w) { pageWaits.delete(payload.id); w(payload); }
     } else if (type === 'event' && payload && payload.name === 'attachStart') {
       onAttachStart(payload);
@@ -402,14 +402,22 @@
     .tplwin .qhead .pages { margin: 0; flex: 1; } .tplwin .qhead .pages button { padding: 7px 11px; font-size: 14px; min-height: 36px; }
     .tplwin .qtimes { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; } .tplwin .qtimes div { text-align: center; } .tplwin .qtimes small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #64748b; }
     .tplwin .qtimes b { font-size: 26px; font-weight: 800; color: #0f172a; line-height: 1.1; } .tplwin .qtimes b.none { color: #cbd5e1; font-weight: 600; } .tplwin .qtimes .arrow { font-size: 20px; color: #94a3b8; }
-    .tplwin .qadd { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; } .tplwin .qadd .tb { background: #15803d; color: #fff; border-radius: 24px; }
-    .tplwin .chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
+    .tplwin .qadd { display: flex; gap: 8px; flex-wrap: wrap; flex-basis: 100%; } .tplwin .qadd .tb { background: #15803d; color: #fff; border-radius: 24px; padding: 9px 14px; min-height: 40px; } .tplwin .qadd .tb.cad { background: #e2e8f0; color: #111; margin-left: auto; }
+    .tplwin .chips { display: flex; gap: 8px; flex-wrap: wrap; flex-basis: 100%; }
+    .tplwin .npad { display: flex; gap: 4px; flex-wrap: wrap; margin: 0 0 6px; } .tplwin .npad button { border: 1px solid #cbd5e1; background: #fff; border-radius: 8px; min-width: 38px; height: 40px; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; } .tplwin .npad button.fn { background: #e2e8f0; }
+    .tplwin .gcs { display: flex; gap: 6px; flex-wrap: wrap; } .tplwin .gcs button { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; border-radius: 12px; padding: 6px 10px; min-width: 74px; font: inherit; cursor: pointer; } .tplwin .gcs button small { font-size: 11px; font-weight: 600; color: #64748b; } .tplwin .gcs button b { font-size: 20px; }
+    .tplwin .gcs button.on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; } .tplwin .gcs button.on small { color: #dbeafe; }
+    .tplwin .vg { border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; margin: 10px 0; } .tplwin .vg > h4 { margin: 0; padding: 8px 12px; background: #f1f5f9; border-radius: 10px 10px 0 0; font-size: 15px; color: #334155; } .tplwin .vg > div { padding: 4px 12px 8px; }
+    .tplwin .need { outline: 2px solid #dc2626; outline-offset: 2px; border-radius: 8px; } .tplwin .qq.need { outline-offset: 0; border-color: #dc2626; }
+    .tplwin .qtime { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid #e2e8f0; } .tplwin .qtime input { font: inherit; font-size: 17px; padding: 7px 9px; border: 1px solid #cbd5e1; border-radius: 8px; }
+    .tplwin .more { border: 1px dashed #64748b; background: #f8fafc; color: #0f172a; }
+    .tplwin .morelist { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0; }
     .tplwin .chip { border: 1px solid #86efac; background: #f0fdf4; color: #14532d; border-radius: 10px; padding: 8px 12px; font: inherit; font-weight: 600; cursor: pointer; text-align: left; } .tplwin .chip.sent { border-color: #cbd5e1; background: #f1f5f9; color: #475569; }
     .tplwin .qmodal { position: absolute; inset: 0; z-index: 10; background: rgba(15,23,42,.55); display: flex; align-items: flex-start; justify-content: center; padding: 20px 12px; }
     .tplwin .qcard { background: #fff; border: 0; border-radius: 14px; width: 100%; max-width: 860px; max-height: 100%; overflow: auto; margin: 0; padding: 4px 16px 16px; box-sizing: border-box; }
     .tplwin .qcard .tf { display: flex !important; gap: 12px; align-items: center; } .tplwin .qcard .tf > [data-sel] { display: none; } /* no tick boxes here: a value entered is a value kept */
     .tplwin .qcard .tf > .fl { flex: 1; min-width: 130px; } .tplwin .qcard .tf > div:last-child { flex: 2; min-width: 0; }
-    .tplwin .qcard .ih { position: sticky; top: 0; background: #fff; z-index: 2; padding: 10px 0; border-bottom: 1px solid #e2e8f0; flex-wrap: wrap; font-size: 18px; }
+    .tplwin .qcard .ih { display: flex; align-items: center; gap: 10px; font-weight: 700; position: sticky; top: 0; background: #fff; z-index: 2; padding: 10px 0; border-bottom: 1px solid #e2e8f0; flex-wrap: wrap; font-size: 18px; }
     .tplwin .stepnav { display: flex; gap: 10px; justify-content: space-between; margin: 16px 0 0; }
     .tplwin .pages { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 12px; }
     .tplwin .pages button { border: 1px solid #cbd5e1; background: #fff; border-radius: 20px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; min-height: 40px; }
@@ -3160,7 +3168,7 @@
     };
     for (const r of roots) content += rootBlock(r);
     // one entry's own fields, for the Quick PCR's entry window
-    const itemBody = (it, i) => it.kind === 'assessment' ? assessmentUi(it) : groupedRows(memberFields(it.root).filter(m => !(it.kind === 'vital' && /vitalSignDateTime|softDeleted/.test(m.rel))), it, i, fieldRow, it.kind);
+    const itemBody = (it, i) => it.kind === 'assessment' ? assessmentUi(it) : it.kind === 'vital' ? quickVitalBody(it, i, fieldRow) : groupedRows(memberFields(it.root).filter(m => !(it.kind === 'vital' && /vitalSignDateTime|softDeleted/.test(m.rel))), it, i, fieldRow, it.kind);
     if (quick) content = quickContent();
     else if (!content) content = '<div class="muted">Nothing on this tab can be templated.</div>';
     const nf = Object.keys(ed.fields).length, ni = ed.items.length;
@@ -3225,7 +3233,8 @@
     return narrowed.length ? narrowed : entries;
   }
   const siblingsNarrow = (key) => { const it = ed && ed.items[Number(key.split('|')[0])]; if (!it) return false; return memberFields(it.root).some(f => f.l && f.rel !== key.split('|')[1] && listOf(f.l).some(e => e.p != null)); };
-  function inputFor(f, v, key) {
+  function inputFor(f, v, key) { return ed && ed.quick ? quickInputFor(f, v, key) : inputBase(f, v, key); }
+  function inputBase(f, v, key) {
     const val = v == null ? '' : v;
     if (f.t === 'boolean') return `<select data-in><option value="">—</option><option value="true" ${val === true || val === 'true' ? 'selected' : ''}>Yes</option><option value="false" ${val === false || val === 'false' ? 'selected' : ''}>No</option></select>`;
     if (f.t === 'date') return `<input type="date" data-in value="${esc(esoToInput(val, 'date'))}">`;
@@ -3288,7 +3297,7 @@
     const fname = (id) => (A.findings.find(f => f.id === id) || {}).n || id.replace(/_/g, ' ');
     const at = (loc) => (it.findings || []).filter(f => f.loc === loc);
     const has = (loc, id) => at(loc).find(f => f.id === id);
-    const cats = A.layout;
+    const cats = A.layout.filter(c => !quickHides('cat', c.id));
     if (!it._cat || !cats.some(c => c.id === it._cat)) it._cat = cats[0].id;
     const catState = (c) => { const fs = axCatLocs(c).flatMap(at); if (fs.some(f => !isNA(f.id))) return '#b91c1c'; if (fs.length && fs.every(f => f.id === 'No_Abnormalities')) return '#15803d'; if (fs.some(f => f.id === 'Not_Assessed')) return '#64748b'; return '#b45309'; };
     const idx = ed.items.indexOf(it);
@@ -3304,7 +3313,7 @@
     const group = (g, fold) => {
       const fs = at(g.loc).filter(f => !isNA(f.id));
       const one = g.one ? `<div class="pills" style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px">${g.one.map(id => { const on = !!(has(g.loc, id) && has(g.loc, id).present !== false); return `<button type="button" data-one="${esc(g.loc)}|${esc(id)}" style="border:1px solid ${on ? '#1d4ed8' : '#cbd5e1'};background:${on ? '#1d4ed8' : '#fff'};color:${on ? '#fff' : '#1e293b'};border-radius:20px;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer;min-height:40px">${esc(fname(id))}</button>`; }).join('')}</div>` : '';
-      const list = g.f.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 16px">${g.f.map(id => `<span style="display:flex;align-items:center;gap:8px">${toggle(g.loc, id)} <span>${esc(fname(id))}</span></span>`).join('')}</div>` : '';
+      const list = g.f.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 16px">${g.f.filter(id => has(g.loc, id) || !quickHides('finding', id)).map(id => `<span style="display:flex;align-items:center;gap:8px">${toggle(g.loc, id)} <span>${esc(fname(id))}</span></span>`).join('')}</div>` : '';
       if (!fold) return `${g.n !== 'Findings' ? `<div style="font-weight:700;color:#334155;margin:4px 0 6px">${esc(g.n)}</div>` : ''}${one}${list}`;
       const state = fs.length ? fs.map(f => (f.present === false ? '✕ ' : '✓ ') + fname(f.id)).join(', ') : has(g.loc, 'No_Abnormalities') ? 'No Abnormalities' : has(g.loc, 'Not_Assessed') ? 'Not Assessed' : '';
       return `<details class="axg" data-axg="${esc(g.loc)}" ${fs.length ? 'open' : ''} style="border-top:1px solid #f1f5f9;padding:2px 0"><summary style="cursor:pointer;font-weight:600;color:#334155;padding:6px 0">${esc(g.n)}${state ? ` <span class="muted" style="font-weight:400">${esc(state)}</span>` : ''}</summary><div style="padding:4px 0 8px">${one}${list}</div></details>`;
@@ -3647,11 +3656,13 @@
     { n: 'On Scene → Transport', show: qPatient, times: [['On scene', /^onSceneTime$/], ['Left scene', /^departSceneTime$/]],
       bar: CARE.concat(['assessments.assessmentsV2', 'patient.patientMedicalHistories', 'patient.patientAllergies', 'patient.patientMedications']), qs: [
       { id: 'age', q: 'Adult or child?', opts: [['adult', 'Adult'], ['child', 'Child']] },
+      // with adult or child: no injury takes the injury findings and scores off the assessment and the vitals
+      { id: 'injured', q: 'Is the patient injured?', opts: YN, set: (v) => [[{ a: /^narrative\.injuries\.injuredId$/i }, v === 'yes' ? 'Yes' : 'No']] },
+      { id: 'mechanism', q: 'How were they hurt?', field: 'MECHANISMOFINJURYIDS', show: (a) => a.injured === 'yes' },
       { id: 'withChild', q: 'Who is with the child?', opts: [['parent', 'Parent'], ['guardian', 'Guardian'], ['caregiver', 'Caregiver or school'], ['alone', 'No one']], show: (a) => a.age === 'child' },
       { id: 'impression', q: 'What is the main problem?', field: 'PRIMARYIMPRESSIONID',
         top: ['Chest Pain / Discomfort', 'Shortness of breath', 'Abdominal Pain', 'Altered Mental Status', 'Generalized Weakness', 'Syncope / Fainting', 'Injury', 'Stroke', 'No Complaints or Injury/Illness Noted'] },
       { id: 'acuity1', q: 'How sick is the patient when you get to them?', field: 'INITIALPATIENTACUITYID' },
-      { id: 'injured', q: 'Is the patient injured?', field: { a: /^narrative\.injuries\.injuredId$/i } },
       { id: 'refused', q: (a) => a.age === 'child' ? 'What did the parent or guardian refuse?' : 'What did they refuse?', field: 'REFUSALRELEASEITEMIDS', show: (a) => a.end === 'refused' },
       // the level of care is the crew's: asked only when ESO has not said who is on the run
       { id: 'level', q: 'ALS or BLS care?', opts: [['als', 'ALS'], ['bls', 'BLS']], show: (a) => a.end === 'transported', auto: (a, run) => ({ ALS: 'als', BLS: 'bls' })[crewLevel(run)],
@@ -3679,6 +3690,51 @@
   ];
   const ADD_LABEL = { vital: 'Vital', treatment: 'Treatment / Med', assessment: 'Assessment', history: 'History', allergy: 'Allergy', medication: 'Home med' };
   const COPYABLE = ['vital', 'treatment']; // adding one offers to copy one already entered
+  // what the answers take off the page: a child's things for an adult, injury findings and scores with no injury
+  const TRAUMA_FIND = /^(Abrasion|Avulsion|Burn_|Foreign_Body|Laceration|Puncture_Stab_Wound|Gunshot_Wound|Crush_Injury|Contusion|Pelvic_Fracture|Pelvic_Instability|Fracture_|Flail_Segment|Genital_Injury|Amputation_Acute|Dislocation|Deformity|Bleeding_(Controlled|Uncontrolled))/;
+  function quickHides(what, id) {
+    if (!ed || !ed.quick) return false;
+    const a = ed.quick.ans;
+    if (what === 'cat') return a.age === 'adult' && /neonat/i.test(id);
+    if (what === 'finding') return a.injured === 'no' && TRAUMA_FIND.test(id);
+    if (what === 'vital') return (/^pediatricTraumaScore\./.test(id) && (a.age === 'adult' || a.injured === 'no')) || (/^flaccPainScale\./.test(id) && a.age === 'adult');
+    return false;
+  }
+  const LISTED = ['history', 'allergy', 'medication']; // picked as bubbles, all that apply, each pick an entry
+  const TIMED = ['vital', 'treatment', 'assessment'];
+  // ---- the times of a stretch, and the time an entry in it gets
+  const hmMin = (hm) => { const m = /^(\d{1,2}):(\d{2})/.exec(hm || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const minHm = (n) => { n = ((Math.round(n) % 1440) + 1440) % 1440; return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`; };
+  function phaseWindow(pi) {
+    const ph = QPCR[pi]; if (!ph || !ph.times) return null;
+    const run = currentRun(); const times = (run && run.times) || {}, dates = (run && run.dates) || {};
+    return ph.times.map(([label, re]) => { const k = Object.keys(times).find(x => re.test(x) && times[x]); return { label, hm: k ? times[k] : '', date: k ? (dates[k.replace(/Time$/, 'Date')] || null) : null }; });
+  }
+  // a clock time in a stretch as a moment: on the stretch's own day (the day after its start, when it crossed midnight)
+  function stampFor(hm, pi) {
+    const m = hmMin(hm); if (m === null) return null;
+    const w = phaseWindow(pi) || [];
+    const day = (x) => { const d = x && /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(x.date || ''); return d ? new Date(Number(d[3]), Number(d[1]) - 1, Number(d[2])) : null; };
+    const base = day(w[0]) || day(w[1]) || new Date();
+    const out = new Date(base.getFullYear(), base.getMonth(), base.getDate(), Math.floor(m / 60), m % 60, 0, 0);
+    const s = w[0] && hmMin(w[0].hm); if (day(w[0]) && s !== null && m < s) out.setDate(out.getDate() + 1);
+    return out.getTime();
+  }
+  // while the stretch is still open (its end is not on the chart) an entry is now; once it has ended and that is past, the medic says when
+  function quickDefaultAt(pi) {
+    const w = phaseWindow(pi); if (!w || !w[1].hm) return Date.now();
+    const end = stampFor(w[1].hm, pi);
+    return end !== null && Date.now() <= end ? Date.now() : null;
+  }
+  // a few likely times across a finished stretch, for one tap
+  function quickTimeOptions(pi) {
+    const w = phaseWindow(pi); if (!w || !w[1].hm) return [];
+    let e = hmMin(w[1].hm), st = hmMin(w[0].hm); if (st === null) return [minHm(e)];
+    if (e < st) e += 1440;
+    const n = Math.min(5, e - st + 1); const out = [];
+    for (let i = 0; i < n; i++) { const v = minHm(st + (n === 1 ? 0 : (e - st) * i / (n - 1))); if (!out.includes(v)) out.push(v); }
+    return out;
+  }
   const hhmm = (t) => { if (!t) return ''; const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   const quickField = (spec) => (catalog.fields || []).find(f => !f.i && (typeof spec === 'string' ? f.r === spec : (!spec.a || spec.a.test(f.a)) && (!spec.r || f.r === spec.r))) || null;
   const qText = (q) => typeof q.q === 'function' ? q.q(ed.quick.ans) : q.q;
@@ -3731,7 +3787,7 @@
   const quickLabel = (q, v) => (Array.isArray(v) ? v : [v]).map(x => (q.opts.find(o => o[0] === x) || [x, x])[1]).join(', ');
   // has it been answered, and with what, in words
   function quickAnswered(q) {
-    if (q.field) { const f = quickField(q.field); const cur = f && ed.fields[f.a]; if (!cur) return ''; return f.l ? (Array.isArray(cur.v) ? cur.v : [cur.v]).map(x => nameOf(f.l, x)).join(', ') : cur.t === 'boolean' ? (cur.v ? 'Yes' : 'No') : String(cur.v); }
+    if (q.field) { const f = quickField(q.field); const cur = f && ed.fields[f.a]; if (!cur) return ''; return f.l ? (Array.isArray(cur.v) ? cur.v : [cur.v]).map(x => nameOf(f.l, x)).join(', ') : cur.t === 'boolean' ? (cur.v === true || cur.v === 'true' ? 'Yes' : 'No') : String(cur.v); }
     const v = ed.quick.ans[q.id]; if (v === undefined) return '';
     return q.text ? String(v) : quickLabel(q, v);
   }
@@ -3758,7 +3814,7 @@
     QPCR.forEach((ph, pi) => {
       if (!quickShown(ph)) return;
       for (const q of quickOn(pi)) { if (q.id === 'narrative') continue; const a = quickAnswered(q); if (a) out.push({ phase: ph.n, q: qText(q), a }); }
-      for (const root of (ph.bar || [])) { const its = ed.items.filter(it => it.root === root && it.ph === pi); if (its.length) out.push({ phase: ph.n, q: ITEM_NAMES[its[0].kind] || its[0].kind, a: its.map(quickSummary).join('; ') }); }
+      for (const root of (ph.bar || [])) { const listed = LISTED.includes(catalog.items && catalog.items[root]); const its = ed.items.filter(it => it.root === root && (listed || it.ph === pi)); if (its.length) out.push({ phase: ph.n, q: ITEM_NAMES[its[0].kind] || its[0].kind, a: its.map(it => listed ? itemTitle(it) : quickSummary(it)).join(listed ? ', ' : '; ') }); }
     });
     return out;
   }
@@ -3784,26 +3840,162 @@
     return onlyOffered({ v: 1, fields, items });
   }
   function quickFrame(content, tabs, modal) {
-    const qk = ed.quick;
+    const qk = ed.quick, ph = QPCR[qk.step];
+    // entries stay in view with the tabs: a button for each kind, and what has been entered in this stretch
+    const bar = (ph.bar || []).filter(root => catalog.items && catalog.items[root]);
+    const chips = [];
+    for (const root of bar) {
+      const kind = catalog.items[root];
+      if (LISTED.includes(kind)) { const its = ed.items.filter(it => it.root === root); if (its.length) chips.push(`<button class="chip ${its.every(it => it.sent) ? 'sent' : ''}" data-openlist="${esc(root)}">${esc(ADD_LABEL[kind] || kind)}: ${esc(its.map(itemTitle).join(', '))}</button>`); continue; }
+      ed.items.forEach((it, i) => { if (it.root === root && it.ph === qk.step) chips.push(`<button class="chip ${it.sent ? 'sent' : ''}" data-openitem="${i}">${esc(it.kind === 'vital' ? 'Vital · ' : '')}${esc(quickSummary(it))}${it.sent ? ' · sent' : ''}</button>`); });
+    }
+    const adds = qk.pick || (!bar.length && !ph.times) ? '' : `<div class="qadd">${bar.map(root => `<button class="tb" data-qadd="${esc(root)}">＋ ${esc(ADD_LABEL[catalog.items[root]] || catalog.items[root])}</button>`).join('')}${ph.times ? '<button class="tb cad" data-qact="cad" title="Opens ESO\'s own CAD Import, then comes back here with the times">↻ CAD times</button>' : ''}</div>${chips.length ? `<div class="chips">${chips.join('')}</div>` : ''}`;
     return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button><button class="tb pri" data-qact="send">Send to ESO</button><button class="tb sec" data-qact="close">Close</button></div>
-      <div class="qhead"><div class="qcol"><div class="pages">${tabs}</div>${quickTimes()}</div></div>
-      <div class="body"><div class="qcol">${content}</div></div>${modal}`;
+      <div class="qhead"><div class="qcol"><div class="pages">${tabs}</div>${quickTimes()}</div>${adds ? `<div class="qcol" style="max-width:860px;margin-top:8px">${adds}</div>` : ''}</div>
+      <div class="body"><div class="qcol">${content}</div></div>${modal}${quickMore()}`;
   }
-  // an entry's own window, or the choice to copy one already entered
+  // the time of an entry: the stretch it belongs to, the time itself, and a few likely ones to tap
+  function quickTimeBlock(it) {
+    const w = phaseWindow(it.ph), opts = it.sent ? [] : quickTimeOptions(it.ph);
+    return `<div class="qtime" data-qtimeblock>${w ? `<span class="muted" style="font-weight:700" data-qwindow>${esc(w[0].label)} ${esc(w[0].hm || '--:--')} → ${esc(w[1].label)} ${esc(w[1].hm || '--:--')}</span>` : ''}<label style="font-weight:700">Time <input type="time" data-itemtime class="${it.at ? '' : 'need'}" value="${esc(hhmm(it.at))}" ${it.sent ? 'disabled' : ''}></label>${opts.map(o => `<button type="button" class="bub ${hhmm(it.at) === o ? 'on' : ''}" data-settime="${o}" style="padding:8px 14px;min-height:40px">${o}</button>`).join('')}${it.at || it.sent ? '' : '<span style="color:#b91c1c;font-weight:700" data-needtime>Pick the time</span>'}</div>`;
+  }
+  // an entry's own window, the bubbles of a list (history, allergies, home medications), or the choice to copy one already entered
   function quickModal(itemBody) {
     const qk = ed.quick, m = qk.modal; if (!m) return '';
     if (m.choose) {
       const kind = catalog.items[m.choose];
       const prior = ed.items.map((it, i) => ({ it, i })).filter(x => x.it.root === m.choose && !quickEmpty(x.it)).reverse();
       return `<div class="qmodal" data-qmodal><div class="item qcard" data-key="choose:${esc(m.choose)}"><div class="ih">Copy one you already did?<span style="flex:1"></span><button class="tb sec" data-qact="closeitem" title="Close">✕</button></div>
-        <div class="muted" style="margin:10px 0">A copy starts with the same values and the time now. Change what is different.</div>
+        <div class="muted" style="margin:10px 0">A copy starts with the same values. Change what is different.</div>
         ${prior.map(({ it, i }) => `<div class="tpl"><div class="tn" style="flex:1">${esc(quickSummary(it))}</div><button class="tb pri" data-copyitem="${i}">Copy this one</button></div>`).join('')}
         <button class="tb sec" data-newitem style="margin-top:10px">New blank ${esc((ADD_LABEL[kind] || kind).toLowerCase())}</button></div></div>`;
     }
+    if (m.list) {
+      const kind = catalog.items[m.list], kf = memberFields(m.list).find(x => x.rel === ITEM_KEY[kind]); if (!kf) return '';
+      const names = quickTopNames(kf).map(n => n.toLowerCase());
+      const tops = names.map(n => listOf(kf.l).find(e => String(e.n).trim().toLowerCase() === n)).filter(Boolean);
+      const chosen = ed.items.filter(it => it.root === m.list && it.fields[kf.rel]).map(it => listOf(kf.l).find(e => String(e.id) === String(it.fields[kf.rel].v))).filter(Boolean);
+      const shown = [...new Set(tops.concat(chosen))];
+      return `<div class="qmodal" data-qmodal><div class="item qcard" data-key="list:${esc(m.list)}"><div class="ih">${esc(ITEM_NAMES[kind] || kind)} <span class="muted" style="font-weight:400;font-size:14px">tap all that apply</span><span style="flex:1"></span><button class="tb pri" data-qact="closeitem" title="Done">✕ Done</button></div>
+        <div class="qa" style="padding:12px 0" data-listpick="${esc(m.list)}">${shown.map(e => `<button type="button" class="bub ${quickListHas(m.list, e.id) ? 'on' : ''}" data-listid="${esc(e.id)}">${esc(e.n)}</button>`).join('')}<button type="button" class="bub more" data-morelist="${esc(m.list)}">More…</button></div></div></div>`;
+    }
     const it = ed.items[m.item]; if (!it) return '';
-    const timed = ['vital', 'treatment', 'assessment'].includes(it.kind);
-    return `<div class="qmodal" data-qmodal><div class="item qcard" data-item="${m.item}" data-key="item:${m.item}"><div class="ih">${esc(it.kind === 'vital' ? 'Vital' : itemTitle(it))}${timed ? ` <label class="muted" style="font-weight:600;display:inline-flex;align-items:center;gap:6px;margin-left:8px">at <input type="time" data-itemtime value="${esc(hhmm(it.at))}" style="font:inherit;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px"></label>` : ''}<span style="flex:1"></span>${it.sent ? '' : '<button class="tb danger" data-remove>Remove</button>'}<button class="tb pri" data-qact="closeitem" title="Done">✕ Done</button></div>
+    return `<div class="qmodal" data-qmodal><div class="item qcard" data-item="${m.item}" data-key="item:${m.item}"><div class="ih">${esc(it.kind === 'vital' ? 'Vital' : itemTitle(it))}<span style="flex:1"></span>${it.sent ? '' : '<button class="tb danger" data-remove>Remove</button>'}<button class="tb pri" data-qact="closeitem" title="Done">✕ Done</button></div>
+      ${TIMED.includes(it.kind) ? quickTimeBlock(it) : ''}
       ${it.sent ? '<div class="muted" style="margin:14px 0">This one has been sent to ESO. Change it there.</div><button class="tb sec" data-remove title="Takes it off this form only; it stays on the run in ESO">Hide it here</button>' : itemBody(it, m.item)}</div></div>`;
+  }
+  // ---- lists as bubbles: all of a short list; of a long one the most used, then More for every choice
+  const quickTopNames = (f) => {
+    const byRoot = { 'patient.patientMedicalHistories': CHIP_GROUPS.history, 'patient.patientMedications': CHIP_GROUPS.meds, 'patient.patientAllergies': CHIP_GROUPS.allergies }[f.i];
+    if (byRoot && f.a === f.i + '.itemId') return byRoot.chips.map(c => c[1]).filter(Boolean);
+    for (const g of Object.values(CHIP_GROUPS)) if (g.field && g.field === f.r) return (g.chips || []).map(c => c[1]).filter(Boolean);
+    for (const r of Object.values(SINGLE_ROWS)) if (r.ref === f.r) return r.items.map(x => x[1]);
+    return [];
+  };
+  const isNumeric = (f) => f.t === 'number' || f.t === 'integer' || (f.t === 'string' && f.i === 'vitals.vitalSigns' && !/notes|comment/i.test(f.a));
+  function quickInputFor(f, v, key, top) {
+    const val = v == null ? '' : v;
+    if (f.t === 'boolean') { const cur = val === true || val === 'true' ? 'true' : val === false || val === 'false' ? 'false' : ''; return `<div class="pills" data-pills="one" style="display:flex;gap:8px">${[['true', 'Yes'], ['false', 'No']].map(([id, n]) => `<button type="button" data-pill="${id}" class="bub ${cur === id ? 'on' : ''}">${n}</button>`).join('')}</div>`; }
+    if (f.l && ['singleselect', 'multiselect', 'pertinentNegative'].includes(f.t)) {
+      const entries = entriesFor(f, key), multi = f.t === 'multiselect';
+      const arr = val === '' ? [] : (Array.isArray(val) ? val : [val]); const on = (id) => arr.map(String).includes(String(id));
+      const bub = (e) => `<button type="button" data-pill="${esc(e.id)}" class="bub ${on(e.id) ? 'on' : ''}">${esc(e.n)}</button>`;
+      const wrap = (inner) => `<div class="pills" data-pills="${multi ? 'multi' : 'one'}" style="display:flex;flex-wrap:wrap;gap:8px">${inner}</div>`;
+      if (entries.length <= 10) return wrap(entries.map(bub).join(''));
+      const names = (top && top.length ? top : quickTopNames(f)).map(n => n.toLowerCase());
+      const tops = names.map(n => entries.find(e => String(e.n).trim().toLowerCase() === n)).filter(Boolean);
+      const none = noneOf(f.l);
+      const shown = [...new Set((none ? [none] : []).concat(tops, arr.map(id => listOf(f.l).find(e => String(e.id) === String(id))).filter(Boolean)))];
+      return wrap(shown.map(bub).join('') + '<button type="button" class="bub more" data-more>More…</button>');
+    }
+    if (isNumeric(f)) {
+      const dec = f.t === 'number' || /temp|dose|weight|percent|kpa|decimal|glucose/i.test(f.a);
+      return `<div class="npad" data-npad>${'1234567890'.split('').map(d => `<button type="button" data-np="${d}">${d}</button>`).join('')}${dec ? '<button type="button" data-np=".">.</button>' : ''}<button type="button" class="fn" data-np="back" title="Delete the last digit">←</button><button type="button" class="fn" data-np="clear" title="Clear">C</button></div><input type="text" data-in inputmode="decimal" value="${esc(val)}">`;
+    }
+    return inputBase(f, v, key);
+  }
+  // every choice of a long list, in alphabetical order, to search and tap; Done stays in view
+  function quickMoreTarget() {
+    const m = ed.quick.more; if (!m) return null;
+    if (m.root) { const kind = catalog.items[m.root], kf = memberFields(m.root).find(x => x.rel === ITEM_KEY[kind]); if (!kf) return null; return { title: ITEM_NAMES[kind] || kind, entries: listOf(kf.l), multi: true, has: (id) => quickListHas(m.root, id), toggle: (id) => quickListToggle(m.root, id) }; }
+    const d = fieldDef(m.key); if (!d || !d.f.l) return null;
+    const multi = d.f.t === 'multiselect';
+    const cur = () => { const c = d.get(); return c ? (Array.isArray(c.v) ? c.v : [c.v]) : []; };
+    const put = (v) => { if (v == null || (Array.isArray(v) && !v.length)) d.set(null); else d.set({ r: d.f.r, t: d.f.t, v, l: d.f.l }); };
+    return { title: d.f.n, entries: entriesFor(d.f, m.key), multi, has: (id) => cur().map(String).includes(String(id)),
+      toggle: (id) => { if (!multi) return put(id); const now = cur(); put(now.map(String).includes(String(id)) ? now.filter(x => String(x) !== String(id)) : now.concat([id])); } };
+  }
+  function quickMoreList(t, q) {
+    const all = t.entries.slice().sort((a, b) => String(a.n).localeCompare(String(b.n)));
+    const hits = q ? all.filter(e => String(e.n).toLowerCase().includes(q)) : all;
+    if (!hits.length) return '<div class="muted">Nothing matches.</div>';
+    return hits.slice(0, 500).map(e => `<button type="button" class="bub ${t.has(e.id) ? 'on' : ''}" data-moreid="${esc(e.id)}">${esc(e.n)}</button>`).join('') + (hits.length > 500 ? `<div class="muted" style="flex-basis:100%">${hits.length - 500} more: type a few letters to narrow it down.</div>` : '');
+  }
+  function quickMore() {
+    const t = quickMoreTarget(); if (!t) return '';
+    return `<div class="qmodal" data-qmore style="z-index:12"><div class="qcard" data-key="more"><div class="ih">${esc(t.title)}${t.multi ? ' <span class="muted" style="font-weight:400;font-size:14px">tap all that apply</span>' : ''}<input type="text" class="search" data-moreq placeholder="Search…" style="flex:1;min-width:160px;margin:0 10px"><button class="tb pri" data-moredone>Done</button></div><div class="morelist" data-morelist>${quickMoreList(t, '')}</div></div></div>`;
+  }
+  const quickListHas = (root, id) => { const key = ITEM_KEY[catalog.items[root]]; return ed.items.some(it => it.root === root && it.fields[key] && String(it.fields[key].v) === String(id)); };
+  function quickListToggle(root, id) {
+    const kind = catalog.items[root], key = ITEM_KEY[kind], kf = memberFields(root).find(x => x.rel === key);
+    const same = (it) => it.root === root && it.fields[key] && String(it.fields[key].v) === String(id);
+    const i = ed.items.findIndex(it => same(it) && !it.sent);
+    if (i >= 0) ed.items.splice(i, 1);
+    else if (!ed.items.some(same)) ed.items.push({ root, kind, r: rootRef(root), t: rootType(kind), fields: { [key]: { r: kf.r, t: kf.t, v: id, ...(kf.l ? { l: kf.l } : {}) } }, findings: [], ph: ed.quick.step, at: Date.now() });
+  }
+  // ---- a vital, laid out to be tapped: each group with its own Unable to obtain, the Glasgow scores as numbers,
+  // what only matters once something else is entered (a method, a rhythm) shown only then
+  const VITAL_DEPS = [
+    [/^bloodPressure\.bloodPressureMethodId$/, /^bloodPressure\.bloodPressure(Systolic|Diastolic)$/],
+    [/^pulse\.(?!pulseRate$)\w+$/, /^pulse\.pulseRate$/],
+    [/^respiration\.(?!respirationRate$)\w+$/, /^respiration\.respirationRate$/],
+    [/^glucoseAndTemp\.temperatureMethodId$/, /^glucoseAndTemp\.temperature[FC]$/],
+    [/^etCO2SPO2CO\.onOxygen$/, /^etCO2SPO2CO\.spO2$/],
+    [/^cardiacMonitoring\.(?!ecgTypeId$)\w+$/, /^cardiacMonitoring\.ecgTypeId$/],
+    [/^glasgowComaScale\.glasgowComaQualifierIds$/, /^glasgowComaScale\.glascowComa(Eyes|Verbal|Motor)Id$/],
+  ];
+  const GCS_ROWS = { glascowComaEyesId: ['Eyes', { 4: 'Spontaneous', 3: 'To voice', 2: 'To pain', 1: 'None' }], glascowComaVerbalId: ['Verbal', { 5: 'Oriented', 4: 'Confused', 3: 'Words', 2: 'Sounds', 1: 'None' }], glascowComaMotorId: ['Motor', { 6: 'Obeys', 5: 'Localizes', 4: 'Withdraws', 3: 'Flexion', 2: 'Extension', 1: 'None' }] };
+  const VITAL_MORE_NAMES = { flaccPainScale: 'FLACC pain scale', rassScore: 'RASS and BARS', pediatricTraumaScore: 'Pediatric trauma score', other: 'Other' };
+  const isPN = (m) => m.t === 'pertinentNegative' || /PertinentNegative/i.test(m.rel);
+  // the field an Unable to obtain stands in for, by ESO's own names (BLOODPRESSURE…PERTINENTNEGATIVEID beside BLOODPRESSURESYSTOLIC)
+  function pnPartner(p, plain) {
+    const strip = (x) => String(x || '').replace(/PERTINENTNEGATIVE(ID)?S?$/i, '').replace(/ID$/i, '').toUpperCase();
+    const T = strip(p.r), L = strip(p.rel.split('.').pop());
+    let best = null, score = 0;
+    for (const m of plain) for (const [a, b] of [[T, String(m.r).toUpperCase()], [L, m.rel.split('.').pop().toUpperCase()]]) { let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++; if (n > score) { score = n; best = m; } }
+    return score >= 4 ? best : null;
+  }
+  const vitalVis = (it) => VITAL_DEPS.map(([, needs]) => Object.keys(it.fields || {}).some(rel => needs.test(rel)) ? '1' : '0').join('');
+  function quickVitalBody(it, i, fieldRow) {
+    const F = it.fields || {};
+    const members = memberFields(it.root).filter(m => !/vitalSignDateTime|softDeleted/.test(m.rel) && !VITAL_COMPUTED.test(m.rel));
+    const plain = members.filter(m => !isPN(m)), pns = members.filter(isPN);
+    const depOk = (m) => { const d = VITAL_DEPS.find(([re]) => re.test(m.rel)); return !d || Object.keys(F).some(rel => d[1].test(rel)); };
+    const shown = plain.filter(m => F[m.rel] || (!quickHides('vital', m.rel) && depOk(m)));
+    const groups = new Map(); const put = (g) => { if (!groups.has(g)) groups.set(g, { rows: [], uto: [] }); return groups.get(g); };
+    for (const m of shown) put(vitalGroup(m.rel)).rows.push(m);
+    for (const p of pns) {
+      const partner = pnPartner(p, plain);
+      const g = p.rel.includes('.') ? vitalGroup(p.rel) : partner ? vitalGroup(partner.rel) : vitalGroup(p.rel.replace(/PertinentNegative(Id)?$/i, ''));
+      if (quickHides('vital', g + '.') && !F[p.rel]) continue;
+      put(g).uto.push({ p, partner });
+    }
+    const keys = [...groups.keys()].sort((a, b) => (VITAL_ORDER.indexOf(a) + 1 || 99) - (VITAL_ORDER.indexOf(b) + 1 || 99));
+    const gcsRow = (m) => {
+      const [label, brief] = GCS_ROWS[m.rel.split('.').pop()];
+      const es = listOf(m.l).map(e => ({ e, n: Number((/^\s*(\d)/.exec(String(e.n)) || [])[1]) })).filter(x => x.n).sort((a, b) => b.n - a.n);
+      if (es.length < 3) return fieldRow(m, F[m.rel], String(i));
+      const cur = F[m.rel] ? String(F[m.rel].v) : null;
+      return `<div class="tf ${cur ? 'on' : ''}" data-key="${i}|${esc(m.rel)}"><input type="checkbox" data-sel ${cur ? 'checked' : ''}><div class="fl">${esc(label)}</div><div><div class="gcs" data-pills="one">${es.map(({ e, n }) => `<button type="button" data-pill="${esc(e.id)}" class="${cur === String(e.id) ? 'on' : ''}" title="${esc(e.n)}"><small>${esc(brief[n] || '')}</small><b>${n}</b></button>`).join('')}</div></div></div>`;
+    };
+    const gcsTotal = () => { const ns = Object.keys(GCS_ROWS).map(k => F['glasgowComaScale.' + k]).map(f => f ? Number((nameOf(f.l, f.v).match(/^\s*(\d)/) || [])[1]) : NaN); return ns.every(n => !isNaN(n)) ? ns.reduce((a, b) => a + b, 0) : null; };
+    return keys.map(g => {
+      const { rows, uto } = groups.get(g);
+      if (!rows.length && !uto.length) return '';
+      const utoRows = uto.map(({ p, partner }) => `<div class="tf ${F[p.rel] ? 'on' : ''}" data-key="${i}|${esc(p.rel)}"><input type="checkbox" data-sel ${F[p.rel] ? 'checked' : ''}><div class="fl">Unable to obtain${uto.length > 1 && partner ? ' ' + esc(partner.n.toLowerCase()) : uto.length > 1 ? ' ' + esc(humanize(p.rel.split('.').pop().replace(/PertinentNegative(Id)?$/i, '')).toLowerCase()) : ''}</div><div>${quickInputFor(p, F[p.rel] ? F[p.rel].v : null, `${i}|${p.rel}`)}</div></div>`).join('');
+      const total = g === 'glasgowComaScale' ? gcsTotal() : null;
+      return `<div class="vg" data-vg="${esc(g)}"><h4>${esc(VITAL_GROUP_NAMES[g] || VITAL_MORE_NAMES[g] || humanize(g))}${total ? ` <span class="muted">total ${total}</span>` : ''}</h4><div>${rows.map(m => GCS_ROWS[m.rel.split('.').pop()] && m.l ? gcsRow(m) : fieldRow(m, F[m.rel], String(i))).join('')}${utoRows}</div></div>`;
+    }).join('');
   }
   function quickContent() {
     const qk = ed.quick, ph = QPCR[qk.step];
@@ -3814,13 +4006,6 @@
         <div class="stepnav"><button class="tb sec" data-qact="unpick">Back to the form</button><span></span></div>`;
     }
     let html = '';
-    // entries first: a button for each kind, and what has been entered in this stretch
-    const bar = (ph.bar || []).filter(root => catalog.items && catalog.items[root]);
-    if (bar.length) {
-      const mine = ed.items.map((it, i) => ({ it, i })).filter(x => x.it.ph === qk.step && bar.includes(x.it.root));
-      html += `<div class="qadd">${bar.map(root => `<button class="tb" data-qadd="${esc(root)}">＋ ${esc(ADD_LABEL[catalog.items[root]] || catalog.items[root])}</button>`).join('')}</div>
-        ${mine.length ? `<div class="chips">${mine.map(({ it, i }) => `<button class="chip ${it.sent ? 'sent' : ''}" data-openitem="${i}">${esc(it.kind === 'vital' ? 'Vital · ' : '')}${esc(quickSummary(it))}${it.sent ? ' · sent' : ''}</button>`).join('')}</div>` : ''}`;
-    }
     let next = true;
     for (const q of quickQs(qk.step)) {
       const answered = !!quickAnswered(q);
@@ -3830,7 +4015,7 @@
       if (q.field) {
         const f = quickField(q.field), cur = ed.fields[f.a];
         const hint = q.id === 'narrative' ? '<div class="muted" style="margin-bottom:8px">Written by hand for now. Once the AI writer is connected it will be written here from your answers, for you to read and correct.</div>' : '';
-        html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div>${hint}<div class="tf ${cur ? 'on' : ''}" data-key="${esc(f.a)}" style="display:block;border:0;padding:0"><input type="checkbox" data-sel ${cur ? 'checked' : ''} style="display:none">${quickInput(f, cur ? cur.v : null, q.top)}</div></div>`;
+        html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div>${hint}<div class="tf ${cur ? 'on' : ''}" data-key="${esc(f.a)}" style="display:block;border:0;padding:0"><input type="checkbox" data-sel ${cur ? 'checked' : ''} style="display:none">${quickInputFor(f, cur ? cur.v : null, f.a, q.top)}</div></div>`;
         continue;
       }
       const v = qk.ans[q.id]; const on = (x) => (Array.isArray(v) ? v : [v]).includes(x);
@@ -3841,22 +4026,13 @@
       const facts = quickFacts(); const miss = Object.values(qk.miss).flat();
       html += `<h2>What you answered</h2><div class="qq" data-qfacts>${facts.length ? facts.map((x, i) => `${i && facts[i - 1].phase === x.phase ? '' : `<div class="muted" style="font-weight:700;margin-top:${i ? 10 : 0}px">${esc(x.phase)}</div>`}<div class="fact"><b>${esc(x.q)}</b><span>${esc(x.a)}</span></div>`).join('') : '<div class="muted">Nothing answered yet.</div>'}</div>
         <h2>Ready to send</h2><div data-qsummary>${nf} field${nf === 1 ? '' : 's'}${ni ? ` and ${ni} entr${ni === 1 ? 'y' : 'ies'} (vitals, treatments, history…)` : ''} to write onto ${esc(qk.incident || 'the open run')}${sent ? `; ${sent} entr${sent === 1 ? 'y' : 'ies'} already sent` : ''}.</div>
+        ${quickWants().length ? `<div class="qq" data-qwants style="border-color:#dc2626"><div class="qt" style="font-size:16px">ESO still wants (${quickWants().length})</div>${quickWants().map(m => `<div class="fact"><span>${esc(m)}</span></div>`).join('')}<div class="muted" style="margin-top:6px">From ESO's own validation of the run as it is now, less what this form is about to send.</div></div>` : ''}
         ${miss.length ? `<div class="muted" style="color:#b45309;margin-top:6px">Not set, because this ESO has no such choice: ${esc(miss.join('; '))}. Set ${miss.length === 1 ? 'it' : 'them'} in ESO.</div>` : ''}
         <div class="muted" style="margin:6px 0 10px">What is already on the run for these fields is replaced. With no signal it is held and goes when signal is back. The form stays here afterwards, so you can add to it and send again.</div>
         <button class="tb pri" data-qact="send" style="margin-top:8px;font-size:18px;padding:16px 28px" ${nf || ni ? '' : 'disabled'}>Send to ESO</button>`;
     } else if (!html) html = '<div class="muted">Nothing to ask here for this call.</div>';
     const tabs = QPCR.map((p, i) => i).filter(i => quickShown(QPCR[i])); const at = tabs.indexOf(qk.step);
     return `${html}<div class="stepnav"><button class="tb sec" data-qnav="${at > 0 ? tabs[at - 1] : ''}" ${at > 0 ? '' : 'disabled'}>◀ Back</button>${at < tabs.length - 1 ? `<button class="tb pri" data-qnav="${tabs[at + 1]}">Next: ${esc(QPCR[tabs[at + 1]].n)} ▶</button>` : '<span></span>'}</div>`;
-  }
-  // a long list as the quick buttons show one: the most used as bubbles, then the whole list to search
-  function quickInput(f, v, top) {
-    const big = f.l && ['singleselect', 'multiselect', 'pertinentNegative'].includes(f.t) && listOf(f.l).length > 8;
-    if (!big || !top) return inputFor(f, v, f.a);
-    const multi = f.t === 'multiselect'; const arr = v == null || v === '' ? [] : (Array.isArray(v) ? v : [v]);
-    const tops = top.map(nm => listOf(f.l).find(e => String(e.n).trim().toLowerCase() === nm.toLowerCase())).filter(Boolean);
-    const extra = arr.map(id => listOf(f.l).find(e => String(e.id) === String(id))).filter(e => e && !tops.includes(e));
-    const on = (id) => arr.map(String).includes(String(id));
-    return `<div class="pills" data-pills="${multi ? 'multi' : 'one'}" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px">${tops.concat(extra).map(e => `<button type="button" data-pill="${esc(e.id)}" class="bub ${on(e.id) ? 'on' : ''}">${esc(e.n)}</button>`).join('')}</div>${inputFor(f, multi ? arr : (arr.length ? arr[0] : null), f.a)}`;
   }
   let quickSaveTimer = null;
   function quickSave() {
@@ -3871,20 +4047,67 @@
     const qk = ed.quick, kind = catalog.items[root]; const A = AX();
     const it = from ? (() => { const { sent, src, _open, _cat, ...rest } = JSON.parse(JSON.stringify(from)); return rest; })()
       : { root, kind, r: rootRef(root), t: rootType(kind), fields: {}, findings: kind === 'assessment' && A ? A.top.map(id => ({ loc: id, id: 'No_Abnormalities' })) : [] };
-    ed.items.push({ ...it, ph: qk.step, at: Date.now() });
+    ed.items.push({ ...it, ph: qk.step, at: TIMED.includes(kind) ? quickDefaultAt(qk.step) : Date.now() });
     qk.modal = { item: ed.items.length - 1 };
   }
-  // the entry window closes: one left with nothing in it is not kept
-  function quickCloseItem() {
-    const qk = ed.quick, m = qk.modal; qk.modal = null;
-    if (m && m.item != null && ed.items[m.item] && !ed.items[m.item].sent && quickEmpty(ed.items[m.item])) ed.items.splice(m.item, 1);
+  // the entry window closes: one left with nothing in it is not kept; one that needs its time stays open until it has it
+  function quickCloseItem(force) {
+    const qk = ed.quick, m = qk.modal; qk.more = null;
+    const it = m && m.item != null ? ed.items[m.item] : null;
+    if (it && !it.sent && quickEmpty(it)) { ed.items.splice(m.item, 1); qk.modal = null; return true; }
+    if (it && !it.sent && TIMED.includes(it.kind) && !it.at && !force) return false;
+    qk.modal = null; return true;
   }
+  // the run-level fields ESO's validation names (ref -> its message), and the entry fields it has named on a row
+  const quickRefs = (q) => { if (q.field) { const f = quickField(q.field); return f ? [f.r] : []; } if (!q.set || !q.opts) return []; try { return (q.set(q.opts[0][0], ed.quick.ans) || []).map(([spec]) => quickField(spec)).filter(Boolean).map(f => f.r); } catch (e) { return []; } };
+  function quickWants() {
+    const val = ed.quick.val || {}; const have = new Set(Object.values(ed.fields).map(f => f.r));
+    return [...new Set(Object.entries(val).filter(([ref, x]) => x.err && !x.row && !have.has(ref)).map(([, x]) => x.msg).filter(Boolean))].slice(0, 20);
+  }
+  async function quickValidation() {
+    const qk = ed && ed.quick; if (!qk) return;
+    const r = await pageAsk('valIssues', { recordId: qk.recordId }, 4000);
+    if (!r || !Array.isArray(r.issues) || !ed || ed.quick !== qk) return;
+    const val = {}; for (const i of r.issues) { const cur = val[i.ref]; if (!cur || (i.err && !cur.err)) val[i.ref] = { err: i.err, msg: i.msg, row: i.row }; }
+    qk.val = val; if (tplWin) renderEditor();
+  }
+  // ESO's own CAD Import, without leaving the form for good: the form steps aside, ESO's dialog does the import, the form comes back with the times
+  async function quickCad() {
+    const qk = ed.quick; const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+    const find = () => Array.from(document.querySelectorAll('button, a')).find(b => !ours(b) && /^CAD\s*Import$/i.test(norm(b.textContent)) && b.getClientRects().length);
+    await quickSave();
+    const win = tplWin; win.style.display = 'none';
+    let btn = find();
+    if (!btn) { const tab = tabElement('INCIDENT'); if (tab) { tab.click(); await waitViewLoaded('Incident', qk.recordId, 4000).catch(() => {}); await sleep(400); btn = find(); } }
+    if (!btn) { win.style.display = ''; alert("ESO Save: ESO's CAD Import button was not found on this page. Close the form, use CAD Import in ESO, and come back: the times here follow ESO."); return; }
+    // ESO may reload the page with the new data: the form comes back by itself then
+    await sset({ qpcrReopen: { recordId: qk.recordId, at: Date.now() } });
+    btn.click();
+    const open = () => Array.from(document.querySelectorAll('eso-modal-dialog, eso-modal')).some(d => /CAD Import/i.test(d.textContent || '') && d.getClientRects().length);
+    const t0 = Date.now(); let seen = false;
+    const tick = setInterval(() => {
+      const o = open(); if (o) seen = true;
+      // back once ESO's dialog (and any question of ESO Save's own about the import) has gone
+      if ((seen && !o && !veil) || (!seen && Date.now() - t0 > 5000) || Date.now() - t0 > 5 * 60 * 1000) { clearInterval(tick); sset({ qpcrReopen: null }); win.style.display = ''; if (tplWin === win && ed && ed.quick) { quickValidation(); renderEditor(); } }
+    }, 400);
+  }
+  (async () => {
+    const r = (await sget('qpcrReopen')).qpcrReopen;
+    if (!r || Date.now() - r.at > 3 * 60 * 1000) return;
+    await sset({ qpcrReopen: null });
+    const t0 = Date.now();
+    const tick = setInterval(() => {
+      if (Date.now() - t0 > 60000) return clearInterval(tick);
+      const run = currentRun();
+      if (run && run.recordId === r.recordId && catalog && shadow && !tplWin) { clearInterval(tick); openQuick(); }
+    }, 500);
+  })();
   function wireQuick(W) {
     // the draft is kept as it is entered: after every change, tap or redraw
     if (!W._draft) { W._draft = true; for (const ev of ['change', 'click', 'input']) W.addEventListener(ev, () => { if (!ed || !ed.quick) return; clearTimeout(quickSaveTimer); quickSaveTimer = setTimeout(quickSave, 400); }, true); }
     quickSave();
     const qk = ed.quick;
-    const goto = (i) => { qk.step = i; qk.pick = false; qk.modal = null; renderEditor(); tplWin.querySelector('.body').scrollTop = 0; };
+    const goto = (i) => { qk.step = i; qk.pick = false; qk.modal = null; qk.more = null; renderEditor(); tplWin.querySelector('.body').scrollTop = 0; };
     W.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => goto(Number(b.dataset.step))));
     W.querySelectorAll('[data-qnav]').forEach(b => b.addEventListener('click', () => { if (b.dataset.qnav !== '') goto(Number(b.dataset.qnav)); }));
     const qOf = (el) => { const id = el.closest('.qq').dataset.q; return quickAll().find(x => x.q.id === id).q; };
@@ -3901,27 +4124,61 @@
     // entries: a button adds one (offering a copy of one already entered), a chip opens one, ✕ closes
     W.querySelectorAll('[data-qadd]').forEach(b => b.addEventListener('click', () => {
       const root = b.dataset.qadd, kind = catalog.items[root];
-      if (COPYABLE.includes(kind) && ed.items.some(it => it.root === root && !quickEmpty(it))) qk.modal = { choose: root }; else quickNewItem(root);
+      if (LISTED.includes(kind)) qk.modal = { list: root };
+      else if (COPYABLE.includes(kind) && ed.items.some(it => it.root === root && !quickEmpty(it))) qk.modal = { choose: root }; else quickNewItem(root);
       renderEditor();
     }));
+    W.querySelectorAll('[data-openlist]').forEach(b => b.addEventListener('click', () => { qk.modal = { list: b.dataset.openlist }; renderEditor(); }));
+    W.querySelectorAll('[data-listid]').forEach(b => b.addEventListener('click', () => { const root = b.closest('[data-listpick]').dataset.listpick; const kf = memberFields(root).find(x => x.rel === ITEM_KEY[catalog.items[root]]); const e = listOf(kf.l).find(x => String(x.id) === b.dataset.listid); quickListToggle(root, e ? e.id : b.dataset.listid); renderEditor(); }));
+    // More: every choice of a long list, to search and tap
+    W.querySelectorAll('[data-more]').forEach(b => b.addEventListener('click', () => { qk.more = { key: b.closest('.tf').dataset.key }; renderEditor(); }));
+    W.querySelectorAll('[data-morelist]').forEach(b => { if (b.dataset.morelist) b.addEventListener('click', () => { qk.more = { root: b.dataset.morelist }; renderEditor(); }); });
+    const moreEl = W.querySelector('[data-qmore]');
+    if (moreEl) {
+      const t = quickMoreTarget(), list = moreEl.querySelector('.morelist'), box = moreEl.querySelector('[data-moreq]');
+      const done = () => { qk.more = null; renderEditor(); };
+      box.addEventListener('input', () => { list.innerHTML = quickMoreList(t, box.value.trim().toLowerCase()); });
+      list.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-moreid]'); if (!b) return;
+        const en = t.entries.find(x => String(x.id) === b.dataset.moreid); t.toggle(en ? en.id : b.dataset.moreid);
+        if (t.multi) b.classList.toggle('on', t.has(en ? en.id : b.dataset.moreid)); else done();
+      });
+      moreEl.querySelector('[data-moredone]').addEventListener('click', done);
+      moreEl.addEventListener('click', (e) => { if (e.target === moreEl) done(); });
+    }
+    // the number pad above a number box
+    W.querySelectorAll('[data-np]').forEach(b => b.addEventListener('click', () => {
+      const inp = b.closest('.tf, .qq').querySelector('[data-in]'); if (!inp) return; const k = b.dataset.np;
+      inp.value = k === 'clear' ? '' : k === 'back' ? inp.value.slice(0, -1) : (k === '.' && inp.value.includes('.') ? inp.value : inp.value + k);
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    }));
+    // a vital: a value entered or cleared can bring in, or take away, what depends on it
+    const openIt = qk.modal && qk.modal.item != null ? ed.items[qk.modal.item] : null;
+    if (openIt && openIt.kind === 'vital') { const was = vitalVis(openIt); W.querySelectorAll('.qcard [data-in]').forEach(inp => inp.addEventListener('change', () => setTimeout(() => { if (ed && ed.quick && ed.items.includes(openIt) && vitalVis(openIt) !== was) renderEditor(); }, 0))); }
+    W.querySelectorAll('[data-settime]').forEach(b => b.addEventListener('click', () => { const it = ed.items[Number(b.closest('.item').dataset.item)]; if (!it) return; it.at = stampFor(b.dataset.settime, it.ph); renderEditor(); }));
+    // what ESO's validation wants and the form has not answered is outlined in red, as ESO outlines it
+    const val = qk.val || {};
+    W.querySelectorAll('.body .qq[data-q]').forEach(el => { const q = qOf(el); if (quickAnswered(q)) return; const hit = quickRefs(q).map(r => val[r]).find(x => x && x.err && !x.row); if (hit) { el.classList.add('need'); el.title = hit.msg; } });
+    W.querySelectorAll('.qcard .tf[data-key]').forEach(row => { const d = fieldDef(row.dataset.key); if (!d || d.get()) return; const x = val[d.f.r]; if (x && x.err) { row.classList.add('need'); row.title = x.msg; } });
     W.querySelectorAll('[data-copyitem]').forEach(b => b.addEventListener('click', () => { const src = ed.items[Number(b.dataset.copyitem)]; if (src) quickNewItem(src.root, src); renderEditor(); }));
     W.querySelectorAll('[data-newitem]').forEach(b => b.addEventListener('click', () => { quickNewItem(qk.modal.choose); renderEditor(); }));
     W.querySelectorAll('[data-openitem]').forEach(b => b.addEventListener('click', () => { qk.modal = { item: Number(b.dataset.openitem) }; renderEditor(); }));
     const veilEl = W.querySelector('[data-qmodal]');
     if (veilEl) veilEl.addEventListener('click', (e) => { if (e.target === veilEl) { quickCloseItem(); renderEditor(); } });
     W.querySelectorAll('[data-itemtime]').forEach(t => t.addEventListener('change', () => {
-      const it = ed.items[Number(t.closest('.item').dataset.item)]; const m = /^(\d{2}):(\d{2})/.exec(t.value); if (!it || !m) return;
-      const d = new Date(it.at || Date.now()); d.setHours(Number(m[1]), Number(m[2]), 0, 0); it.at = d.getTime();
+      const it = ed.items[Number(t.closest('.item').dataset.item)]; if (!it) return;
+      it.at = t.value ? stampFor(t.value, it.ph) : null; renderEditor();
     }));
     W.querySelectorAll('[data-qact]').forEach(b => b.addEventListener('click', async () => {
       const act = b.dataset.qact;
-      if (act === 'close') { quickCloseItem(); await quickSave(); closeTemplates(); }
+      if (act === 'close') { quickCloseItem(true); await quickSave(); closeTemplates(); }
       else if (act === 'closeitem') { quickCloseItem(); renderEditor(); }
+      else if (act === 'cad') quickCad();
       else if (act === 'use') { qk.pick = true; qk.modal = null; renderEditor(); tplLoad().then(() => { if (tplWin && ed && ed.quick && ed.quick.pick) renderEditor(); }).catch(() => {}); }
       else if (act === 'unpick') { qk.pick = false; renderEditor(); }
-      else if (act === 'send') { quickCloseItem(); quickSend(); }
+      else if (act === 'send') { quickCloseItem(true); quickSend(); }
       else if (act === 'astpl') {
-        quickCloseItem();
+        quickCloseItem(true);
         const items = ed.items.filter(it => !quickEmpty(it)).map(it => { const { _open, _cat, sent, src, ph, at, ...rest } = it; return rest; });
         if (!Object.keys(ed.fields).length && !items.length) { alert('ESO Save: there is nothing on the form yet to make a template from.'); return; }
         await quickSave();
@@ -3932,7 +4189,7 @@
       const id = b.closest('.tpl').dataset.id; const t = [...tpls.mine, ...tpls.shared, ...tpls.everyone].find(x => x.id === id); if (!t) return;
       const { body, dropped } = applyLocks(onlyOffered(t.body || {}));
       Object.assign(ed.fields, JSON.parse(JSON.stringify(body.fields)));
-      for (const it of body.items) { const { src, ...rest } = JSON.parse(JSON.stringify(it)); ed.items.push({ ...rest, ph: qk.step, at: Date.now() }); }
+      for (const it of body.items) { const { src, ...rest } = JSON.parse(JSON.stringify(it)); ed.items.push({ ...rest, ph: qk.step, at: TIMED.includes(rest.kind) ? quickDefaultAt(qk.step) : Date.now() }); }
       qk.pick = false; renderEditor();
       notice(`"${t.name}" is on the form`, `${Object.keys(body.fields).length} fields and ${body.items.length} entr${body.items.length === 1 ? 'y' : 'ies'}${dropped ? `; ${dropped} locked by the agency left out` : ''}. Answer the questions, then Send to ESO.`, 4500);
     }));
@@ -3952,12 +4209,15 @@
     quickAutos();
     tplView = 'edit'; renderEditor();
     tplLoad().catch(() => {});
+    quickValidation();
   }
   async function quickSend() {
     const run = currentRun();
     if (!run || run.recordId !== ed.quick.recordId) { alert('ESO Save: the run this form is for is not the one open in ESO. Open it, then send.'); return; }
     if (run.locked) { alert('ESO Save: the run is locked.'); return; }
     quickAutos();
+    const untimed = ed.items.findIndex(it => !it.sent && !quickEmpty(it) && TIMED.includes(it.kind) && !it.at);
+    if (untimed >= 0) { ed.quick.step = ed.items[untimed].ph; ed.quick.modal = { item: untimed }; renderEditor(); alert('ESO Save: this one needs its time before the form is sent. Pick one of the times, or type it.'); return; }
     const body = quickBody();
     for (const it of body.items) if (it.kind === 'assessment') it.findings = axComplete(it.findings);
     const blank = (f) => f && f.t === 'string' && typeof f.v === 'string' ? { ...f, v: fillBlanks(f.v, run) } : f;

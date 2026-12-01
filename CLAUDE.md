@@ -101,7 +101,20 @@ opens in its own window (`ed.quick.modal = { item }`, or `{ choose: root }` to o
 earlier vital or treatment, `COPYABLE`), is one chip on the tab, and is dropped on close when
 empty (`quickEmpty`). A phase's `times` are the two of ESO's incident times shown beside the tabs.
 Entries carry `ph` (the tab they were entered under) and `at` (their time, which
-`templateOps` writes instead of now). The owner's rule for this form: fewer questions, less on
+`templateOps` writes instead of now; `quickDefaultAt`: now while the stretch is open, null once
+it has ended, when `quickTimeOptions` offers times across it and `stampFor` puts the chosen
+clock time on the stretch's own day, from `run.dates`). In the form `inputFor` is
+`quickInputFor`: a list of ten or fewer as bubbles, a longer one as its top names
+(`quickTopNames`: the quick buttons' `CHIP_GROUPS` / `SINGLE_ROWS`) plus More (`ed.quick.more`,
+`quickMoreTarget`), a number with a pad, a boolean as two bubbles. History, allergies and home
+medications are `LISTED`: bubbles, each pick an entry (`quickListToggle`). `quickVitalBody` lays
+a vital out (`VITAL_DEPS`, `GCS_ROWS`, `pnPartner` for where an Unable to obtain belongs);
+`quickHides` takes off what the answers rule out. `quickCad` hides the form, presses ESO's own
+CAD Import and shows the form again when ESO's dialog has gone (`qpcrReopen` in storage reopens
+it after a reload). `quickValidation` asks the page for ESO's validation issues (`valIssues`);
+unanswered questions and entry fields it names are outlined (`.need`). The real names of a
+vital's Unable-to-obtain fields and the shape of `constraints` in ESO's field list are not known
+yet: a capture now carries the catalog's fields (`f.c` holds a field's constraints as given). The owner's rule for this form: fewer questions, less on
 the page, no scrolling where it can be helped; ask nothing that is known or does not apply. Locks are not applied there (`lockedHere`). The draft is
 `qpcr:<recordId>` (`v: 3`, with `facts` from `quickFacts`, the narrative's inputs; saved after
 every change; removed with its run, or after 30 days). `quickSend` posts the same `fillTemplate`
