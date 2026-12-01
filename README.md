@@ -201,7 +201,8 @@ to bad signal or a hung page.
   every choice in alphabetical order to search and tap, with Done kept in view; history,
   allergies and home medications are picked that way, all that apply, each pick an entry; a
   number has a pad above its box (0-9, ← and C); Yes/No is two bubbles. A vital is laid out in
-  its groups, each with its own Unable to obtain; the Glasgow scores are numbers with a word
+  its groups, each Unable to obtain right after what it stands in for (and one button at the top,
+  **Unable to obtain…**, gives one reason to everything not measured, as ESO's Mark All does); the Glasgow scores are numbers with a word
   above each; what only matters once something else is entered (a method, a rhythm) shows only
   then; a pediatric score is not shown for an adult, and with no injury the injury findings and
   scores leave the assessment and the vitals. An entry's time follows its stretch: while the

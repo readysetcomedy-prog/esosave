@@ -2975,8 +2975,16 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await punch('bloodPressure.bloodPressureSystolic', ['clear']);
   await waitFor(async () => !(await twHas('.qcard ' + rowSel('0|bloodPressure.bloodPressureMethodId'))), { label: 'and gone again with it' });
   // each Unable to obtain sits with what it stands in for; the Glasgow scores are numbers with a word
-  assert.ok(await twHas('.vg[data-vg="bloodPressure"] ' + rowSel('0|bloodPressure.bloodPressurePertinentNegativeId')), 'the pressure\'s Unable to obtain is in the pressure\'s box');
-  assert.ok(await twHas('.vg[data-vg="pulse"] ' + rowSel('0|pulsePertinentNegativeId')), 'matched by ESO\'s own name when it is not under the group');
+  assert.match(await tw('.vg[data-vg="bloodPressure"] ' + rowSel('0|bloodPressurePertinentNegativeId') + ' .fl'), /Unable to obtain blood pressure/, 'the pressure\'s Unable to obtain is in the pressure\'s box');
+  assert.ok(await twHas('.vg[data-vg="pulse"] ' + rowSel('0|pulsePertinentNegativeId')) && await twHas('.vg[data-vg="glasgowComaScale"] ' + rowSel('0|glasgowComaScaleEyesPertinentNegativeId')), 'each with what it stands in for');
+  // and one button at the top marks everything not measured, as ESO's Mark All does
+  await twClick('.qcard [data-utoopen]');
+  await waitFor(() => twHas('.qcard [data-utoall="Patient Refused"]'), { label: 'the reasons for all' });
+  assert.ok(!(await twHas('.qcard [data-utoall="Exam Finding Not Present"]')), 'only the reasons every one of them takes');
+  await twClick('.qcard [data-utoall="Patient Refused"]');
+  await waitFor(async () => { const f = (await draft())?.items?.[0]?.fields || {}; return f.bloodPressurePertinentNegativeId?.v === 9311 && f.glasgowComaScaleEyesPertinentNegativeId?.v === 9301 && !f.pulsePertinentNegativeId; }, { label: 'all but the pulse, which was measured' });
+  await twClick('.qcard [data-utoall="Patient Refused"]');
+  await waitFor(async () => !Object.keys((await draft())?.items?.[0]?.fields || {}).some(k => /PertinentNegative/.test(k)), { label: 'the same reason again takes it back' });
   assert.match(await tw('.vg[data-vg="glasgowComaScale"] ' + rowSel('0|glasgowComaScale.glascowComaEyesId') + ' .gcs'), /Spontaneous4To voice3To pain2None1/);
   assert.ok(!(await twHas('.vg[data-vg="pediatricTraumaScore"]')), 'an adult has no pediatric trauma score');
   // it cannot be closed without its time; one tap gives it one

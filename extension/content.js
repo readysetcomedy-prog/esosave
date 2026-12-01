@@ -3957,6 +3957,25 @@
   const GCS_ROWS = { glascowComaEyesId: ['Eyes', { 4: 'Spontaneous', 3: 'To voice', 2: 'To pain', 1: 'None' }], glascowComaVerbalId: ['Verbal', { 5: 'Oriented', 4: 'Confused', 3: 'Words', 2: 'Sounds', 1: 'None' }], glascowComaMotorId: ['Motor', { 6: 'Obeys', 5: 'Localizes', 4: 'Withdraws', 3: 'Flexion', 2: 'Extension', 1: 'None' }] };
   const VITAL_MORE_NAMES = { flaccPainScale: 'FLACC pain scale', rassScore: 'RASS and BARS', pediatricTraumaScore: 'Pediatric trauma score', other: 'Other' };
   const isPN = (m) => m.t === 'pertinentNegative' || /PertinentNegative/i.test(m.rel);
+  // ESO's own Unable to Obtain rows on a vital (its shelf lists these fifteen, recorded 2026-12-01): the box each
+  // belongs in, what it is called, and the field it follows
+  const VITAL_PN = {
+    bloodPressure: ['bloodPressure', 'blood pressure', /^bloodPressure\.bloodPressure(Systolic|Diastolic)$/], pulse: ['pulse', 'pulse', /^pulse\.pulseRate$/], respiration: ['respiration', 'respirations', /^respiration\.respirationRate$/],
+    spO2: ['etCO2SPO2CO', 'SpO₂', /\.spO2$/], etcO2: ['etCO2SPO2CO', 'EtCO₂', /\.etCO2/], co: ['etCO2SPO2CO', 'CO', /\.coDecimal$/],
+    temperature: ['glucoseAndTemp', 'temperature', /\.temperature[FC]$/], glucose: ['glucoseAndTemp', 'glucose', /\.glucose$/], ecg: ['cardiacMonitoring', 'ECG', /\.ecgTypeId$/], painScale: ['pain', 'pain scale', /^painScale$/],
+    glasgowComaScaleEyes: ['glasgowComaScale', 'eyes', /\.glascowComaEyesId$/], glasgowComaScaleVerbal: ['glasgowComaScale', 'verbal', /\.glascowComaVerbalId$/], glasgowComaScaleMotor: ['glasgowComaScale', 'motor', /\.glascowComaMotorId$/],
+    rassScaleScore: ['rassScore', 'RASS', /\.rassScoreId$/], barsScore: ['rassScore', 'BARS', /\.barsScoreId$/],
+  };
+  const pnSpec = (p) => VITAL_PN[p.rel.replace(/PertinentNegativeId$/i, '')] || null;
+  // Unable to obtain for everything at once, as ESO's Mark All does: every one not yet measured gets the reason (the same reason again takes it back)
+  function quickUtoAll(it, name) {
+    const F = it.fields; const pns = memberFields(it.root).filter(isPN);
+    const idOf = (p) => { const e = listOf(p.l).find(x => String(x.n).trim().toLowerCase() === name.toLowerCase()); return e ? e.id : null; };
+    const measured = (p) => { const sp = pnSpec(p); return !!sp && Object.keys(F).some(rel => sp[2].test(rel)); };
+    const todo = pns.filter(p => idOf(p) !== null && !measured(p) && !quickHides('vital', (pnSpec(p) || [''])[0] + '.'));
+    const all = todo.length && todo.every(p => F[p.rel] && String(F[p.rel].v) === String(idOf(p)));
+    for (const p of todo) { if (all) delete F[p.rel]; else F[p.rel] = { r: p.r, t: p.t, v: idOf(p), ...(p.l ? { l: p.l } : {}) }; }
+  }
   // the field an Unable to obtain stands in for, by ESO's own names (BLOODPRESSURE…PERTINENTNEGATIVEID beside BLOODPRESSURESYSTOLIC)
   function pnPartner(p, plain) {
     const strip = (x) => String(x || '').replace(/PERTINENTNEGATIVE(ID)?S?$/i, '').replace(/ID$/i, '').toUpperCase();
@@ -3971,14 +3990,14 @@
     const members = memberFields(it.root).filter(m => !/vitalSignDateTime|softDeleted/.test(m.rel) && !VITAL_COMPUTED.test(m.rel));
     const plain = members.filter(m => !isPN(m)), pns = members.filter(isPN);
     const depOk = (m) => { const d = VITAL_DEPS.find(([re]) => re.test(m.rel)); return !d || Object.keys(F).some(rel => d[1].test(rel)); };
-    const shown = plain.filter(m => F[m.rel] || (!quickHides('vital', m.rel) && depOk(m)));
+    const shown = plain.filter(m => F[m.rel] || (!quickHides('vital', m.rel) && depOk(m) && !/TotalScore$/.test(m.rel)));
     const groups = new Map(); const put = (g) => { if (!groups.has(g)) groups.set(g, { rows: [], uto: [] }); return groups.get(g); };
     for (const m of shown) put(vitalGroup(m.rel)).rows.push(m);
     for (const p of pns) {
-      const partner = pnPartner(p, plain);
-      const g = p.rel.includes('.') ? vitalGroup(p.rel) : partner ? vitalGroup(partner.rel) : vitalGroup(p.rel.replace(/PertinentNegative(Id)?$/i, ''));
+      const sp = pnSpec(p), partner = sp ? null : pnPartner(p, plain);
+      const g = sp ? sp[0] : p.rel.includes('.') ? vitalGroup(p.rel) : partner ? vitalGroup(partner.rel) : vitalGroup(p.rel.replace(/PertinentNegative(Id)?$/i, ''));
       if (quickHides('vital', g + '.') && !F[p.rel]) continue;
-      put(g).uto.push({ p, partner });
+      put(g).uto.push({ p, label: sp ? sp[1] : partner ? partner.n.toLowerCase() : humanize(p.rel.split('.').pop().replace(/PertinentNegative(Id)?$/i, '')).toLowerCase(), after: sp ? sp[2] : null });
     }
     const keys = [...groups.keys()].sort((a, b) => (VITAL_ORDER.indexOf(a) + 1 || 99) - (VITAL_ORDER.indexOf(b) + 1 || 99));
     const gcsRow = (m) => {
@@ -3989,12 +4008,23 @@
       return `<div class="tf ${cur ? 'on' : ''}" data-key="${i}|${esc(m.rel)}"><input type="checkbox" data-sel ${cur ? 'checked' : ''}><div class="fl">${esc(label)}</div><div><div class="gcs" data-pills="one">${es.map(({ e, n }) => `<button type="button" data-pill="${esc(e.id)}" class="${cur === String(e.id) ? 'on' : ''}" title="${esc(e.n)}"><small>${esc(brief[n] || '')}</small><b>${n}</b></button>`).join('')}</div></div></div>`;
     };
     const gcsTotal = () => { const ns = Object.keys(GCS_ROWS).map(k => F['glasgowComaScale.' + k]).map(f => f ? Number((nameOf(f.l, f.v).match(/^\s*(\d)/) || [])[1]) : NaN); return ns.every(n => !isNaN(n)) ? ns.reduce((a, b) => a + b, 0) : null; };
-    return keys.map(g => {
+    const utoRow = ({ p, label }) => `<div class="tf ${F[p.rel] ? 'on' : ''}" data-key="${i}|${esc(p.rel)}" data-uto><input type="checkbox" data-sel ${F[p.rel] ? 'checked' : ''}><div class="fl">Unable to obtain ${esc(label)}</div><div>${quickInputFor(p, F[p.rel] ? F[p.rel].v : null, `${i}|${p.rel}`)}</div></div>`;
+    // at the top, for all of them at once: the reasons every one of them takes
+    const reasons = pns.length ? listOf(pns[0].l).map(e => e.n).filter(n => pns.every(p => listOf(p.l).some(e => e.n === n))) : [];
+    const allSet = (n) => { const set = pns.filter(p => F[p.rel]); return set.length > 1 && set.every(p => nameOf(p.l, F[p.rel].v) === n); };
+    const top = reasons.length ? `<div class="qtime" data-utotop><button type="button" class="bub more" data-utoopen style="padding:8px 14px;min-height:40px">Unable to obtain…</button>${ed.quick.modal && ed.quick.modal.uto ? `<span class="muted" style="font-weight:700">everything not measured:</span>${reasons.map(n => `<button type="button" class="bub ${allSet(n) ? 'on' : ''}" data-utoall="${esc(n)}" style="padding:8px 14px;min-height:40px">${esc(n)}</button>`).join('')}` : ''}</div>` : '';
+    return top + keys.map(g => {
       const { rows, uto } = groups.get(g);
       if (!rows.length && !uto.length) return '';
-      const utoRows = uto.map(({ p, partner }) => `<div class="tf ${F[p.rel] ? 'on' : ''}" data-key="${i}|${esc(p.rel)}"><input type="checkbox" data-sel ${F[p.rel] ? 'checked' : ''}><div class="fl">Unable to obtain${uto.length > 1 && partner ? ' ' + esc(partner.n.toLowerCase()) : uto.length > 1 ? ' ' + esc(humanize(p.rel.split('.').pop().replace(/PertinentNegative(Id)?$/i, '')).toLowerCase()) : ''}</div><div>${quickInputFor(p, F[p.rel] ? F[p.rel].v : null, `${i}|${p.rel}`)}</div></div>`).join('');
+      // an Unable to obtain follows the last field it stands in for; one whose field is not shown comes at the end of its box
+      const placed = new Set(); let html = '';
+      rows.forEach((m, n) => {
+        html += GCS_ROWS[m.rel.split('.').pop()] && m.l ? gcsRow(m) : fieldRow(m, F[m.rel], String(i));
+        for (const u of uto) if (!placed.has(u) && u.after && u.after.test(m.rel) && !rows.slice(n + 1).some(x => u.after.test(x.rel))) { placed.add(u); html += utoRow(u); }
+      });
+      html += uto.filter(u => !placed.has(u)).map(utoRow).join('');
       const total = g === 'glasgowComaScale' ? gcsTotal() : null;
-      return `<div class="vg" data-vg="${esc(g)}"><h4>${esc(VITAL_GROUP_NAMES[g] || VITAL_MORE_NAMES[g] || humanize(g))}${total ? ` <span class="muted">total ${total}</span>` : ''}</h4><div>${rows.map(m => GCS_ROWS[m.rel.split('.').pop()] && m.l ? gcsRow(m) : fieldRow(m, F[m.rel], String(i))).join('')}${utoRows}</div></div>`;
+      return `<div class="vg" data-vg="${esc(g)}"><h4>${esc(VITAL_GROUP_NAMES[g] || VITAL_MORE_NAMES[g] || humanize(g))}${total ? ` <span class="muted">total ${total}</span>` : ''}</h4><div>${html}</div></div>`;
     }).join('');
   }
   function quickContent() {
@@ -4155,6 +4185,8 @@
     // a vital: a value entered or cleared can bring in, or take away, what depends on it
     const openIt = qk.modal && qk.modal.item != null ? ed.items[qk.modal.item] : null;
     if (openIt && openIt.kind === 'vital') { const was = vitalVis(openIt); W.querySelectorAll('.qcard [data-in]').forEach(inp => inp.addEventListener('change', () => setTimeout(() => { if (ed && ed.quick && ed.items.includes(openIt) && vitalVis(openIt) !== was) renderEditor(); }, 0))); }
+    W.querySelectorAll('[data-utoopen]').forEach(b => b.addEventListener('click', () => { qk.modal.uto = !qk.modal.uto; renderEditor(); }));
+    W.querySelectorAll('[data-utoall]').forEach(b => b.addEventListener('click', () => { const it = ed.items[Number(b.closest('.item').dataset.item)]; if (it) quickUtoAll(it, b.dataset.utoall); renderEditor(); }));
     W.querySelectorAll('[data-settime]').forEach(b => b.addEventListener('click', () => { const it = ed.items[Number(b.closest('.item').dataset.item)]; if (!it) return; it.at = stampFor(b.dataset.settime, it.ph); renderEditor(); }));
     // what ESO's validation wants and the form has not answered is outlined in red, as ESO outlines it
     const val = qk.val || {};

@@ -112,9 +112,13 @@ a vital out (`VITAL_DEPS`, `GCS_ROWS`, `pnPartner` for where an Unable to obtain
 `quickHides` takes off what the answers rule out. `quickCad` hides the form, presses ESO's own
 CAD Import and shows the form again when ESO's dialog has gone (`qpcrReopen` in storage reopens
 it after a reload). `quickValidation` asks the page for ESO's validation issues (`valIssues`);
-unanswered questions and entry fields it names are outlined (`.need`). The real names of a
-vital's Unable-to-obtain fields and the shape of `constraints` in ESO's field list are not known
-yet: a capture now carries the catalog's fields (`f.c` holds a field's constraints as given). The owner's rule for this form: fewer questions, less on
+unanswered questions and entry fields it names are outlined (`.need`). A vital's fifteen
+Unable-to-obtain fields are `VITAL_PN` (`vitals.vitalSigns.<name>PertinentNegativeId`, refs
+`VITALS<NAME>PERTINENTNEGATIVEID`, beside the groups and not under them; from ESO's own Unable to
+Obtain shelf, captured 2026-12-01): each is drawn after the field it stands in for, and
+`quickUtoAll` is the shelf's Mark All. The shape of `constraints` in ESO's field list is not
+known yet: a capture from 0.15.43 on carries the catalog's fields (`f.c` holds a field's
+constraints as given). The owner's rule for this form: fewer questions, less on
 the page, no scrolling where it can be helped; ask nothing that is known or does not apply. Locks are not applied there (`lockedHere`). The draft is
 `qpcr:<recordId>` (`v: 3`, with `facts` from `quickFacts`, the narrative's inputs; saved after
 every change; removed with its run, or after 30 days). `quickSend` posts the same `fillTemplate`
