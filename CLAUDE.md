@@ -95,9 +95,15 @@ decides the path; `set(v, ans)` returns `[fieldSpec, choiceName]` pairs that `qu
 resolves against the catalog (`quickField`, `quickValue`: by ESO's own names, never ids) and
 writes into `ed.fields`, remembering in `set[qid]` what it wrote so a changed answer takes it
 back, and in `miss[qid]` what this ESO lacks. `quickPrune` clears questions the path no longer
-reaches. Entries carry `ph` (the tab they were entered under) and `at` (their time, which
-`templateOps` writes instead of now). Locks are not applied there (`lockedHere`). The draft is
-`qpcr:<recordId>` (`v: 2`, with `facts` from `quickFacts`, the narrative's inputs; saved after
+reaches. `auto(ans, run)` answers a question from what is already known (it is then not shown,
+`quickAutos`). A phase's `bar` lists the entry roots offered as buttons at its top; an entry
+opens in its own window (`ed.quick.modal = { item }`, or `{ choose: root }` to offer a copy of an
+earlier vital or treatment, `COPYABLE`), is one chip on the tab, and is dropped on close when
+empty (`quickEmpty`). A phase's `times` are the two of ESO's incident times shown beside the tabs.
+Entries carry `ph` (the tab they were entered under) and `at` (their time, which
+`templateOps` writes instead of now). The owner's rule for this form: fewer questions, less on
+the page, no scrolling where it can be helped; ask nothing that is known or does not apply. Locks are not applied there (`lockedHere`). The draft is
+`qpcr:<recordId>` (`v: 3`, with `facts` from `quickFacts`, the narrative's inputs; saved after
 every change; removed with its run, or after 30 days). `quickSend` posts the same `fillTemplate`
 action a template fill does (`tplFilling.quick` set), and `quickSent` marks the draft's items
 `sent` once the fill reports ok. The owner's design: yes/no or bubbles, tabs by time, and an AI

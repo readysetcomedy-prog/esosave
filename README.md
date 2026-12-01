@@ -179,25 +179,33 @@ to bad signal or a hung page.
   default; off, ESO's camera and Add Attachment work untouched. On a desktop the facesheet is
   attached and named but not read (no text recognition there).
 - **Quick PCR.** A Quick PCR button on the open run under Current Runs (the run open in ESO is
-  always listed there, saved to yet or not): the call as an interview. The tabs are the stretches
-  of the call (Dispatched → On Scene, On Scene → Transport, Transport → Destination, Destination
-  → Ten Eight, then Review & Send); the first question is what kind of call it is, and every
-  answer after it is a Yes/No or a bubble. An answer fills the ESO fields that follow from it
-  ("No" to lights and sirens sets the response mode, the lights and sirens use, the intersection
-  and speed fields and EMD Performed), picks which questions and tabs come next (canceled on the
-  way drops the later tabs; a refusal drops the transport tabs and asks what was refused), and is
-  kept as a fact for the narrative. Where a question is one of ESO's own fields, its choices are
-  the bubbles; a long list shows the most used, then the whole list to search. Vitals,
-  treatments, the assessment and the history are entered under the stretch they belong to, each
-  with the time it was entered (changeable), which is the time it is written with. A choice this
-  agency's ESO does not have is not set and is named on the review. Everything is a draft kept on
-  this device and comes back when the form is reopened; nothing is on ESO until **Send to ESO**,
-  which writes each tab the way a template fill does (held with no signal, refusals named). The
-  form stays afterwards: more can be answered and sent again, and an entry already sent is not
-  sent twice. **Use a template** brings one onto the form; **Save as template** makes one from
-  it. The agency's template locks do not apply to what a medic enters here. The narrative is
-  typed by hand for now; the answers are kept with the draft as the facts an AI writer will be
-  given. The questions are one list (`QPCR` in content.js), meant to be honed.
+  always listed there, saved to yet or not): the call as an interview, built to be fast. The
+  tabs are the stretches of the call (Dispatched → On Scene, On Scene → Transport, Transport →
+  Destination, Destination → Ten Eight, then Review & Send); they stay in view while the page
+  scrolls, with the two times of the open stretch beside them, large (as ESO holds them, `--:--`
+  where there is none yet). The first questions are the kind of call and how it ended; every
+  answer after is a Yes/No or a bubble, and only what the path calls for is asked: a transfer
+  gets a transfer's questions, a child a child's, a cancel or a refusal drops the tabs that did
+  not happen, and what is already known is not asked at all (the level of care comes from the
+  crew on the run). An answer fills the ESO fields that follow from it ("No" to lights and
+  sirens sets the response mode, the lights and sirens use, the intersection and speed fields
+  and EMD Performed; "No" to delays sets None/No Delay on every delay field) and is kept as a
+  fact for the narrative. Where a question is one of ESO's own fields, its choices are the
+  bubbles; a long list shows the most used, then the whole list to search. Vitals and treatments
+  or medications are buttons at the top of every tab with the patient (the scene tab also has
+  the assessment, history, allergies and home medications). Each entry opens in its own window,
+  closed with ✕, and shows on the tab as one line; a new vital or treatment offers to copy one
+  already entered; each carries the time it was entered (changeable), which is the time it is
+  written with. Text boxes say that more detail makes a better narrative. On a wide screen the
+  form sits in one centred column. A choice this agency's ESO does not have is not set and is
+  named on the review. Everything is a draft kept on this device and comes back when the form is
+  reopened; nothing is on ESO until **Send to ESO**, which writes each tab the way a template
+  fill does (held with no signal, refusals named). The form stays afterwards: more can be
+  answered and sent again, and an entry already sent is not sent twice. **Use a template** brings
+  one onto the form; **Save as template** makes one from it. The agency's template locks do not
+  apply to what a medic enters here. The narrative is typed by hand for now; the answers are kept
+  with the draft as the facts an AI writer will be given. The questions are one list (`QPCR` in
+  content.js), meant to be honed.
 - **Make a Template (from a run).** Each run under Current Runs has **Make a Template**: it reads
   every tab of the run as ESO has it now and opens the template editor with all of it ticked, to
   name, describe, trim and save as a private template. Never offered: the call's own things (as
