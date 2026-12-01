@@ -2899,80 +2899,108 @@ test('Make a Template: a run\'s chart becomes a template of one\'s own with a de
   await twClick('[data-act=close]');
 });
 
-test('Quick PCR: the short form for the open run, kept as a draft on the device, sent to ESO the way a template fills; entries go once; a template goes in and comes out', async () => {
+test('Quick PCR: the call as an interview by stretch of the call; answers fill ESO\'s fields and pick the path; a draft on the device until Send to ESO; entries go once', async () => {
   await fetch(T.base + '/__db_tpl_reset', { method: 'POST' });
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
   const id = await freshRun();
   await app(() => window.app.openTab('Incident'));
   await waitFor(async () => !!(await T.storage()).catalog, { label: 'catalog' });
+  const bub = (q, label) => shEval(([qid, l]) => { const b = Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll(`.tplwin .qq[data-q="${qid}"] .bub`)).find(x => x.textContent.trim() === l); if (!b) throw new Error(`no bubble ${qid} ${l}`); b.click(); }, [q, label]);
+  const tabs = () => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .pages [data-step]')).map(b => b.textContent.replace(/\d+\/\d+$/, '').trim()));
+  const draft = async () => (await T.storage())['qpcr:' + id];
+  // the open run is on the card before anything is saved to it, with its Quick PCR button
   await openRunCard(id); await runClick(id, 'quick');
-  await waitFor(() => twHas('[data-step="0"].on'), { label: 'the form, on its first step' });
-  assert.match(await tw('h1'), /Quick PCR/);
-  assert.ok(!(await twHas('[data-name]')), 'no template name: this is the run\'s own form');
-  await pick('incident.response.runTypeId', '911 Response (Scene)');
-  await pick('incident.response.priorityId', 'Emergent');
-  assert.ok(!(await twHas(rowSel('patient.demographics.raceIds'))), 'one step at a time');
+  await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the first question' });
+  assert.match(await tw('.qq[data-q="type"] .qt'), /What kind of call is this/);
+  assert.deepEqual(await tabs(), ['Dispatched → On Scene', 'On Scene → Transport', 'Transport → Destination', 'Destination → Ten Eight', 'Review & Send']);
+  assert.ok(!(await twHas('.qq[data-q="sched"]')), 'a transfer\'s question is not asked yet');
+  // a transfer: its own question appears, and the run type is filled
+  await bub('type', 'Emergency transfer');
+  await waitFor(() => twHas('.qq[data-q="sched"]'), { label: 'the path follows the answer' });
+  assert.ok(!(await twHas('.qq[data-q="emd"]')), 'a 911 question is not asked on a transfer');
+  await bub('type', '911 call');
+  await waitFor(async () => !(await twHas('.qq[data-q="sched"]')), { label: 'and follows it back' });
+  await waitFor(async () => (await draft())?.fields?.['incident.response.runTypeId']?.v === 326, { label: 'the answer filled the run type' });
+  await bub('lights', 'No');
+  await bub('delayOut', 'No');
+  await waitFor(async () => { const d = await draft(); return d && d.fields['incident.response.priorityId']?.v === 331 && JSON.stringify(d.fields['incident.additionalFactors.dispatchDelays']?.v) === '[350]'; }, { label: 'one answer, several fields' });
+  assert.equal((await draft()).fields['incident.response.emdPerformedID'].v, 341);
+  assert.ok((await draft()).miss.lights.some(m => /Lights and Sirens|RESPONSEMODE/i.test(m)), 'a choice this ESO lacks is named, not guessed');
+  // canceled on the way: the later stretches drop out, and come back
+  await bub('arrived', 'No, canceled on the way');
+  await waitFor(async () => (await tabs()).length === 2, { label: 'tabs dropped' });
+  assert.deepEqual(await tabs(), ['Dispatched → On Scene', 'Review & Send']);
+  await bub('arrived', 'Yes');
+  await waitFor(async () => (await tabs()).length === 5, { label: 'tabs back' });
+  // on scene: a pick from ESO's own list as bubbles, a vital with its time, the patient goes
   await twClick('[data-qnav="1"]');
-  await waitFor(() => twHas('[data-step="1"].on'), { label: 'Patient' });
-  await pick('patient.demographics.raceIds', 'White');
-  await twClick('[data-step="3"]');
+  await waitFor(() => twHas('.qq[data-q="contact"]'), { label: 'on scene' });
+  await bub('contact', 'Yes');
+  await pick('narrative.clinicalImpression.primaryImpressionId', 'Chest Pain');
   await twClick('[data-additem="vitals.vitalSigns"]');
   await twType(rowSel('0|pulse.pulseRate') + ' [data-in]', '92');
-  await twClick('[data-step="7"]');
+  await twType('.item [data-itemtime]', '14:05');
+  await bub('going', 'Yes');
+  await bub('level', 'BLS');
+  // the vital belongs to this stretch, not to the transport
+  await twClick('[data-step="2"]');
+  await waitFor(() => twHas('.qq[data-q="lights2"]'), { label: 'transport' });
+  assert.ok(!(await twHas('.item')), 'the scene\'s vital is not listed under transport');
+  await bub('change', 'No change');
+  await twClick('[data-step="4"]');
+  await waitFor(() => twHas('[data-qfacts]'), { label: 'review' });
+  assert.match(await tw('[data-qfacts]'), /What kind of call is this\?911 call/);
+  assert.match(await tw('[data-qfacts]'), /How did the patient do on the way\?No change/);
+  await twType('.qq[data-q="note"] [data-qtext]', 'Family rode along.');
   await twType(rowSel('narrative.narrative.narrativeText') + ' [data-in]', 'Quick narrative for {incident}.');
-  // the draft is on the device, and comes back after the window is closed
-  const draft = await waitFor(async () => { const d = (await T.storage())['qpcr:' + id]; return d && d.fields['narrative.narrative.narrativeText'] && d.items.length === 1 ? d : null; }, { label: 'draft kept' });
-  assert.equal(draft.fields['incident.response.runTypeId'].v, 326);
+  const d1 = await waitFor(async () => { const d = await draft(); return d && d.ans.note === 'Family rode along.' && d.fields['narrative.narrative.narrativeText'] ? d : null; }, { label: 'draft kept' });
+  assert.ok(d1.facts.some(f => f.q === 'Anything else the narrative should say?' && f.a === 'Family rode along.'), 'the facts for the narrative are kept with the draft');
+  assert.equal(d1.items[0].ph, 1);
+  // closed and reopened: nothing on ESO yet, and the answers are still there
   await twClick('[data-qact=close]');
   assert.equal((await T.record(id)).tree.incident?.response?.runTypeId, undefined, 'nothing is on ESO until it is sent');
   await openRunCard(id); await runClick(id, 'quick');
-  await waitFor(() => twHas('[data-step="7"].on'), { label: 'back where it was left' });
-  await twClick('[data-step="8"]');
-  assert.match(await tw('[data-qsummary]'), /4 fields and 1 entry/);
+  await waitFor(() => twHas('[data-qsummary]'), { label: 'back on the review' });
   await twClick('.body [data-qact=send]');
   await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked first' });
   await askChoose('Yes, send it');
   const inc = (await T.record(id)).incidentNumber;
-  await waitFor(async () => (await T.record(id)).tree.narrative?.narrative?.narrativeText === `Quick narrative for ${inc}.`, { label: 'written to ESO, blanks filled' });
+  await waitFor(async () => (await T.record(id)).tree.narrative?.narrative?.narrativeText === `Quick narrative for ${inc}.`, { label: 'written to ESO' });
   const rec = await T.record(id);
   assert.equal(rec.tree.incident.response.runTypeId, 326);
-  assert.equal(rec.tree.incident.response.priorityId, 330);
+  assert.equal(rec.tree.incident.response.priorityId, 331);
+  assert.equal(rec.tree.narrative.clinicalImpression.primaryImpressionId, 500);
   const vitals = () => T.record(id).then(r => Object.values(r.tree.vitals?.vitalSigns || {}));
   assert.equal((await vitals()).length, 1);
-  await waitFor(async () => (await T.storage())['qpcr:' + id]?.items?.[0]?.sent === true, { label: 'the vital is marked sent' });
-  // a second send carries what is new, not the vital again
+  assert.match((await vitals())[0].vitalSignDateTime, / 14:05:00$/, 'the vital carries the time it was given');
+  await waitFor(async () => (await draft())?.items?.[0]?.sent === true, { label: 'the vital is marked sent' });
+  // a second send carries what changed, a template's fields too, and not the vital again
   await waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.veil')), { label: 'fill finished' });
+  await fetch(T.base + '/__db/esosave_templates', { method: 'POST', headers: { 'content-type': 'application/json', apikey: 'test-anon', Prefer: 'return=representation' }, body: JSON.stringify({ owner_id: 'person-1', owner_name: 'TEST, MEDIC', name: 'Weight 180', share: 'private', approved: true, body: { v: 1, desc: 'Sets a weight.', fields: { 'patient.demographics.weight': { r: 'PATIENTWEIGHT', t: 'number', v: '180' } }, items: [] } }) });
   await openRunCard(id); await runClick(id, 'quick');
-  await waitFor(() => twHas('[data-step="8"].on'), { label: 'the form again' });
-  await twClick('[data-step="3"]');
-  assert.ok(await twHas('.item[data-sent]'), 'the sent vital is shown as sent');
+  await waitFor(() => twHas('[data-qact=use]'), { label: 'the form again' });
   await twClick('[data-step="0"]');
-  await pick('incident.response.priorityId', 'Non-Emergent');
-  // a template comes in
-  await fetch(T.base + '/__db/esosave_templates', { method: 'POST', headers: { 'content-type': 'application/json', apikey: 'test-anon', Prefer: 'return=representation' }, body: JSON.stringify({ owner_id: 'person-1', owner_name: 'TEST, MEDIC', name: 'EMD yes', share: 'private', approved: true, body: { v: 1, desc: 'Sets EMD performed.', fields: { 'incident.response.emdPerformedID': { r: 'EMDPERFORMEDID', t: 'singleselect', v: 340, l: 'SL.EMDPERFORMED' } }, items: [] } }) });
+  await bub('lights', 'Yes');
   await twClick('[data-qact=use]');
-  await waitFor(async () => /EMD yes/.test((await tw('.body')) || ''), { label: 'templates to choose from' });
-  assert.match(await tw('.tpl .desc'), /Sets EMD performed/);
+  await waitFor(async () => /Weight 180/.test((await tw('.body')) || ''), { label: 'templates to choose from' });
   await twClick('.tpl [data-usetpl]');
-  await waitFor(() => twHas(rowSel('incident.response.emdPerformedID') + '.on'), { label: 'the template is on the form' });
   await twClick('.tophead [data-qact=send]');
   await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked' });
   await askChoose('Yes, send it');
-  await waitFor(async () => (await T.record(id)).tree.incident.response.emdPerformedID === 340, { label: 'second send written' });
-  assert.equal((await T.record(id)).tree.incident.response.priorityId, 331);
+  await waitFor(async () => (await T.record(id)).tree.incident.response.priorityId === 330, { label: 'second send written' });
+  await waitFor(async () => String((await T.record(id)).tree.patient?.demographics?.weight) === '180', { label: 'the template\'s field went too' });
   assert.equal((await vitals()).length, 1, 'the vital was not added twice');
-  // and the form becomes a template
+  // and the form becomes a template, without what is the call's own
   await waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.veil')), { label: 'fill finished' });
   await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('[data-qact=astpl]'), { label: 'the form' });
   await twClick('[data-qact=astpl]');
   await waitFor(() => twHas('[data-name]'), { label: 'the template editor' });
-  assert.match(await tw('[data-tplwarn]'), /identifies the patient/);
   await twType('[data-name]', 'From quick');
   await twClick('[data-act=save]');
   const t = await waitFor(async () => (await tplDb()).templates.find(x => x.name === 'From quick'), { label: 'saved as a template' });
-  assert.equal(t.body.fields['incident.response.priorityId'].v, 331);
+  assert.equal(t.body.fields['incident.response.priorityId'].v, 330);
   assert.equal(t.body.items.length, 1);
-  assert.ok(!('sent' in t.body.items[0]) && !t.body.from);
+  assert.ok(!('sent' in t.body.items[0]) && !('ph' in t.body.items[0]) && !('at' in t.body.items[0]) && !t.body.from);
   await twClick('[data-act=close]');
 });

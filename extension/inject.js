@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.40';
+  const VERSION = '0.15.41';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1662,10 +1662,12 @@
       const k = uuid(), base = `${it.root}.['${k}']`, F = it.fields || {}, used = new Set();
       const val = (rel) => { const f = F[rel]; used.add(rel); return f ? templateValue(f.t, f.v) : null; };
       let init = {};
+      // the time the entry was made, when it carries one (the Quick PCR's entries do); otherwise now
+      const when = typeof it.at === 'number' && it.at > 0 ? fmtEsoLocal(new Date(it.at)) : esoNow();
       switch (it.kind) {
-        case 'vital': init = { vitalSignDateTime: esoNow() }; break;
-        case 'treatment': init = { flowchartTreatmentRegistryId: val('flowchartTreatmentRegistryId'), treatmentDate: esoNow() }; break;
-        case 'assessment': init = { assessmentDate: esoNow(), assessmentTime: esoNow() }; break;
+        case 'vital': init = { vitalSignDateTime: when }; break;
+        case 'treatment': init = { flowchartTreatmentRegistryId: val('flowchartTreatmentRegistryId'), treatmentDate: when }; break;
+        case 'assessment': init = { assessmentDate: when, assessmentTime: when }; break;
         case 'history': case 'allergy': case 'medication': case 'belonging': init = { itemId: val('itemId') }; break;
         case 'sign': init = { primaryId: val('primaryId'), signId: val('signId'), isPrimary: F.isPrimary ? !!templateValue('boolean', F.isPrimary.v) : true }; used.add('isPrimary'); break;
         default: init = {};

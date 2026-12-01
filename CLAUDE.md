@@ -87,14 +87,24 @@ editor. An update (`tplOfRun` finds the template by `from.record`) only adds.
 ## Quick PCR
 
 `openQuick` puts the template editor in quick mode (`ed.quick = { recordId, incident, step,
-pick }`): `renderEditor` takes its sections and item roots from `QPCR_STEPS` (a step's fields are
-address patterns or fieldRefs resolved against the catalog) instead of a tab, `quickFrame` /
-`quickContent` / `wireQuick` draw and wire the rest, and the editor's own inputs are reused as
-they are. Locks are not applied there (`lockedHere`). The draft is `qpcr:<recordId>` in storage
-(saved after every change; removed with its run, or after 30 days). `quickSend` posts the same
-`fillTemplate` action a template fill does (`tplFilling.quick` set), and `quickSent` marks the
-draft's items `sent` once the fill reports ok. The step list is the generic starting point the
-owner asked for; shape it with him, and record any field ESO refuses.
+pick, ans, set, miss }`). `QPCR` is the interview: phases (the tabs, each a stretch of the call,
+with an optional `show(ans)`) holding questions. A question is one of: bubbles (`opts`, `many`
+for all that apply), one of ESO's fields (`field`: a fieldRef or `{ a: /address/ }`, with `top`
+names for a long list), a kind of entry (`items`: a catalog root), or free text (`text`). `show`
+decides the path; `set(v, ans)` returns `[fieldSpec, choiceName]` pairs that `quickAnswer`
+resolves against the catalog (`quickField`, `quickValue`: by ESO's own names, never ids) and
+writes into `ed.fields`, remembering in `set[qid]` what it wrote so a changed answer takes it
+back, and in `miss[qid]` what this ESO lacks. `quickPrune` clears questions the path no longer
+reaches. Entries carry `ph` (the tab they were entered under) and `at` (their time, which
+`templateOps` writes instead of now). Locks are not applied there (`lockedHere`). The draft is
+`qpcr:<recordId>` (`v: 2`, with `facts` from `quickFacts`, the narrative's inputs; saved after
+every change; removed with its run, or after 30 days). `quickSend` posts the same `fillTemplate`
+action a template fill does (`tplFilling.quick` set), and `quickSent` marks the draft's items
+`sent` once the fill reports ok. The owner's design: yes/no or bubbles, tabs by time, and an AI
+layer still to come that asks for what is missing and writes the narrative from the facts,
+through a relay that holds the key (nothing of a run goes to it until that is built and he has
+the agreements in place). Choice names in `set` are ESO's as recorded in the quick buttons
+(`DISPOSITIONS`, `AUTO`, `SINGLE_ROWS`); confirm new ones from a capture, do not guess.
 
 ## Quick buttons go through ESO's own controls
 
