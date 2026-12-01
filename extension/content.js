@@ -494,12 +494,11 @@
     bar.innerHTML = `<div class="title"><span class="dot"></span><span>${esc(st.title)}</span><span class="fold" data-act="collapse" title="Collapse to just the logo">–</span></div>` +
       (user ? `<div class="who" title="Signed in to ESO as ${esc(user)}: the runs and settings shown are theirs">${esc(user)}</div>` : '') +
       `<div class="msg">${st.num ? `<span class="num">${esc(st.num)}</span> · ` : ''}${esc(st.msg)}</div>` +
-      `<div class="btns">${st.btn ? `<span class="btn" data-act="${st.btn === 'Push now' ? 'push' : 'open'}">${esc(st.btn)}</span>` : ''}<span class="btn" data-act="templates">Templates</span><span class="btn" data-act="open">Runs</span><span class="btn" data-act="quick">Quick PCR</span></div>`;
+      `<div class="btns">${st.btn ? `<span class="btn" data-act="${st.btn === 'Push now' ? 'push' : 'open'}">${esc(st.btn)}</span>` : ''}<span class="btn" data-act="templates">Templates</span><span class="btn" data-act="open">Runs</span></div>`;
     bar.querySelectorAll('.btn, .fold').forEach(b => b.addEventListener('click', (e) => {
       e.stopPropagation();
       if (b.dataset.act === 'push') toPage('action', { name: 'pushNow' });
       else if (b.dataset.act === 'templates') openTemplates();
-      else if (b.dataset.act === 'quick') openQuick();
       else if (b.dataset.act === 'collapse') setCollapsed(true, true);
       else togglePanel(true);
     }));
@@ -526,7 +525,8 @@
     const all = await sget(null);
     const parts = [];
     parts.push(`<h1><span>ESO Save <span class="muted" style="font-weight:400;font-size:11px">v${esc(api.runtime.getManifest().version)}</span></span><span class="x" data-act="close">×</span></h1>`);
-    const nRuns = s.runs.filter(r => (r.counts.total || r.pendingCreate) && mine(r)).length;
+    // the run open in ESO is always listed: it is on the screen already, saved to yet or not
+    const nRuns = s.runs.filter(r => r.recordId === s.currentRecordId || ((r.counts.total || r.pendingCreate) && mine(r))).length;
     parts.push(`<div class="muted">${s.online ? 'Signal OK' : 'NO SIGNAL'}${s.loggedOut ? ' · logged out' : ''}${s.pushing ? ' · pushing' : ''} · ${nRuns} run${nRuns === 1 ? '' : 's'} on this device` +
       `${user ? ` · signed in as <b>${esc(user)}</b>` : ''}` +
       `${s.hasTemplates ? '' : ' · <span title="Start one run with signal so a blank-run template is saved">no offline new-run template yet</span>'}</div>`);
@@ -561,7 +561,7 @@
         `<div class="actions"><button class="a sec" data-act="rescan">Check again</button></div></div>`);
     }
     if (panelView === 'runs') {
-    const listed = s.runs.filter(r => mine(r) && (r.counts.total || r.pendingCreate) && !(r.locked && !r.counts.held && !r.counts.rejected && !r.sends.some(x => x.status === 'held')));
+    const listed = s.runs.filter(r => r.recordId === s.currentRecordId || (mine(r) && (r.counts.total || r.pendingCreate) && !(r.locked && !r.counts.held && !r.counts.rejected && !r.sends.some(x => x.status === 'held'))));
     if (!listed.length) parts.push(`<p class="muted">No runs recorded yet. Open a run in ESO and every save will be recorded here.</p>`);
     for (const r of listed) {
       const sigs = all['sigs:' + r.recordId] || [];

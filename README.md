@@ -178,7 +178,8 @@ to bad signal or a hung page.
   was read" shows what the text recognition produced. A setting, on by
   default; off, ESO's camera and Add Attachment work untouched. On a desktop the facesheet is
   attached and named but not read (no text recognition there).
-- **Quick PCR.** A Quick PCR button on the card (and on the open run under Current Runs): a short
+- **Quick PCR.** A Quick PCR button on the open run under Current Runs (the run open in ESO is
+  always listed there, saved to yet or not): a short
   form for the run that is open, the call in the order it runs, one step at a time (Dispatch,
   Patient, Complaint, Vitals, Assessment, Treatments, Disposition, Narrative, Send), built from
   ESO's own fields and pick lists. What is entered is a draft kept on this device and comes back

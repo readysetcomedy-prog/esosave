@@ -2905,7 +2905,7 @@ test('Quick PCR: the short form for the open run, kept as a draft on the device,
   const id = await freshRun();
   await app(() => window.app.openTab('Incident'));
   await waitFor(async () => !!(await T.storage()).catalog, { label: 'catalog' });
-  await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.bar [data-act=quick]').click());
+  await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('[data-step="0"].on'), { label: 'the form, on its first step' });
   assert.match(await tw('h1'), /Quick PCR/);
   assert.ok(!(await twHas('[data-name]')), 'no template name: this is the run\'s own form');
@@ -2925,7 +2925,7 @@ test('Quick PCR: the short form for the open run, kept as a draft on the device,
   assert.equal(draft.fields['incident.response.runTypeId'].v, 326);
   await twClick('[data-qact=close]');
   assert.equal((await T.record(id)).tree.incident?.response?.runTypeId, undefined, 'nothing is on ESO until it is sent');
-  await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.bar [data-act=quick]').click());
+  await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('[data-step="7"].on'), { label: 'back where it was left' });
   await twClick('[data-step="8"]');
   assert.match(await tw('[data-qsummary]'), /4 fields and 1 entry/);
@@ -2942,7 +2942,7 @@ test('Quick PCR: the short form for the open run, kept as a draft on the device,
   await waitFor(async () => (await T.storage())['qpcr:' + id]?.items?.[0]?.sent === true, { label: 'the vital is marked sent' });
   // a second send carries what is new, not the vital again
   await waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.veil')), { label: 'fill finished' });
-  await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.bar [data-act=quick]').click());
+  await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('[data-step="8"].on'), { label: 'the form again' });
   await twClick('[data-step="3"]');
   assert.ok(await twHas('.item[data-sent]'), 'the sent vital is shown as sent');
@@ -2963,7 +2963,7 @@ test('Quick PCR: the short form for the open run, kept as a draft on the device,
   assert.equal((await vitals()).length, 1, 'the vital was not added twice');
   // and the form becomes a template
   await waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.veil')), { label: 'fill finished' });
-  await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.bar [data-act=quick]').click());
+  await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('[data-qact=astpl]'), { label: 'the form' });
   await twClick('[data-qact=astpl]');
   await waitFor(() => twHas('[data-name]'), { label: 'the template editor' });
