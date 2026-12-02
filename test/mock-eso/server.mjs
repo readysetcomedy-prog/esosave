@@ -248,6 +248,7 @@ export function createMockEso() {
     'flowchartTreatments.treatments.patientResponse': F('FLOWCHARTTREATMENTPATIENTRESPONSE', 'singleselect', 'Patient Response'),
     'flowchartTreatments.treatments.site': F('FLOWCHARTTREATMENTSITE', 'singleselect', 'Site'),
     'flowchartTreatments.treatments.pressure': F('FLOWCHARTTREATMENTPRESSURE', 'number', 'Pressure'),
+    'flowchartTreatments.treatments.stopTime': F('FLOWCHARTTREATMENTSTOPTIME', 'datetime', 'Stop Time'),
     'flowchartTreatments.treatments.genInfoComplicationsMulti': F('FLOWCHARTTREATMENTGENINFOCOMPLICATIONSMULTI', 'multiselect', 'Complication'),
     'flowchartTreatments.treatments.successful': F('FLOWCHARTTREATMENTSUCCESSFUL', 'boolean', 'Successful'),
     'flowchartTreatments.treatments.routeId': F('FLOWCHARTTREATMENTROUTEID', 'singleselect', 'Route', 'UDL.FLOWCHARTROUTE'),
@@ -326,7 +327,7 @@ export function createMockEso() {
     'UDL.FLOWCHARTTREATMENTREGISTRY': { values: [
       { itemId: 1416, itemName: 'Oxygen', isMedication: true, treatmentCategory: 'Medication', isAgencyActive: true, generalInformation: true, comments: true, dose: true, successful: false, pressure: false },
       { itemId: 1417, itemName: 'Aspirin', isMedication: true, treatmentCategory: 'Medication', isAgencyActive: true, generalInformation: true, comments: true, dose: true, successful: false, pressure: false },
-      { itemId: 1418, itemName: 'IV Therapy', isMedication: false, treatmentCategory: 'IV Therapy', isAgencyActive: true, generalInformation: true, comments: true, dose: false, successful: true, pressure: false },
+      { itemId: 1418, itemName: 'IV Therapy', isMedication: false, treatmentCategory: 'IV Therapy', isAgencyActive: true, generalInformation: true, comments: true, dose: false, successful: true, stopTime: true, pressure: false },
       { itemId: 1419, itemName: 'CPAP', isMedication: false, treatmentCategory: 'Airway', isAgencyActive: true, generalInformation: true, comments: true, dose: false, successful: true, pressure: true },
       { itemId: 1420, itemName: 'Leeches', isMedication: false, treatmentCategory: 'Other', isAgencyActive: false, generalInformation: true, comments: true, dose: false, successful: true, pressure: false },
     ] },

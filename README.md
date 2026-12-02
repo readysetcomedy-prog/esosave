@@ -195,10 +195,16 @@ to bad signal or a hung page.
   sirens sets the response mode, the lights and sirens use, the intersection and speed fields
   and EMD Performed; "No" to delays sets None/No Delay on every delay field) and is kept as a
   fact for the narrative. Where a question is one of ESO's own fields, its choices are the
-  bubbles; a long list shows the most used, then the whole list to search. Vitals and treatments
-  or medications are buttons that stay in view with the tabs on every tab with the patient (the
-  scene tab also has the assessment, history, allergies and home medications). Each entry opens in its own window,
-  closed with ✕, and shows on the tab as one line; a new vital or treatment offers to copy one
+  bubbles; a long list shows the most used, then the whole list to search. Vitals, assessments,
+  treatments and the lists (signs and symptoms, history, allergies, home medications, protocols)
+  are asked in the flow of the stretch they belong to, like any other question, so none is
+  forgotten: what ESO wants (on scene everything but a treatment; on the way another set of
+  vitals) is outlined in red and counts toward the tab until it is there, and the rest is there
+  to add ("Add a treatment to this time period"; at the destination a vital, an assessment and a
+  treatment are all three to add). Once there is one the button reads "Add another vital during
+  this period". A list is picked right on the page. A time is 24-hour everywhere on the form, as
+  ESO shows it, typed with or without the colon. Each vital, assessment or treatment opens in its own window,
+  closed with ✕, and shows in its card as one line; a new vital or treatment offers to copy one
   already entered; each carries the time it was entered (changeable), which is the time it is
   written with. In an entry's window everything is tapped: a list of twelve or fewer is all
   bubbles; a longer one shows about two rows of the likely ones (what this tablet's medics have

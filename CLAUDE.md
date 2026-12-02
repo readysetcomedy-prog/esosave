@@ -108,7 +108,14 @@ call" into an estimated time (`quickCallTime`: the dispatched time) or one of ES
 `quickFieldPicked` fills, once and only where empty, what the main problem tells
 (`IMPRESSION_PRE`). `quickPrune` clears questions the path no longer
 reaches. `auto(ans, run)` answers a question from what is already known (it is then not shown,
-`quickAutos`). A phase's `bar` lists the entry roots offered as buttons at its top; an entry
+`quickAutos`). An entry question (`E(id, root, need)`, `q.entry`) asks for a kind of entry in the flow of its
+phase (the owner's rule: in the flow, not buttons above it, so none is forgotten):
+`quickEntryCard` draws a list (`LISTED`) as bubbles on the page, and a vital, assessment or
+treatment as its chips and one add button (`quickAddLabel`, the owner's wording: "Add a vital",
+"Add another vital during this period", "Add a treatment to this time period"); `need` outlines
+it and counts it toward the tab until there is one (`quickEntries`). Times are 24-hour on this
+form: an entry's time is a text box (`hm24`), a date+time field a date and a 24-hour time
+(`data-dt24`), never the browser's AM/PM time box. An entry
 opens in its own window (`ed.quick.modal = { item }`, or `{ choose: root }` to offer a copy of an
 earlier vital or treatment, `COPYABLE`), is one chip on the tab, and is dropped on close when
 empty (`quickEmpty`). A phase's `times` are the two of ESO's incident times shown beside the tabs.
