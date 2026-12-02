@@ -200,11 +200,24 @@ to bad signal or a hung page.
   scene tab also has the assessment, history, allergies and home medications). Each entry opens in its own window,
   closed with ✕, and shows on the tab as one line; a new vital or treatment offers to copy one
   already entered; each carries the time it was entered (changeable), which is the time it is
-  written with. In an entry's window everything is tapped: a list of ten or fewer is all bubbles;
-  a longer one shows the most used (the quick buttons' own choices) and **More**, which opens
-  every choice in alphabetical order to search and tap, with Done kept in view; history,
-  allergies and home medications are picked that way, all that apply, each pick an entry; a
-  number has a pad above its box (0-9, ← and C); Yes/No is two bubbles. A vital is laid out in
+  written with. In an entry's window everything is tapped: a list of twelve or fewer is all
+  bubbles; a longer one shows about two rows of the likely ones (what this tablet's medics have
+  picked most, then the quick buttons' own choices) and **More**, which opens every choice in
+  alphabetical order to search and tap, with Done kept in view. A bubble says as little as it
+  can (the quick buttons' short names, "IV" for Intravenous (IV), "mcg/kg/min" for a measure);
+  the whole name is in More and on the bubble's tooltip. History, allergies, home medications,
+  signs and symptoms and the protocol are picked that way, all that apply, each pick an entry; a
+  number has its pad on one row beside its box (0-9, ← and C; under the box on a narrow
+  screen); Yes/No is two bubbles; who gave a treatment is the run's crew by name, the medic
+  signed in already picked. The narrative page's own questions sit in the stretch they belong
+  to: on scene the chief complaint, where on the body and which body system (both filled from
+  the main problem when it tells them), when it started (so long before the call, written as an
+  estimated onset time, or one of ESO's reasons for none; the last known well follows it and is
+  asked apart only for a problem like a stroke), barriers and alcohol or drugs (one "no" sets
+  None Noted and None Reported), how the patient got to the stretcher and to the ambulance; on
+  the way, how the patient rode; at the destination, how they got out of the ambulance and how
+  they are by then. No injury also says Medical and not work related, and the kind of call says
+  the response urgency, without asking. Two short questions share a row. A vital is laid out in
   its groups. Each thing has one small **UTO** button with what it stands in for; its reasons
   show when it is tapped, and once a value is entered the UTO is gone (a value and an Unable to
   obtain are never both kept), back again if the value is erased. One button at the top,

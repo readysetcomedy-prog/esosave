@@ -100,7 +100,13 @@ names for a long list), a kind of entry (`items`: a catalog root), or free text 
 decides the path; `set(v, ans)` returns `[fieldSpec, choiceName]` pairs that `quickAnswer`
 resolves against the catalog (`quickField`, `quickValue`: by ESO's own names, never ids) and
 writes into `ed.fields`, remembering in `set[qid]` what it wrote so a changed answer takes it
-back, and in `miss[qid]` what this ESO lacks. `quickPrune` clears questions the path no longer
+back, and in `miss[qid]` what this ESO lacks. Every answer re-runs `quickSettle`: all the `set`s
+afresh, in the order asked, so one can depend on another (`onset` also writes the last known
+well unless `lkw`, shown by `quickFoundLike`, is answered) and a later question's field wins.
+A `field` question and a `set` must not both own one field. `whenSet` turns "so long before the
+call" into an estimated time (`quickCallTime`: the dispatched time) or one of ESO's reasons.
+`quickFieldPicked` fills, once and only where empty, what the main problem tells
+(`IMPRESSION_PRE`). `quickPrune` clears questions the path no longer
 reaches. `auto(ans, run)` answers a question from what is already known (it is then not shown,
 `quickAutos`). A phase's `bar` lists the entry roots offered as buttons at its top; an entry
 opens in its own window (`ed.quick.modal = { item }`, or `{ choose: root }` to offer a copy of an
@@ -110,10 +116,20 @@ Entries carry `ph` (the tab they were entered under) and `at` (their time, which
 `templateOps` writes instead of now; `quickDefaultAt`: now while the stretch is open, null once
 it has ended, when `quickTimeOptions` offers times across it and `stampFor` puts the chosen
 clock time on the stretch's own day, from `run.dates`). In the form `inputFor` is
-`quickInputFor`: a list of ten or fewer as bubbles, a longer one as its top names
-(`quickTopNames`: the quick buttons' `CHIP_GROUPS` / `SINGLE_ROWS`) plus More (`ed.quick.more`,
-`quickMoreTarget`), a number with a pad, a boolean as two bubbles. History, allergies and home
-medications are `LISTED`: bubbles, each pick an entry (`quickListToggle`). `quickVitalBody` lays
+`quickInputFor`: `quickBubbles` gives a list of `BUBBLES` (12) or fewer as all bubbles, a longer
+one as what the tablet picked most (`quickPicked` / `quickLearned`, `quickMem.pick` by list) then
+its top names (`quickTopNames`: the quick buttons' `CHIP_GROUPS` / `SINGLE_ROWS`, `TREAT_TOPS`,
+`SIGN_TOPS`, `PROTOCOL_TOPS`; found loosely by `quickTopFind`, since they only choose which of
+ESO's real choices show) plus More (`ed.quick.more`, `quickMoreTarget`); `quickShort` is a
+bubble's words (the quick buttons' short names, the bracketed abbreviation of a measure or
+route); a number has its pad on one row beside its box (`.nrow`, `.tf.num`); a boolean is two
+bubbles. History, allergies, home medications, signs and protocols are `LISTED`: bubbles, each
+pick an entry (`quickListToggle`; a sign takes its category from the list entry's parent and
+the first is the primary one: not yet confirmed against real ESO). Two short questions share a
+row (`.qq.half` in `.qgrid`). ESO's own required list for a run (its validation summary,
+captured 2026-12-01) is what the questions were checked against; still not on the form: the
+patient's name, birth date, sex, gender, race and weight, advance directives, the scene's
+location type, the destination, crew roles, mileage and the signatures. `quickVitalBody` lays
 a vital out (`VITAL_DEPS`, `GCS_ROWS`, `pnPartner` for where an Unable to obtain belongs);
 `quickHides` takes off what the answers rule out. `quickCad` hides the form, presses ESO's own
 CAD Import and shows the form again when ESO's dialog has gone (`qpcrReopen` in storage reopens
@@ -137,8 +153,9 @@ CPAP, whose General box is provider, treatment by, agency, patient response, com
 medical control, physician). `quickTreatBody` offers the most used (`quickMem.use`, storage
 `qpcrMem`) and `TREAT_CATS` (`treatCat`: the med flag, `AIRWAY_NAMES`, else Other), shows
 `TREAT_FORMS` then `TREAT_GENERAL` and the rest under `TREAT_GROUPS`, leaves out choice fields
-without a list (`tappable`), offers the run's crew for `provider` (a crew row's `itemId`,
-defaulting to the login), and `quickTreatPick` starts a repeat from `quickMem.last`. In
+without a list (`tappable`), offers the run's crew for `provider` (`runCrew`: a crew row's
+`itemId` is the value; ESO's crew row has no name, only `personnelId`, so the name comes from the
+agency's people in `facilityTypes.crew`; defaulting to the login by that id), and `quickTreatPick` starts a repeat from `quickMem.last`. In
 inject.js `treatList` gives a treatment's listless choice fields their list from the bundle's
 lists by key name and required choices (`TREAT_LISTS`). `S.bundleShape` (in a
 capture's `pageSide`) records the configuration bundle's top-level keys and raw registry

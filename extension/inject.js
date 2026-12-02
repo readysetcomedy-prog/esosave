@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.47';
+  const VERSION = '0.15.48';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1944,7 +1944,7 @@
       restoredFrom: run.restoredFrom, counts, pages, log: run.log.slice(-60), times: run.times || null, dates: run.dates || null,
       sends: (run.sends || []).map(x => ({ kind: x.kind, status: x.status, destinationName: x.destinationName, ts: x.ts })), emailedAt: run.emailedAt || null,
       lists: run.lists || null, owner: run.owner || null, crewIds: (run.crew || []).map(c => c && c.personnelId).filter(Boolean),
-      crew: (run.crew || []).filter(c => c && c.itemId).map(c => ({ itemId: c.itemId, name: `${c.lastName || ''}, ${c.firstName || ''}`.replace(/^, |, $/g, '').trim() || 'Crew' })),
+      crew: (run.crew || []).filter(c => c && c.itemId).map(c => ({ itemId: c.itemId, pid: c.personnelId || null, name: `${c.lastName || ''}, ${c.firstName || ''}`.replace(/^, |, $/g, '').trim() })), // ESO sends a crew row without the name: the card names the person by pid
       crewCerts: (run.crew || []).filter(c => c && c.personnelId).map(c => ({ id: c.personnelId, cert: c.certification || null })),
       hasViews: Object.keys(run.views).length, hasCrew: !!(run.crew && run.crew.length),
       attachments: (run.attachments || []).map(a => ({ itemId: a.itemId, name: a.name, description: a.description })),

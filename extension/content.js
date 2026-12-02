@@ -394,6 +394,7 @@
     .tplwin .warnbox { background: #fef3c7; border: 1px solid #f59e0b; color: #78350f; border-radius: 10px; padding: 10px 12px; margin: 8px 0; font-weight: 600; }
     .tplwin .notebox { background: #dbeafe; border: 1px solid #60a5fa; color: #1e3a8a; border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
     .tplwin .qq { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin: 10px 0; }
+    .tplwin .qgrid { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; } .tplwin .qgrid .qq { flex: 1 1 100%; margin: 0; box-sizing: border-box; min-width: 0; } .tplwin .qgrid .qq.half { flex: 1 1 calc(50% - 5px); min-width: 280px; }
     .tplwin .qq.next { border-color: #1d4ed8; box-shadow: 0 0 0 2px rgba(29,78,216,.18); }
     .tplwin .qq .qt { font-size: 18px; font-weight: 700; margin: 0 0 10px; color: #0f172a; }
     .tplwin .qq .qa { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -409,7 +410,9 @@
     .tplwin .qtimes b { font-size: 26px; font-weight: 800; color: #0f172a; line-height: 1.1; } .tplwin .qtimes b.none { color: #cbd5e1; font-weight: 600; } .tplwin .qtimes .arrow { font-size: 20px; color: #94a3b8; }
     .tplwin .qadd { display: flex; gap: 8px; flex-wrap: wrap; flex-basis: 100%; } .tplwin .qadd .tb { background: #15803d; color: #fff; border-radius: 24px; padding: 9px 14px; min-height: 40px; } .tplwin .qadd .tb.cad { background: #e2e8f0; color: #111; margin-left: auto; }
     .tplwin .chips { display: flex; gap: 8px; flex-wrap: wrap; flex-basis: 100%; }
-    .tplwin .npad { display: flex; gap: 4px; flex-wrap: wrap; margin: 0 0 6px; } .tplwin .npad button { border: 1px solid #cbd5e1; background: #fff; border-radius: 8px; min-width: 38px; height: 40px; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; } .tplwin .npad button.fn { background: #e2e8f0; }
+    .tplwin .nrow { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; } .tplwin .nrow > input[data-in] { flex: 0 0 104px; width: 104px; min-width: 0; box-sizing: border-box; font-size: 17px; font-weight: 700; } /* the digits in one row beside their box; under it where the screen is narrow */
+    .tplwin .qcard .tf.num > .fl { flex: 0 1 170px; min-width: 90px; } .tplwin .qcard .tf.num > div:last-child { flex: 1 1 auto; }
+    .tplwin .npad { display: flex; gap: 4px; flex-wrap: nowrap; margin: 0; } .tplwin .npad button { border: 1px solid #cbd5e1; background: #fff; border-radius: 8px; flex: 0 0 36px; width: 36px; padding: 0; height: 40px; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; } .tplwin .npad button.fn { background: #e2e8f0; }
     .tplwin .gcs { display: flex; gap: 6px; flex-wrap: wrap; } .tplwin .gcs button { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; border-radius: 12px; padding: 6px 10px; min-width: 74px; font: inherit; cursor: pointer; } .tplwin .gcs button small { font-size: 11px; font-weight: 600; color: #64748b; } .tplwin .gcs button b { font-size: 20px; }
     .tplwin .gcs button.on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; } .tplwin .gcs button.on small { color: #dbeafe; }
     .tplwin .vg { border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; margin: 10px 0; } .tplwin .vg > h4 { margin: 0; padding: 8px 12px; background: #f1f5f9; border-radius: 10px 10px 0 0; font-size: 15px; color: #334155; } .tplwin .vg > div { padding: 4px 12px 8px; }
@@ -3159,7 +3162,7 @@
       const shut = locked && !can('lockTemplates');
       const rule = prefix ? null : ruleFor(f.a); const unmet = rule && !ruleMet(rule, ed.fields);
       const blanks = f.t === 'string' && /narrative/i.test(f.a) && /narrativeText|narrative$/i.test(f.a) ? '<div class="muted" style="font-weight:400">Leave blanks like ____ to fill on the run; {incident}, {unit}, {date} and {time} are filled in for you.</div>' : '';
-      return `<div class="tf ${on ? 'on' : ''} ${shut ? 'shut' : ''}" data-key="${esc(key)}"><input type="checkbox" data-sel ${on ? 'checked' : ''} ${shut ? 'disabled' : ''}><div class="fl">${esc(pnTitle(f))}<div class="muted" style="font-weight:400">${esc(f.t === 'pertinentNegative' ? 'unable to obtain: the reason' : '')}${locked ? lockNote() : ''}${unmet ? `<div style="color:#b45309">Only on the run when ${esc(rule.why)}; left out until then.</div>` : ''}</div>${blanks}</div><div>${shut ? '' : inputFor(f, cur ? cur.v : null, key)}</div></div>`;
+      return `<div class="tf ${on ? 'on' : ''} ${shut ? 'shut' : ''}${quick && isNumeric(f) ? ' num' : ''}" data-key="${esc(key)}"><input type="checkbox" data-sel ${on ? 'checked' : ''} ${shut ? 'disabled' : ''}><div class="fl">${esc(pnTitle(f))}<div class="muted" style="font-weight:400">${esc(f.t === 'pertinentNegative' ? 'unable to obtain: the reason' : '')}${locked ? lockNote() : ''}${unmet ? `<div style="color:#b45309">Only on the run when ${esc(rule.why)}; left out until then.</div>` : ''}</div>${blanks}</div><div>${shut ? '' : inputFor(f, cur ? cur.v : null, key)}</div></div>`;
     };
     for (const [sec, fields] of secs) {
       const shown = (q ? fields.filter(f => f.n.toLowerCase().includes(q) || sec.toLowerCase().includes(q)) : fields).filter(f => fieldShown(f.a, ed.fields) || ed.fields[f.a]);
@@ -3455,6 +3458,7 @@
           const now = cur(); const has = now.map(String).includes(String(id));
           if (multi) setVal(has ? now.filter(x => String(x) !== String(id)) : (NONE_RE.test(e ? e.n : '') ? [id] : now.filter(x => { const y = listOf(d.f.l).find(z => String(z.id) === String(x)); return !(y && NONE_RE.test(y.n)); }).concat([id])));
           else setVal(has ? null : id);
+          if (ed.quick) { if (!has) quickPicked(d.f, id); if (!key.includes('|')) { quickFieldPicked(d.f); quickSettle(); } }
           renderEditor();
         }));
         box.addEventListener('change', () => { if (!box.checked) { setVal(null); renderEditor(); } else box.checked = !!cur().length; });
@@ -3655,13 +3659,31 @@
     cancelScene: [['UNITDISPOSITIONITEMID', 'Canceled on Scene'], ['CREWDISPOSITIONITEMID', 'Back in Service, No Care or Support Services Required']],
   };
   const CARE = ['vitals.vitalSigns', 'flowchartTreatments.treatments']; // at the top of every tab with the patient
+  const SIGNS_ROOT = 'narrative.supportingSignsAndSymptomsEnhanced.signsAndSymptomsEnhanced', PROTOCOLS_ROOT = 'narrative.clinicalImpression.protocolsUsed.items';
+  // how long before the call it started: ESO wants a time, so the answer is that long before the call was dispatched, marked estimated;
+  // or one of ESO's own reasons there is no time
+  const SINCE = [['0', 'Right at the call'], ['30', '30 min before'], ['60', '1 hour'], ['120', '2 hours'], ['240', '4 hours'], ['720', '12 hours'], ['1440', '1 day'], ['4320', '3 days'], ['10080', '1 week']];
+  const WHEN_PN = [['ni', 'Not indicated', 'Not Indicated'], ['unr', 'Patient unresponsive', 'Patient Unresponsive'], ['unk', 'Not known', 'Other Reason']];
+  const esoStamp = (ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, '0'); return `${p(d.getMonth() + 1)}/${p(d.getDate())}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:00`; };
+  function quickCallTime() { const w = phaseWindow(0); const t = w && w[0].hm ? stampFor(w[0].hm, 0) : null; return t || Math.floor(Date.now() / 60000) * 60000; }
+  const whenSet = (v, timeRef, estRef, pnRef) => { const pn = WHEN_PN.find(x => x[0] === v); return pn ? [[pnRef, pn[2]]] : [[timeRef, esoStamp(quickCallTime() - Number(v) * 60000)], [estRef, true]]; };
+  // a problem where the patient may have been found some time after they were last seen well: the last known well is asked on its own
+  function quickFoundLike() { const f = quickField('PRIMARYIMPRESSIONID'), cur = f && ed.fields[f.a]; return !!cur && /stroke|cva|tia\b|altered|unconscious|unresponsive|seizure|syncope|arrest|overdose|poison/i.test(nameOf(f.l, cur.v)); }
+  // what the main problem tells without asking: where on the body and which system. Filled once, when the problem is picked, and the medic's to change
+  const IMPRESSION_PRE = { 'chest pain / discomfort': ['Chest', 'Cardiovascular'], 'shortness of breath': ['Chest', 'Pulmonary'], 'abdominal pain': ['Abdomen', 'GI'], 'altered mental status': ['General/Global', 'CNS/Neuro'],
+    'generalized weakness': ['General/Global', 'Global/General'], 'stroke': ['Head', 'CNS/Neuro'], 'seizures without status epilepticus': ['General/Global', 'CNS/Neuro'], 'no complaints or injury/illness noted': ['General/Global', 'Global/General'] };
+  function quickFieldPicked(f) {
+    if (!ed || !ed.quick || f.i || f.r !== 'PRIMARYIMPRESSIONID') return;
+    const cur = ed.fields[f.a]; const pre = cur && IMPRESSION_PRE[String(nameOf(f.l, cur.v)).trim().toLowerCase()]; if (!pre) return;
+    for (const [ref, name] of [['CHIEFCOMPLAINTANATOMICLOCATIONID', pre[0]], ['CHIEFCOMPLAINTORGANSYSTEMID', pre[1]]]) { const t = quickField(ref); if (!t || ed.fields[t.a]) continue; const v = quickValue(t, name); if (v !== null) ed.fields[t.a] = { r: t.r, t: t.t, v, ...(t.l ? { l: t.l } : {}) }; }
+  }
   const QPCR = [
     { n: 'Dispatched → On Scene', times: [['Dispatched', /^dispatchedTime$/], ['On scene', /^onSceneTime$/]], qs: [
       { id: 'type', q: 'What kind of call is this?', opts: [['911', '911 call'], ['eift', 'Emergency transfer'], ['h2h', 'Hospital to hospital'], ['h2n', 'Hospital to nursing home or home'], ['n2h', 'Nursing home or home to hospital'], ['aid', 'Mutual aid']],
-        set: (v) => ({ 911: [['RUNTYPEID', /^911 Response/i], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)']], eift: [['RUNTYPEID', /^Emergency Interfacility/i]], h2h: [['RUNTYPEID', 'Hospital-to-Hospital Transfer']], h2n: [['RUNTYPEID', 'Hospital to Non-Hospital Facility Transfer']], n2h: [['RUNTYPEID', 'Non-Hospital Facility to Hospital Transfer']], aid: [['RUNTYPEID', 'Emergency Response (Mutual Aid)'], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)']] })[v] },
+        set: (v) => ({ 911: [['RUNTYPEID', /^911 Response/i], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)'], ['BILLINGRESPONSEURGENCYID', 'Immediate']], eift: [['RUNTYPEID', /^Emergency Interfacility/i]], h2h: [['RUNTYPEID', 'Hospital-to-Hospital Transfer']], h2n: [['RUNTYPEID', 'Hospital to Non-Hospital Facility Transfer']], n2h: [['RUNTYPEID', 'Non-Hospital Facility to Hospital Transfer']], aid: [['RUNTYPEID', 'Emergency Response (Mutual Aid)'], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)'], ['BILLINGRESPONSEURGENCYID', 'Immediate']] })[v] },
       { id: 'end', q: 'How did the call end?', opts: [['transported', 'Patient transported'], ['refused', 'Patient refused'], ['cancelWay', 'Canceled on the way'], ['cancelScene', 'Canceled on scene']], set: (v) => DISP[v] },
       { id: 'aidWay', q: 'Did you give the mutual aid, or receive it?', opts: [['given', 'Gave it'], ['received', 'Received it']], show: (a) => a.type === 'aid', set: (v) => [['MUTUALAIDID', v === 'given' ? 'Mutual Aid Given' : 'Mutual Aid Received']] },
-      { id: 'sched', q: 'Was this transfer scheduled ahead of time?', opts: YN, show: qTransfer, set: (v) => [['RESPONSEMODESCHEDULED', v === 'yes' ? 'Yes (Scheduled)' : 'No (Unscheduled)']] },
+      { id: 'sched', q: 'Was this transfer scheduled ahead of time?', opts: YN, show: qTransfer, set: (v) => [['RESPONSEMODESCHEDULED', v === 'yes' ? 'Yes (Scheduled)' : 'No (Unscheduled)'], ['BILLINGRESPONSEURGENCYID', v === 'yes' ? 'Non-Immediate' : 'Immediate']] },
       { id: 'emd', q: 'What was it dispatched as?', field: 'EMDCOMPLAINTID', show: (a) => a.type === '911' || a.type === 'aid',
         top: ['Abdominal Pain/Problems', 'Altered Mental Status', 'Chest Pain (Non-Traumatic)', 'Falls', 'Diabetic Problem', 'Convulsions/Seizure', 'Stroke/CVA', 'Overdose/Poisoning/Ingestion', 'Cardiac Arrest/Death', 'Medical Alarm'] },
       { id: 'lights', q: 'Lights and sirens on the way to the scene?', opts: [['yes', 'Yes'], ['no', 'No'], ['up', 'Started without, upgraded'], ['down', 'Started with, downgraded']],
@@ -3670,15 +3692,30 @@
           ['RESPONSEMODEINTERSECTIONNAVIGATION', 'With Normal Light Patterns'], ['RESPONSEMODESPEED', 'Speed-Normal Traffic'], ['EMDPERFORMEDID', 'No']] },
     ] },
     { n: 'On Scene → Transport', show: qPatient, times: [['On scene', /^onSceneTime$/], ['Left scene', /^departSceneTime$/]],
-      bar: CARE.concat(['assessments.assessmentsV2', 'patient.patientMedicalHistories', 'patient.patientAllergies', 'patient.patientMedications']), qs: [
+      bar: CARE.concat(['assessments.assessmentsV2', 'patient.patientMedicalHistories', 'patient.patientAllergies', 'patient.patientMedications', SIGNS_ROOT, PROTOCOLS_ROOT]), qs: [
       { id: 'age', q: 'Adult or child?', opts: [['adult', 'Adult'], ['child', 'Child']] },
       // with adult or child: no injury takes the injury findings and scores off the assessment and the vitals
-      { id: 'injured', q: 'Is the patient injured?', opts: YN, set: (v) => [[{ a: /^narrative\.injuries\.injuredId$/i }, v === 'yes' ? 'Yes' : 'No']] },
+      // no injury is a medical call and not a work injury: neither is asked then
+      { id: 'injured', q: 'Is the patient injured?', opts: YN, set: (v) => [[{ a: /^narrative\.injuries\.injuredId$/i }, v === 'yes' ? 'Yes' : 'No']].concat(v === 'no' ? [['MEDICALTRAUMAID', 'Medical'], ['BILLINGISINJURYWORKRELATEDID', 'No']] : []) },
       { id: 'mechanism', q: 'How were they hurt?', field: 'MECHANISMOFINJURYIDS', show: (a) => a.injured === 'yes' },
+      { id: 'medtrauma', q: 'Trauma only, or a medical problem too?', field: 'MEDICALTRAUMAID', show: (a) => a.injured === 'yes' },
+      { id: 'work', q: 'Did it happen at work?', field: 'BILLINGISINJURYWORKRELATEDID', show: (a) => a.injured === 'yes' },
       { id: 'withChild', q: 'Who is with the child?', opts: [['parent', 'Parent'], ['guardian', 'Guardian'], ['caregiver', 'Caregiver or school'], ['alone', 'No one']], show: (a) => a.age === 'child' },
       { id: 'impression', q: 'What is the main problem?', field: 'PRIMARYIMPRESSIONID',
         top: ['Chest Pain / Discomfort', 'Shortness of breath', 'Abdominal Pain', 'Altered Mental Status', 'Generalized Weakness', 'Syncope / Fainting', 'Injury', 'Stroke', 'No Complaints or Injury/Illness Noted'] },
+      { id: 'complaint', q: 'What does the patient say is wrong?', field: 'CHIEFCOMPLAINT' },
+      // where it is and the body system: filled from the main problem when that tells it, and only asked otherwise
+      { id: 'location', q: 'Where on the body?', field: 'CHIEFCOMPLAINTANATOMICLOCATIONID' },
+      { id: 'system', q: 'Which body system?', field: 'CHIEFCOMPLAINTORGANSYSTEMID' },
+      // one answer is the onset and, unless the problem is one where it matters apart (a stroke, found down), the last known well too
+      { id: 'onset', q: 'When did it start?', opts: SINCE.concat(WHEN_PN.map(([k, l]) => [k, l])),
+        set: (v, a) => whenSet(v, 'COMPLAINTONSETTIME', 'ISCOMPLAINTONSETTIMEESTIMATED', 'ONSETTIMEPERTINENTNEGATIVEID').concat(a.lkw === undefined ? whenSet(v, 'COMPLAINTLASTKNOWNWELL', 'ISLASTKNOWNWELLESTIMATED', 'LASTKNOWNWELLPERTINENTNEGATIVEID') : []) },
+      { id: 'lkw', q: 'When were they last known well?', opts: [['same', 'Same as when it started']].concat(SINCE, WHEN_PN.map(([k, l]) => [k, l])), show: () => quickFoundLike(),
+        set: (v, a) => v === 'same' ? (a.onset !== undefined ? whenSet(a.onset, 'COMPLAINTLASTKNOWNWELL', 'ISLASTKNOWNWELLESTIMATED', 'LASTKNOWNWELLPERTINENTNEGATIVEID') : []) : whenSet(v, 'COMPLAINTLASTKNOWNWELL', 'ISLASTKNOWNWELLESTIMATED', 'LASTKNOWNWELLPERTINENTNEGATIVEID') },
       { id: 'acuity1', q: 'How sick is the patient when you get to them?', field: 'INITIALPATIENTACUITYID' },
+      { id: 'factors', q: 'Any barriers to care, or signs of alcohol or drugs?', opts: YN, set: (v) => v === 'no' ? [['BARRIERSTOCAREIDS', 'None Noted'], ['ALCOHOLDRUGUSAGEIDS', 'None Reported']] : [] },
+      { id: 'barriers', q: 'Barriers to care', field: 'BARRIERSTOCAREIDS', show: (a) => a.factors === 'yes' },
+      { id: 'alcohol', q: 'Alcohol or drugs', field: 'ALCOHOLDRUGUSAGEIDS', show: (a) => a.factors === 'yes' },
       { id: 'refused', q: (a) => a.age === 'child' ? 'What did the parent or guardian refuse?' : 'What did they refuse?', field: 'REFUSALRELEASEITEMIDS', show: (a) => a.end === 'refused' },
       // the level of care is the crew's: asked only when ESO has not said who is on the run
       { id: 'level', q: 'ALS or BLS care?', opts: [['als', 'ALS'], ['bls', 'BLS']], show: (a) => a.end === 'transported', auto: (a, run) => ({ ALS: 'als', BLS: 'bls' })[crewLevel(run)],
@@ -3686,14 +3723,19 @@
       { id: 'necessity', q: 'Why can\'t the patient go by car or wheelchair van?', many: true, show: (a) => qTransfer(a) && a.end === 'transported',
         opts: [['bed', 'Bed-confined'], ['upright', 'Cannot sit upright'], ['o2', 'Needs oxygen'], ['monitor', 'Needs monitoring'], ['safety', 'Danger to self or others'], ['iso', 'Isolation precautions'], ['other', 'Other']] },
       { id: 'pcs', q: 'Do you have a signed PCS?', opts: YN, show: (a) => qTransfer(a) && a.end === 'transported', set: (v) => [[{ a: /physiciansCertificationStatement$/i }, v === 'yes']] },
+      // moving the patient: to the stretcher and into the ambulance happen here; the ride and the hand-off are on the next two tabs
+      { id: 'toStretcher', q: 'How did they get to the stretcher?', field: 'HOWPATIENTWASMOVEDTOSTRETCHERIDS', show: qTransport },
+      { id: 'toAmbulance', q: 'How did they get to the ambulance?', field: 'PATIENTMOVEDFROMSCENETOAMBULANCEMETHODIDS', show: qTransport },
     ] },
     { n: 'Transport → Destination', show: qTransport, times: [['Left scene', /^departSceneTime$/], ['At destination', /^atDestinationTime$/]], bar: CARE, qs: [
       { id: 'lights2', q: 'Lights and sirens to the destination?', opts: YN,
         set: (v) => [['TRANSPORTMODEID', v === 'yes' ? 'Emergent (Immediate Response)' : 'Non-Emergent'], ['TRANSPORTMODELIGHTSANDSIRENSUSE', v === 'yes' ? 'Lights and Sirens' : 'No Lights or Sirens'], ['TRANSPORTMETHODID', 'Ground-Ambulance']] },
       { id: 'dueTo', q: 'Why this destination?', field: { a: /^incident\.disposition\.transportDueToItemIDs$/i } },
-      { id: 'change', q: 'How did the patient do on the way?', opts: [['better', 'Got better'], ['same', 'No change'], ['worse', 'Got worse']] },
+      { id: 'position', q: 'How did the patient ride?', field: 'PATIENTPOSITIONDURINGTRANSPORTIDS' },
     ] },
     { n: 'Destination → Ten Eight', show: qTransport, times: [['At destination', /^atDestinationTime$/], ['Ten eight', /^(inService|backInService|available|unitAvailable|callClosed|cleared)\w*Time$/i]], bar: CARE, qs: [
+      { id: 'fromAmbulance', q: 'How did they get out of the ambulance?', field: 'PATIENTMOVEDFROMAMBULANCETODESTINATIONMETHODIDS' },
+      { id: 'condition', q: 'How is the patient now, next to when you got to them?', field: 'PATIENTCONDITIONATDESTINATIONID' },
       { id: 'acuity2', q: 'How sick is the patient at hand-off?', field: 'FINALPATIENTACUITYID' },
       { id: 'handoff', q: 'Who took over care?', many: true, opts: [['rn', 'Nurse'], ['md', 'Doctor'], ['staff', 'Facility staff'], ['family', 'Family'], ['crew', 'Another crew']] },
     ] },
@@ -3704,7 +3746,7 @@
       { id: 'narrative', q: 'Narrative', field: 'NARRATIVETEXT' },
     ] },
   ];
-  const ADD_LABEL = { vital: 'Vital', treatment: 'Treatment / Med', assessment: 'Assessment', history: 'History', allergy: 'Allergy', medication: 'Home med' };
+  const ADD_LABEL = { vital: 'Vital', treatment: 'Treatment / Med', assessment: 'Assessment', history: 'History', allergy: 'Allergy', medication: 'Home med', sign: 'Signs / Symptoms', protocol: 'Protocol' };
   const COPYABLE = ['vital', 'treatment']; // adding one offers to copy one already entered
   // what the answers take off the page: a child's things for an adult, injury findings and scores with no injury
   const TRAUMA_FIND = /^(Abrasion|Avulsion|Burn_|Foreign_Body|Laceration|Puncture_Stab_Wound|Gunshot_Wound|Crush_Injury|Contusion|Pelvic_Fracture|Pelvic_Instability|Fracture_|Flail_Segment|Genital_Injury|Amputation_Acute|Dislocation|Deformity|Bleeding_(Controlled|Uncontrolled))/;
@@ -3716,7 +3758,7 @@
     if (what === 'vital') return (/^pediatricTraumaScore\./.test(id) && (a.age === 'adult' || a.injured === 'no')) || (/^flaccPainScale\./.test(id) && a.age === 'adult');
     return false;
   }
-  const LISTED = ['history', 'allergy', 'medication']; // picked as bubbles, all that apply, each pick an entry
+  const LISTED = ['history', 'allergy', 'medication', 'sign', 'protocol']; // picked as bubbles, all that apply, each pick an entry
   const TIMED = ['vital', 'treatment', 'assessment'];
   // ---- the times of a stretch, and the time an entry in it gets
   const hmMin = (hm) => { const m = /^(\d{1,2}):(\d{2})/.exec(hm || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
@@ -3769,19 +3811,27 @@
   // an answer: what the last answer to this question set is taken back, the fields that follow from the new one are set
   function quickAnswer(q, v) {
     const qk = ed.quick;
-    for (const a of (qk.set[q.id] || [])) delete ed.fields[a];
-    delete qk.set[q.id]; delete qk.miss[q.id];
     if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) delete qk.ans[q.id]; else qk.ans[q.id] = v;
+    quickSettle();
+  }
+  // what the answers fill, worked out afresh from all of them in the order they are asked: one answer can depend on another
+  // (the last known well follows the onset), and where two fill the same field the later question's is kept
+  function quickSettle() {
+    const qk = ed.quick;
+    for (const a of Object.values(qk.set).flat()) delete ed.fields[a];
+    qk.set = {}; qk.miss = {};
     quickPrune();
-    if (!(q.id in qk.ans) || !q.set) return;
-    const set = [], miss = [];
-    for (const [spec, name] of (q.set(v, qk.ans) || [])) {
-      const f = quickField(spec); const val = f ? quickValue(f, name) : null;
-      if (!f || val === null) { miss.push(`${f ? f.n : (typeof spec === 'string' ? spec : String(spec.a))}: ${name instanceof RegExp ? name.source : name}`); continue; }
-      ed.fields[f.a] = { r: f.r, t: f.t, v: val, ...(f.l ? { l: f.l } : {}) }; set.push(f.a);
+    for (const { ph, q } of quickAll()) {
+      if (!(q.id in qk.ans) || !q.set || !quickShown(ph, q)) continue;
+      const set = [], miss = [];
+      for (const [spec, name] of (q.set(qk.ans[q.id], qk.ans) || [])) {
+        const f = quickField(spec); const val = f ? quickValue(f, name) : null;
+        if (!f || val === null) { miss.push(`${f ? f.n : (typeof spec === 'string' ? spec : String(spec.a))}: ${name instanceof RegExp ? name.source : name}`); continue; }
+        ed.fields[f.a] = { r: f.r, t: f.t, v: val, ...(f.l ? { l: f.l } : {}) }; set.push(f.a);
+      }
+      if (set.length) qk.set[q.id] = set;
+      if (miss.length) qk.miss[q.id] = miss;
     }
-    if (set.length) qk.set[q.id] = set;
-    if (miss.length) qk.miss[q.id] = miss;
   }
   // a question the path no longer reaches loses its answer and what it filled; what is known without asking is answered
   function quickPrune() {
@@ -3888,12 +3938,11 @@
     }
     if (m.list) {
       const kind = catalog.items[m.list], kf = memberFields(m.list).find(x => x.rel === ITEM_KEY[kind]); if (!kf) return '';
-      const names = quickTopNames(kf).map(n => n.toLowerCase());
-      const tops = names.map(n => listOf(kf.l).find(e => String(e.n).trim().toLowerCase() === n)).filter(Boolean);
+      const kb = quickBubbles(kf, listOf(kf.l), null);
       const chosen = ed.items.filter(it => it.root === m.list && it.fields[kf.rel]).map(it => listOf(kf.l).find(e => String(e.id) === String(it.fields[kf.rel].v))).filter(Boolean);
-      const shown = [...new Set(tops.concat(chosen))];
+      const shown = [...new Set(kb.list.concat(chosen))];
       return `<div class="qmodal" data-qmodal><div class="item qcard" data-key="list:${esc(m.list)}"><div class="ih">${esc(ITEM_NAMES[kind] || kind)} <span class="muted" style="font-weight:400;font-size:14px">tap all that apply</span><span style="flex:1"></span><button class="tb pri" data-qact="closeitem" title="Done">✕ Done</button></div>
-        <div class="qa" style="padding:12px 0" data-listpick="${esc(m.list)}">${shown.map(e => `<button type="button" class="bub ${quickListHas(m.list, e.id) ? 'on' : ''}" data-listid="${esc(e.id)}">${esc(e.n)}</button>`).join('')}<button type="button" class="bub more" data-morelist="${esc(m.list)}">More…</button></div></div></div>`;
+        <div class="qa" style="padding:12px 0" data-listpick="${esc(m.list)}">${shown.map(e => quickBub(kf, e, quickListHas(m.list, e.id), 'data-listid')).join('')}${kb.all ? '' : `<button type="button" class="bub more" data-morelist="${esc(m.list)}">More…</button>`}</div></div></div>`;
     }
     const it = ed.items[m.item]; if (!it) return '';
     return `<div class="qmodal" data-qmodal><div class="item qcard" data-item="${m.item}" data-key="item:${m.item}"><div class="ih">${esc(TIMED.includes(it.kind) && it.kind !== 'assessment' ? quickName(it) : itemTitle(it))}<span style="flex:1"></span>${it.sent ? '' : '<button class="tb danger" data-remove>Remove</button>'}<button class="tb pri" data-qact="closeitem" title="Done">✕ Done</button></div>
@@ -3901,7 +3950,59 @@
       ${it.sent ? '<div class="muted" style="margin:14px 0">This one has been sent to ESO. Change it there.</div><button class="tb sec" data-remove title="Takes it off this form only; it stays on the run in ESO">Hide it here</button>' : itemBody(it, m.item)}</div></div>`;
   }
   // ---- lists as bubbles: all of a short list; of a long one the most used, then More for every choice
+  // ---- which choices of a long list are bubbles, and what a bubble says
+  // A bubble says as little as it can: the short name the crews already know from ESO Save's quick buttons in ESO, for a dose's
+  // measure or a route the abbreviation ESO itself puts in brackets, a protocol without its "Medical-". The whole name is in More
+  // and on the bubble's tooltip.
+  const TREAT_ABBR = /^flowchartTreatments\.treatments\.(measure|doseUnitId|route|routeId)$/;
+  const TREAT_TOPS = {
+    measure: ['mg', 'mcg', 'gms', 'ml', 'l', 'units', 'meq', 'puffs', 'mdi', 'gtts', 'lpm [gas]', 'mg/kg', 'mcg/kg', 'mcg/min', 'mcg/kg/min', 'ml/hr'],
+    route: ['iv', 'io', 'im', 'oral', 'po', 'sublingual', 'sl', 'intranasal', 'in', 'inhalation', 'nebulizer', 'subcutaneous', 'sq', 'nasal cannula', 'non-rebreather mask', 'et', 'auto injector', 'rectal', 'topical'],
+  };
+  const SIGN_TOPS = ['Chest pain', 'Shortness of breath', 'Weakness', 'Nausea', 'Vomiting', 'Dizziness', 'Abdominal pain', 'Altered mental status', 'Syncope', 'Fever', 'Headache', 'Back pain'];
+  const PROTOCOL_TOPS = ['General-Universal Patient Care', 'General-Interfacility Transfers', 'Medical-Cardiac Chest Pain', 'Medical-Respiratory Distress', 'Medical-Abdominal Pain', 'Medical-Altered Mental Status', 'Medical-Stroke', 'Medical-Seizure', 'Medical-Syncope', 'Medical-Nausea', 'General-Pain Control', 'Injury-General Trauma Management'];
+  let shortMemo = null;
+  function shortMap() {
+    if (shortMemo) return shortMemo;
+    const m = {}; const put = (k, full, short) => { if (k && full && short) (m[k] = m[k] || {})[String(full).trim().toLowerCase()] = short; };
+    const roots = { history: 'patient.patientMedicalHistories', meds: 'patient.patientMedications', allergies: 'patient.patientAllergies' };
+    for (const [name, g] of Object.entries(CHIP_GROUPS)) for (const c of (Array.isArray(g.chips) ? g.chips : [])) put(g.field || roots[name], c[1], c[0]);
+    for (const r of Object.values(SINGLE_ROWS)) for (const x of (Array.isArray(r.items) ? r.items : [])) put(r.ref, x[1], x[0]);
+    return (shortMemo = m);
+  }
+  function quickShort(f, e) {
+    const n = String(e.n).trim(), m = shortMap();
+    const known = (m[f.r] || {})[n.toLowerCase()] || (f.i && /\.itemId$/.test(f.a) ? (m[f.i] || {})[n.toLowerCase()] : null);
+    if (known) return known;
+    if (TREAT_ABBR.test(f.a)) { const b = /\(([^()]{1,16})\)\s*$/.exec(n); if (b) return b[1]; }
+    if (f.r === 'PROTOCOLSUSEDPROTOCOLSUSEDID') return n.replace(/^(General|Medical)-/, '');
+    return n;
+  }
+  // a likely choice, named loosely (ESO's lists are not the same everywhere): the name itself, its short name, or how it begins
+  function quickTopFind(f, entries, name) {
+    const n = String(name).trim().toLowerCase(), nm = (e) => String(e.n).trim().toLowerCase();
+    return entries.find(e => nm(e) === n) || entries.find(e => quickShort(f, e).toLowerCase() === n) || (n.length >= 4 ? entries.find(e => nm(e).startsWith(n)) : null) || null;
+  }
+  // what this tablet's medics pick most from a list comes first among its bubbles (kept on the device: names of choices, no patient)
+  function quickPicked(f, id) { if (!f || !f.l || id == null) return; const m = quickMem.pick[f.l] = quickMem.pick[f.l] || {}; m[id] = (m[id] || 0) + 1; sset({ qpcrMem: quickMem }); }
+  const quickLearned = (f, entries, n) => Object.entries(quickMem.pick[f.l] || {}).sort((a, b) => b[1] - a[1]).map(([id]) => entries.find(e => String(e.id) === String(id))).filter(Boolean).slice(0, n);
+  const BUBBLES = 12; // a list this short is all bubbles; of a longer one this many are, about two rows, and More has the rest
+  function quickBubbles(f, entries, top) {
+    const tops = (top && top.length ? top : quickTopNames(f)).map(n => quickTopFind(f, entries, n)).filter(Boolean);
+    if (entries.length <= BUBBLES) return { all: true, list: [...new Set(tops.concat(entries))] };
+    const none = noneOf(f.l);
+    return { all: false, list: [...new Set((none && entries.includes(none) ? [none] : []).concat(quickLearned(f, entries, 6), tops))].slice(0, BUBBLES) };
+  }
+  const quickBub = (f, e, on, attr) => { const sh = quickShort(f, e); return `<button type="button" ${attr}="${esc(e.id)}" class="bub ${on ? 'on' : ''}"${sh !== String(e.n).trim() ? ` title="${esc(String(e.n).trim())}"` : ''}>${esc(sh)}</button>`; };
+  // the crew of the open run by name: ESO's crew row carries the person's id, the agency's own list of people has the name
+  function runCrew() {
+    const people = (facilityTypes && facilityTypes.crew) || [];
+    return (((currentRun() || {}).crew) || []).map((c, n) => { const p = c.pid ? people.find(x => String(x.id) === String(c.pid)) : null; return { itemId: c.itemId, pid: c.pid || null, name: c.name || (p && p.name) || `Crew member ${n + 1}` }; });
+  }
   const quickTopNames = (f) => {
+    if (TREAT_ABBR.test(f.a)) return TREAT_TOPS[/measure|doseUnit/i.test(f.a) ? 'measure' : 'route'];
+    if (f.r === 'SIGNSANDSYMPTOMSENHANCEDSIGNID') return SIGN_TOPS;
+    if (f.r === 'PROTOCOLSUSEDPROTOCOLSUSEDID') return PROTOCOL_TOPS;
     const byRoot = { 'patient.patientMedicalHistories': CHIP_GROUPS.history, 'patient.patientMedications': CHIP_GROUPS.meds, 'patient.patientAllergies': CHIP_GROUPS.allergies }[f.i];
     if (byRoot && f.a === f.i + '.itemId') return byRoot.chips.map(c => c[1]).filter(Boolean);
     for (const g of Object.values(CHIP_GROUPS)) if (g.field && g.field === f.r) return (g.chips || []).map(c => c[1]).filter(Boolean);
@@ -3914,26 +4015,24 @@
     if (f.t === 'boolean') { const cur = val === true || val === 'true' ? 'true' : val === false || val === 'false' ? 'false' : ''; return `<div class="pills" data-pills="one" style="display:flex;gap:8px">${[['true', 'Yes'], ['false', 'No']].map(([id, n]) => `<button type="button" data-pill="${id}" class="bub ${cur === id ? 'on' : ''}">${n}</button>`).join('')}</div>`; }
     // who did it: the crew on the run (a treatment names a crew member by their row on the run)
     if (!f.l && f.t === 'singleselect' && /(^|\.)provider$/.test(f.a)) {
-      const crew = ((currentRun() || {}).crew) || [];
+      const crew = runCrew();
       return crew.length ? `<div class="pills" data-pills="one" style="display:flex;flex-wrap:wrap;gap:8px">${crew.map(c => `<button type="button" data-pill="${esc(c.itemId)}" class="bub ${String(val) === String(c.itemId) ? 'on' : ''}">${esc(c.name)}</button>`).join('')}</div>` : '<span class="muted">The crew is not on the run yet.</span>';
     }
     if (f.l && ['singleselect', 'multiselect', 'pertinentNegative'].includes(f.t)) {
       const entries = entriesFor(f, key), multi = f.t === 'multiselect';
       const arr = val === '' ? [] : (Array.isArray(val) ? val : [val]); const on = (id) => arr.map(String).includes(String(id));
-      const bub = (e) => `<button type="button" data-pill="${esc(e.id)}" class="bub ${on(e.id) ? 'on' : ''}">${esc(e.n)}</button>`;
+      const bub = (e) => quickBub(f, e, on(e.id), 'data-pill');
       const wrap = (inner) => `<div class="pills" data-pills="${multi ? 'multi' : 'one'}" style="display:flex;flex-wrap:wrap;gap:8px">${inner}</div>`;
-      if (entries.length <= 10) return wrap(entries.map(bub).join(''));
-      const names = (top && top.length ? top : quickTopNames(f)).map(n => n.toLowerCase());
-      const tops = names.map(n => entries.find(e => String(e.n).trim().toLowerCase() === n)).filter(Boolean);
-      const none = noneOf(f.l);
-      const shown = [...new Set((none ? [none] : []).concat(tops, arr.map(id => listOf(f.l).find(e => String(e.id) === String(id))).filter(Boolean)))];
+      const b = quickBubbles(f, entries, top);
+      if (b.all) return wrap(b.list.map(bub).join(''));
+      const shown = [...new Set(b.list.concat(arr.map(id => listOf(f.l).find(e => String(e.id) === String(id))).filter(Boolean)))];
       return wrap(shown.map(bub).join('') + '<button type="button" class="bub more" data-more>More…</button>');
     }
     if (isNumeric(f)) {
       const lim = quickLimit(f);
       const dec = lim.re ? /\\\./.test(lim.re) : (f.t === 'number' || /temp|dose|weight|percent|kpa|decimal/i.test(f.a));
       const hint = lim.max != null ? (lim.min != null ? `${lim.min} to ${lim.max}` : `up to ${lim.max}`) : '';
-      return `<div class="npad" data-npad>${'1234567890'.split('').map(d => `<button type="button" data-np="${d}">${d}</button>`).join('')}${dec ? '<button type="button" data-np=".">.</button>' : ''}<button type="button" class="fn" data-np="back" title="Delete the last digit">←</button><button type="button" class="fn" data-np="clear" title="Clear">C</button></div><input type="text" data-in inputmode="decimal" value="${esc(val)}" placeholder="${esc(hint)}" data-max="${lim.max != null ? lim.max : ''}" data-min="${lim.min != null ? lim.min : ''}" data-re="${esc(lim.re || '')}">`;
+      return `<div class="nrow"><input type="text" data-in inputmode="decimal" value="${esc(val)}" placeholder="${esc(hint.length <= 10 ? hint : '')}" title="${esc(hint)}" data-max="${lim.max != null ? lim.max : ''}" data-min="${lim.min != null ? lim.min : ''}" data-re="${esc(lim.re || '')}"><div class="npad" data-npad>${'1234567890'.split('').map(d => `<button type="button" data-np="${d}">${d}</button>`).join('')}${dec ? '<button type="button" data-np=".">.</button>' : ''}<button type="button" class="fn" data-np="back" title="Delete the last digit">←</button><button type="button" class="fn" data-np="clear" title="Clear">C</button></div></div>`;
     }
     return inputBase(f, v, key);
   }
@@ -3947,7 +4046,7 @@
     const cur = () => { const c = d.get(); return c ? (Array.isArray(c.v) ? c.v : [c.v]) : []; };
     const put = (v) => { if (v == null || (Array.isArray(v) && !v.length)) d.set(null); else d.set({ r: d.f.r, t: d.f.t, v, l: d.f.l }); };
     return { title: d.f.n, entries: entriesFor(d.f, m.key), multi, has: (id) => cur().map(String).includes(String(id)),
-      toggle: (id) => { if (!multi) return put(id); const now = cur(); put(now.map(String).includes(String(id)) ? now.filter(x => String(x) !== String(id)) : now.concat([id])); } };
+      toggle: (id) => { const had = cur().map(String).includes(String(id)); if (!had) quickPicked(d.f, id); if (!multi) put(id); else { const now = cur(); put(had ? now.filter(x => String(x) !== String(id)) : now.concat([id])); } if (!m.key.includes('|')) { quickFieldPicked(d.f); quickSettle(); } } };
   }
   function quickMoreList(t, q) {
     const all = t.entries.slice().sort((a, b) => String(a.n).localeCompare(String(b.n)));
@@ -3965,7 +4064,13 @@
     const same = (it) => it.root === root && it.fields[key] && String(it.fields[key].v) === String(id);
     const i = ed.items.findIndex(it => same(it) && !it.sent);
     if (i >= 0) ed.items.splice(i, 1);
-    else if (!ed.items.some(same)) ed.items.push({ root, kind, r: rootRef(root), t: rootType(kind), fields: { [key]: { r: kf.r, t: kf.t, v: id, ...(kf.l ? { l: kf.l } : {}) } }, findings: [], ph: ed.quick.step, at: Date.now() });
+    else if (!ed.items.some(same)) {
+      const fields = { [key]: { r: kf.r, t: kf.t, v: id, ...(kf.l ? { l: kf.l } : {}) } };
+      if (kind === 'sign') { const e = listOf(kf.l).find(x => String(x.id) === String(id)), pf = memberFields(root).find(x => x.rel === 'primaryId'); if (e && e.p != null && pf) fields.primaryId = { r: pf.r, t: pf.t, v: e.p, ...(pf.l ? { l: pf.l } : {}) }; }
+      ed.items.push({ root, kind, r: rootRef(root), t: rootType(kind), fields, findings: [], ph: ed.quick.step, at: Date.now() });
+      quickPicked(kf, id);
+    }
+    if (kind === 'sign') { const pf = memberFields(root).find(x => x.rel === 'isPrimary'); if (pf) ed.items.filter(it => it.root === root && !it.sent).forEach((it, n) => { it.fields.isPrimary = { r: pf.r, t: pf.t, v: n === 0 && !ed.items.some(x => x.root === root && x.sent) }; }); }
   }
   // ---- a vital, laid out to be tapped: each group with its own Unable to obtain, the Glasgow scores as numbers,
   // what only matters once something else is entered (a method, a rhythm) shown only then
@@ -4112,8 +4217,8 @@
   const TREAT_FORMS = { med: ['dose', 'measure', 'doseUnitId', 'route', 'routeId'], cpap: ['pressure', 'flowRate', 'peep', 'fiO2', 'successful'], proc: ['successful'] };
   const TREAT_GENERAL = ['provider', 'patientResponse', 'responseId', 'genInfoComplicationsMulti', 'medicalControl', 'comments'];
   // what this tablet's medics give most, and how they last gave each, so a repeat is a tap or two (kept on the device, no patient in it)
-  let quickMem = { use: {}, last: {} };
-  sget('qpcrMem').then(st => { if (st.qpcrMem && typeof st.qpcrMem === 'object') quickMem = { use: st.qpcrMem.use || {}, last: st.qpcrMem.last || {} }; });
+  let quickMem = { use: {}, last: {}, pick: {} };
+  sget('qpcrMem').then(st => { if (st.qpcrMem && typeof st.qpcrMem === 'object') quickMem = { use: st.qpcrMem.use || {}, last: st.qpcrMem.last || {}, pick: st.qpcrMem.pick || {} }; });
   const TREAT_KEEP = /^(dose|measure|doseUnitId|route|routeId|medicalControl|pressure|flowRate|peep|fiO2)$/; // what a repeat starts with
   function quickTreatPick(it, id) {
     const key = ITEM_KEY.treatment, members = memberFields(it.root), kf = members.find(m => m.rel === key);
@@ -4123,8 +4228,8 @@
     const last = quickMem.last[e.id] || {};
     for (const [rel, f] of Object.entries(last)) if (TREAT_KEEP.test(rel) && members.some(m => m.rel === rel)) it.fields[rel] = JSON.parse(JSON.stringify(f));
     // who did it: the medic signed in, when they are on the run's crew
-    const prov = members.find(m => m.rel === 'provider'); const crew = ((currentRun() || {}).crew) || [];
-    const me = user ? crew.find(c => String(c.name).trim().toLowerCase() === String(user).trim().toLowerCase()) : null;
+    const prov = members.find(m => m.rel === 'provider'); const crew = runCrew();
+    const me = crew.length === 1 ? crew[0] : (userId && crew.find(c => c.pid && String(c.pid) === String(userId))) || (user ? crew.find(c => String(c.name).trim().toLowerCase() === String(user).trim().toLowerCase()) : null);
     if (prov && !prov.l && me) it.fields.provider = { r: prov.r, t: prov.t, v: me.itemId };
     quickMem.use[e.id] = (quickMem.use[e.id] || 0) + 1; sset({ qpcrMem: quickMem });
   }
@@ -4182,7 +4287,9 @@
     for (const q of quickQs(qk.step)) {
       const answered = !!quickAnswered(q);
       const ask = !q.text && q.id !== 'narrative';
-      const cls = `qq${!answered && next && ask ? ' next' : ''}`; if (!answered && ask) next = false;
+      // a question with two or three short answers takes half the width: two of them side by side, less to scroll
+      const few = q.opts ? (!q.many && q.opts.length <= 3 && q.opts.reduce((n, o) => n + o[1].length, 0) <= 30) : (() => { const f = q.field && quickField(q.field); if (!f) return false; if (f.t === 'boolean') return true; const es = f.l ? listOf(f.l) : []; return es.length > 0 && es.length <= 3 && es.reduce((n, e) => n + String(e.n).trim().length, 0) <= 30; })();
+      const cls = `qq${few ? ' half' : ''}${!answered && next && ask ? ' next' : ''}`; if (!answered && ask) next = false;
       if (q.text) { html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div><textarea data-qtext placeholder="${esc(QPCR_NUDGE)}">${esc(qk.ans[q.id] || '')}</textarea></div>`; continue; }
       if (q.field) {
         const f = quickField(q.field), cur = ed.fields[f.a];
@@ -4193,6 +4300,7 @@
       const v = qk.ans[q.id]; const on = (x) => (Array.isArray(v) ? v : [v]).includes(x);
       html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}${q.many ? ' <span class="muted" style="font-weight:400">(all that apply)</span>' : ''}</div><div class="qa">${q.opts.map(([val, label]) => `<button type="button" class="bub ${v !== undefined && on(val) ? 'on' : ''}" data-qv="${esc(val)}">${esc(label)}</button>`).join('')}</div></div>`;
     }
+    if (html) html = `<div class="qgrid">${html}</div>`;
     if (ph.review) {
       const b = quickBody(); const nf = Object.keys(b.fields).length, ni = b.items.length, sent = ed.items.filter(it => it.sent).length;
       const facts = quickFacts(); const miss = Object.values(qk.miss).flat();
