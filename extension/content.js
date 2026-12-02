@@ -81,8 +81,8 @@
   const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k)) : DEFAULT_LOCKS.slice();
   const isLocked = (k) => locksIn(settings).includes(k);
   // The open settings follow the ESO login: one row per login in the agency's table, written when
-  // the login is first seen and whenever they change something. Only these settings go there;
-  // never a run, nor which runs were worked. The key is the project's public one.
+  // the login is first seen and whenever they change something. Only these settings go there
+  // (and the Quick PCR's counts of the choices picked most, `__use__:` rows); never a run, nor which runs were worked. The key is the project's public one.
   const ON_ESO = /(^|\.)esosuite\.net$/i.test(location.hostname);
   const SYNC = ON_ESO
     ? { url: 'https://qkprkwydxbtybaxylhln.supabase.co/rest/v1/esosave_users', key: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrcHJrd3lkeGJ0eWJheHlsaGxuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3MzY2MTc2MjYsImV4cCI6MjA1MjE5MzYyNn0.DNjMTLqWtB7KJfZc3I03ufAPoIx69eA6wCkvhgdp7u4' }
@@ -3157,6 +3157,7 @@
     const secs = quick ? new Map() : sectionsOf(page), roots = quick ? [] : itemRootsOf(page);
     // ESO names its unable-to-obtain fields "UTO" or "Reason Unable To Obtain"; the editor names the field each stands in for (Last Known Well · UTO)
     const fieldRow = (f, cur, prefix) => {
+      if (prefix) f = treatField(ed.items[Number(prefix)], f);
       const on = !!cur; const key = prefix ? `${prefix}|${f.rel}` : f.a;
       const locked = !quick && tplLocked(f.a); // a lock is on templates; what the medic enters for this run is theirs
       const shut = locked && !can('lockTemplates');
@@ -3357,7 +3358,8 @@
     const bar = key.indexOf('|');
     if (bar < 0) { const f = (catalog.fields || []).find(x => x.a === key); return f ? { f, get: () => ed.fields[key], set: (v) => { if (v == null) delete ed.fields[key]; else ed.fields[key] = v; } } : null; }
     const i = Number(key.slice(0, bar)), rel = key.slice(bar + 1); const it = ed.items[i]; if (!it) return null;
-    const f = memberFields(it.root).find(x => x.rel === rel); if (!f) return null;
+    const f0 = memberFields(it.root).find(x => x.rel === rel); if (!f0) return null;
+    const f = treatField(it, f0);
     return { f, get: () => it.fields[rel], set: (v) => { if (v == null) delete it.fields[rel]; else it.fields[rel] = v; } };
   }
   function wireEditor() {
@@ -3984,8 +3986,61 @@
     return entries.find(e => nm(e) === n) || entries.find(e => quickShort(f, e).toLowerCase() === n) || (n.length >= 4 ? entries.find(e => nm(e).startsWith(n)) : null) || null;
   }
   // what this tablet's medics pick most from a list comes first among its bubbles (kept on the device: names of choices, no patient)
-  function quickPicked(f, id) { if (!f || !f.l || id == null) return; const m = quickMem.pick[f.l] = quickMem.pick[f.l] || {}; m[id] = (m[id] || 0) + 1; sset({ qpcrMem: quickMem }); }
-  const quickLearned = (f, entries, n) => Object.entries(quickMem.pick[f.l] || {}).sort((a, b) => b[1] - a[1]).map(([id]) => entries.find(e => String(e.id) === String(id))).filter(Boolean).slice(0, n);
+  // ---- used most: what the whole agency picks most comes first, in the treatments and among every long list's bubbles.
+  // Each person's counts are a row of their own in the settings table (`__use__:<their id>`: which choice of which of ESO's lists,
+  // how many times; no run and no patient); a tablet adds what it counted since it last wrote (`delta`), so one person on two
+  // tablets counts once, and reads everyone's rows summed (`base`). With no signal the count is kept and written later.
+  const USE_ROW = '__use__:';
+  const useBlank = () => ({ use: {}, pick: {} });
+  let quickUse = { base: useBlank(), delta: useBlank(), at: 0 };
+  const useAdd = (into, from) => { for (const kind of ['use', 'pick']) for (const [list, ids] of Object.entries((from && from[kind]) || {})) { if (!ids || typeof ids !== 'object') continue; const t = into[kind][list] = into[kind][list] || {}; for (const [id, n] of Object.entries(ids)) if (Number(n) > 0) t[id] = (t[id] || 0) + Number(n); } return into; };
+  const useEmpty = (u) => !Object.keys(u.use).length && !Object.keys(u.pick).length;
+  const useReady = sget(['qpcrUse', 'qpcrMem']).then(st => {
+    if (st.qpcrUse && typeof st.qpcrUse === 'object') quickUse = { base: useAdd(useBlank(), st.qpcrUse.base), delta: useAdd(useBlank(), st.qpcrUse.delta), at: st.qpcrUse.at || 0 };
+    // what this tablet counted before the counts were the agency's
+    else if (st.qpcrMem && typeof st.qpcrMem === 'object') { quickUse.delta = useAdd(useBlank(), { use: st.qpcrMem.use && Object.keys(st.qpcrMem.use).length ? { 'UDL.FLOWCHARTTREATMENTREGISTRY': st.qpcrMem.use } : {}, pick: st.qpcrMem.pick || {} }); sset({ qpcrUse: quickUse }); }
+  });
+  let useTimer = null;
+  function quickCount(kind, list, id) {
+    if (!list || id == null) return;
+    const t = quickUse.delta[kind][list] = quickUse.delta[kind][list] || {}; t[id] = (t[id] || 0) + 1;
+    sset({ qpcrUse: quickUse }); clearTimeout(useTimer); useTimer = setTimeout(usePush, 4000);
+  }
+  const quickPicked = (f, id) => { if (f && f.l) quickCount('pick', f.l, id); };
+  const useCounts = (kind, list) => { const out = { ...((quickUse.base[kind] || {})[list] || {}) }; for (const [id, n] of Object.entries((quickUse.delta[kind] || {})[list] || {})) out[id] = (out[id] || 0) + n; return out; };
+  // the n most used of a list, most first: the thirteenth falls off
+  const quickMost = (kind, list, entries, n) => Object.entries(useCounts(kind, list)).sort((a, b) => b[1] - a[1]).map(([id]) => entries.find(e => String(e.id) === String(id))).filter(Boolean).slice(0, n);
+  const quickLearned = (f, entries, n) => quickMost('pick', f.l, entries, n);
+  let useBusy = Promise.resolve();
+  function usePush() { const run = () => usePushNow(); useBusy = useBusy.then(run, run); return useBusy; }
+  async function usePushNow() {
+    clearTimeout(useTimer); useTimer = null;
+    await useReady;
+    const who = userId || user; if (!who || useEmpty(quickUse.delta)) return;
+    // what is being written stays counted here until the table has it, so the bubbles do not blink while it is on its way
+    const sending = useAdd(useBlank(), quickUse.delta);
+    try {
+      const row = await dbGet(USE_ROW + who);
+      await dbPut({ name: USE_ROW + who, settings: useAdd(useAdd(useBlank(), row && row.settings), sending) });
+      useAdd(quickUse.base, sending);
+      for (const kind of ['use', 'pick']) for (const [list, ids] of Object.entries(sending[kind])) { const t = quickUse.delta[kind][list] || {}; for (const [id, n] of Object.entries(ids)) { t[id] = (t[id] || 0) - n; if (t[id] <= 0) delete t[id]; } if (!Object.keys(t).length) delete quickUse.delta[kind][list]; }
+    } catch (e) { return; } // no signal: counted here, written the next time
+    await sset({ qpcrUse: quickUse });
+  }
+  // everyone's counts, summed: read when the form opens
+  function usePull() { const run = () => usePullNow(); useBusy = useBusy.then(run, run); return useBusy; } // in turn with the writes, so a read never undoes one
+  async function usePullNow() {
+    await usePushNow();
+    try {
+      const r = await fetch(`${SYNC.url}?name=like.${encodeURIComponent(USE_ROW)}*&select=name,settings`, { headers: dbHeaders() });
+      if (!r.ok) return;
+      const base = useBlank(); for (const row of await r.json()) if (row && String(row.name).startsWith(USE_ROW)) useAdd(base, row.settings);
+      quickUse.base = base; quickUse.at = Date.now(); await sset({ qpcrUse: quickUse });
+      // drawn again only where the counts show and nothing is being typed: a treatment not picked yet
+      const m = tplWin && ed && ed.quick && !ed.quick.more && ed.quick.modal; const it = m && m.item != null ? ed.items[m.item] : null;
+      if (it && it.kind === 'treatment' && !it.fields[ITEM_KEY.treatment]) renderEditor();
+    } catch (e) { /* no signal: the last counts read stand */ }
+  }
   const BUBBLES = 12; // a list this short is all bubbles; of a longer one this many are, about two rows, and More has the rest
   function quickBubbles(f, entries, top) {
     const tops = (top && top.length ? top : quickTopNames(f)).map(n => quickTopFind(f, entries, n)).filter(Boolean);
@@ -4042,7 +4097,7 @@
     if (m.root) { const kind = catalog.items[m.root], kf = memberFields(m.root).find(x => x.rel === ITEM_KEY[kind]); if (!kf) return null; return { title: ITEM_NAMES[kind] || kind, entries: listOf(kf.l), multi: true, has: (id) => quickListHas(m.root, id), toggle: (id) => quickListToggle(m.root, id) }; }
     const d = fieldDef(m.key); if (!d || !d.f.l) return null;
     const multi = d.f.t === 'multiselect';
-    if (m.cat) return { title: (TREAT_CATS.find(([c]) => c === m.cat) || [])[1] || 'Treatments', entries: listOf(d.f.l).filter(e => treatCat(e) === m.cat), multi: false, has: (id) => { const c = d.get(); return !!c && String(c.v) === String(id); }, toggle: (id) => { const it = ed.items[Number(m.key.split('|')[0])]; if (it) quickTreatPick(it, id); } };
+    if (m.cat) return { title: m.cat, entries: listOf(d.f.l).filter(e => !e.off && treatCat(e) === m.cat), multi: false, has: (id) => { const c = d.get(); return !!c && String(c.v) === String(id); }, toggle: (id) => { const it = ed.items[Number(m.key.split('|')[0])]; if (it) quickTreatPick(it, id); } };
     const cur = () => { const c = d.get(); return c ? (Array.isArray(c.v) ? c.v : [c.v]) : []; };
     const put = (v) => { if (v == null || (Array.isArray(v) && !v.length)) d.set(null); else d.set({ r: d.f.r, t: d.f.t, v, l: d.f.l }); };
     return { title: d.f.n, entries: entriesFor(d.f, m.key), multi, has: (id) => cur().map(String).includes(String(id)),
@@ -4211,32 +4266,35 @@
   // ESO's own categories on its Flowchart (Airway, Critical Care, Defib/Cardio, IV Therapy, Medication, Other). Medication is the
   // list's own flag; Airway is ESO's list as captured 2026-12-02; the other three are not told apart yet and go under Other.
   const AIRWAY_NAMES = ['Advanced Ventilator Management', 'Back Blows', 'BiPAP/VPAP', 'Chest Thrusts', 'CPAP', 'Cricoid Pressure', 'Endotracheal Tube Monitoring', 'ETCO2 Digital Capnography', 'ETI Verification', 'Heimlich Maneuver', 'High Flow Nasal Cannula', 'iGEL', 'Magill Forcep', 'Manual Airway', 'Manual Ventilation (BVM)', 'Nasogastric Tube', 'Nasotracheal Intubation', 'Needle Cricothyroidotomy', 'NPA', 'OPA', 'Orogastric Tube', 'Orotracheal Intubation', 'Oxygen', 'PEEP', 'Pleural Decompression', 'Sedation Assist Intubation(SAI)', 'Simple Thoracostomy', 'Suction', 'Surgical Cricothyroidotomy', 'Tracheostomy Care', 'Tracheostomy Tube Replacement', 'Ventilator', 'Ventilator Care/Adjustment'].map(n => n.toLowerCase());
-  const TREAT_CATS = [['med', 'Medication'], ['airway', 'Airway'], ['other', 'Other']];
-  const treatCat = (e) => e.med ? 'med' : AIRWAY_NAMES.includes(String(e.n).trim().toLowerCase()) ? 'airway' : 'other';
-  // what ESO's own screen shows for a treatment besides its General box (seen for a medication and for CPAP); for any other procedure, Successful
+  // ESO's own categories, left to right as on its Flowchart. Each treatment in ESO's list names its category (`cat`), the fields its
+  // form shows (`ff`) and the lists of its own site, size and device (`ls`); a list learned before that falls back to the med flag
+  // and the airway names
+  const TREAT_ORDER = ['Airway', 'Critical Care', 'Defib/Cardio', 'IV Therapy', 'Medication', 'Other'];
+  const treatCat = (e) => e.cat || (e.med ? 'Medication' : AIRWAY_NAMES.includes(String(e.n).trim().toLowerCase()) ? 'Airway' : 'Other');
+  const treatCats = (all) => { const have = [...new Set(all.map(treatCat))]; return TREAT_ORDER.filter(c => have.includes(c)).concat(have.filter(c => !TREAT_ORDER.includes(c)).sort()); };
+  const treatEntry = (it) => { const v = it && it.fields && it.fields[ITEM_KEY.treatment]; if (!v) return null; const kf = (catalog.fields || []).find(f => f.a === it.root + '.' + ITEM_KEY.treatment); return kf ? listOf(kf.l).find(e => String(e.id) === String(v.v)) || null : null; };
+  // the list a treatment's choice field takes for this treatment: a medication's or an airway procedure's own patient response,
+  // complications and medical control; the procedure's own site, size and device
+  function treatField(it, m) {
+    if (!it || it.kind !== 'treatment' || !['singleselect', 'multiselect'].includes(m.t) || m.rel === ITEM_KEY.treatment) return m;
+    const e = treatEntry(it); if (!e) return m;
+    const l = (e.med && m.lm) || (treatCat(e) === 'Airway' && m.la) || (e.ls && e.ls[m.rel]) || m.l;
+    return l && l !== m.l ? { ...m, l } : m;
+  }
+  // what ESO's own screen shows for a treatment besides its General box when its list does not say (seen for a medication and for CPAP)
   const TREAT_FORMS = { med: ['dose', 'measure', 'doseUnitId', 'route', 'routeId'], cpap: ['pressure', 'flowRate', 'peep', 'fiO2', 'successful'], proc: ['successful'] };
   const TREAT_GENERAL = ['provider', 'patientResponse', 'responseId', 'genInfoComplicationsMulti', 'medicalControl', 'comments'];
-  // what this tablet's medics give most, and how they last gave each, so a repeat is a tap or two (kept on the device, no patient in it)
-  let quickMem = { use: {}, last: {}, pick: {} };
-  sget('qpcrMem').then(st => { if (st.qpcrMem && typeof st.qpcrMem === 'object') quickMem = { use: st.qpcrMem.use || {}, last: st.qpcrMem.last || {}, pick: st.qpcrMem.pick || {} }; });
-  const TREAT_KEEP = /^(dose|measure|doseUnitId|route|routeId|medicalControl|pressure|flowRate|peep|fiO2)$/; // what a repeat starts with
+  const TREAT_FIRST = 10; // this many of a treatment's own fields are on its form; a ventilator's sixty are under More about it
   function quickTreatPick(it, id) {
     const key = ITEM_KEY.treatment, members = memberFields(it.root), kf = members.find(m => m.rel === key);
     const e = listOf(kf.l).find(x => String(x.id) === String(id)); if (!e) return;
     if (it.fields[key] && String(it.fields[key].v) === String(e.id)) return;
+    // a new one starts blank: only what it is, and who did it (the medic signed in, when they are on the run's crew)
     it.fields = { [key]: { r: kf.r, t: kf.t, v: e.id, l: kf.l } };
-    const last = quickMem.last[e.id] || {};
-    for (const [rel, f] of Object.entries(last)) if (TREAT_KEEP.test(rel) && members.some(m => m.rel === rel)) it.fields[rel] = JSON.parse(JSON.stringify(f));
-    // who did it: the medic signed in, when they are on the run's crew
     const prov = members.find(m => m.rel === 'provider'); const crew = runCrew();
     const me = crew.length === 1 ? crew[0] : (userId && crew.find(c => c.pid && String(c.pid) === String(userId))) || (user ? crew.find(c => String(c.name).trim().toLowerCase() === String(user).trim().toLowerCase()) : null);
     if (prov && !prov.l && me) it.fields.provider = { r: prov.r, t: prov.t, v: me.itemId };
-    quickMem.use[e.id] = (quickMem.use[e.id] || 0) + 1; sset({ qpcrMem: quickMem });
-  }
-  function quickTreatRemember(it) {
-    const k = it.fields[ITEM_KEY.treatment]; if (!k) return;
-    const keep = {}; for (const [rel, f] of Object.entries(it.fields)) if (TREAT_KEEP.test(rel)) keep[rel] = f;
-    quickMem.last[k.v] = keep; sset({ qpcrMem: quickMem });
+    quickCount('use', kf.l, e.id);
   }
   // a choice field ESO's field list gives no choices for cannot be tapped: it is left for ESO
   const tappable = (m) => !['singleselect', 'multiselect', 'pertinentNegative'].includes(m.t) || !!m.l || /^provider$/.test(m.rel);
@@ -4244,25 +4302,34 @@
     const F = it.fields || {}, mod = ed.quick.modal || {}, key = ITEM_KEY.treatment;
     const members = memberFields(it.root), kf = members.find(m => m.rel === key);
     if (!kf) return '';
-    const all = listOf(kf.l);
+    const all = listOf(kf.l), offered = all.filter(e => !e.off);
     const cur = F[key] ? all.find(e => String(e.id) === String(F[key].v)) : null;
     const small = 'style="padding:8px 14px;min-height:40px"';
     if (!cur) {
-      // the ones given most on this tablet first, one tap each; then ESO's categories
-      const most = Object.entries(quickMem.use).sort((a, b) => b[1] - a[1]).map(([id]) => all.find(e => String(e.id) === String(id))).filter(Boolean).slice(0, 10);
+      // what the agency gives most, two rows of it, one tap each; then every one of ESO's categories
+      const most = quickMost('use', kf.l, offered, BUBBLES);
       return `<div data-treatpick>${most.length ? `<div class="qt" style="font-size:16px;margin:12px 0 8px">Used most</div><div class="qa" data-treatmost>${most.map(e => `<button type="button" class="bub" data-treatid="${esc(e.id)}">${esc(e.n)}</button>`).join('')}</div>` : ''}
-        <div class="qt" style="font-size:16px;margin:14px 0 8px">${most.length ? 'Or pick from' : 'What was done?'}</div><div class="qa">${TREAT_CATS.filter(([c]) => all.some(e => treatCat(e) === c)).map(([c, n]) => `<button type="button" class="bub" data-treatcat="${c}">${esc(n)}</button>`).join('')}</div></div>`;
+        <div class="qt" style="font-size:16px;margin:14px 0 8px">${most.length ? 'Or pick from' : 'What was done?'}</div><div class="qa">${treatCats(offered).map(c => `<button type="button" class="bub" data-treatcat="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>`;
     }
-    const cat = treatCat(cur), form = TREAT_FORMS[cat === 'med' ? 'med' : String(cur.n).trim().toLowerCase() === 'cpap' ? 'cpap' : 'proc'];
-    const usable = members.filter(m => m.rel !== key && tappable(m) && !/Date$|softDeleted/.test(m.rel));
+    const cat = treatCat(cur);
+    const usable = members.map(m => treatField(it, m)).filter(m => m.rel !== key && tappable(m) && !/Date$|softDeleted/.test(m.rel));
     const pickOf = (rels) => rels.map(rel => usable.find(m => m.rel === rel)).filter(Boolean);
-    const first = pickOf(form), general = pickOf(TREAT_GENERAL);
+    const general = pickOf(TREAT_GENERAL);
+    let first, other;
+    if (Array.isArray(cur.ff)) {
+      // ESO's own word on what this treatment's form shows
+      const want = new Set(cur.ff.flatMap(k => k === 'dose' ? TREAT_FORMS.med : k === 'rate' ? [cur.ff.includes('ventilator') ? 'ventilatorRate' : 'pacingRate'] : [k]).concat(Object.keys(cur.ls || {})));
+      const mine = usable.filter(m => want.has(m.rel) && !general.includes(m));
+      first = mine.slice(0, TREAT_FIRST); other = mine.slice(TREAT_FIRST);
+    } else {
+      first = pickOf(TREAT_FORMS[cat === 'Medication' ? 'med' : String(cur.n).trim().toLowerCase() === 'cpap' ? 'cpap' : 'proc']);
+      other = usable.filter(m => !first.includes(m) && !general.includes(m) && !TREAT_MED.test(m.rel) && !TREAT_REST.test(m.rel));
+    }
     const row = (m) => fieldRow(m, F[m.rel], String(i));
-    const other = usable.filter(m => !first.includes(m) && !general.includes(m) && !TREAT_MED.test(m.rel) && !TREAT_REST.test(m.rel));
     const used = new Set();
     const sections = TREAT_GROUPS.map(([name, re]) => { const ms = other.filter(m => !used.has(m) && re.test(m.rel)); ms.forEach(m => used.add(m)); return [name, ms]; }).filter(([, ms]) => ms.length);
     const open = mod.tgroup || null;
-    return `<div class="qtime"><span class="muted" style="font-weight:700">${esc((TREAT_CATS.find(([c]) => c === cat) || [])[1] || '')}</span><button type="button" class="bub on" data-treatcat="${cat}" ${small} title="Tap to change it">${esc(cur.n)}</button>${quickMem.last[cur.id] && Object.keys(quickMem.last[cur.id]).length ? '<span class="muted">started from how it was last given; change what is different</span>' : ''}</div>
+    return `<div class="qtime"><span class="muted" style="font-weight:700">${esc(cat)}</span><button type="button" class="bub on" data-treatcat="${esc(cat)}" ${small} title="Tap to change it">${esc(cur.n)}</button></div>
       ${first.map(row).join('')}${general.map(row).join('')}
       ${sections.length ? `<div class="qa" style="padding:12px 0 4px" data-treatmore><span class="muted" style="font-weight:700;align-self:center">More about it:</span>${sections.map(([name, ms]) => { const n = ms.filter(m => F[m.rel]).length; return `<button type="button" class="bub ${open === name ? 'on' : ''}" data-tgroup="${esc(name)}" ${small}>${esc(name)}${n ? ` (${n})` : ''}</button>`; }).join('')}</div>` : ''}
       ${sections.filter(([name]) => name === open).map(([name, ms]) => `<div class="vg"><h4>${esc(name)}</h4><div>${ms.map(row).join('')}</div></div>`).join('')}`;
@@ -4336,7 +4403,6 @@
     const it = m && m.item != null ? ed.items[m.item] : null;
     if (it && !it.sent && quickEmpty(it)) { ed.items.splice(m.item, 1); qk.modal = null; return true; }
     if (it && !it.sent && TIMED.includes(it.kind) && !it.at && !force) return false;
-    if (it && !it.sent && it.kind === 'treatment') quickTreatRemember(it);
     qk.modal = null; return true;
   }
   // the run-level fields ESO's validation names (ref -> its message), and the entry fields it has named on a row
@@ -4471,7 +4537,7 @@
     }));
     W.querySelectorAll('[data-qact]').forEach(b => b.addEventListener('click', async () => {
       const act = b.dataset.qact;
-      if (act === 'close') { quickCloseItem(true); await quickSave(); closeTemplates(); }
+      if (act === 'close') { quickCloseItem(true); await quickSave(); closeTemplates(); usePush(); }
       else if (act === 'closeitem') { quickCloseItem(); renderEditor(); }
       else if (act === 'cad') quickCad();
       else if (act === 'use') { qk.pick = true; qk.modal = null; renderEditor(); tplLoad().then(() => { if (tplWin && ed && ed.quick && ed.quick.pick) renderEditor(); }).catch(() => {}); }
@@ -4506,6 +4572,7 @@
       id: null, name: '', desc: '', share: 'private', people: [], page: 'incident', q: '', from: null, offered: null, note: '',
       fields: onlyOffered({ fields: d.fields || {} }).fields, items: Array.isArray(d.items) ? d.items : [] };
     const step = Number(d.step) || 0; ed.quick.step = QPCR[step] && quickShown(QPCR[step]) ? step : 0;
+    usePull(); // what the agency uses most, for the bubbles
     quickAutos();
     tplView = 'edit'; renderEditor();
     tplLoad().catch(() => {});

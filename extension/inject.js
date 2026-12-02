@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.48';
+  const VERSION = '0.15.49';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -855,6 +855,9 @@
         treatmentKeys: Object.fromEntries(Object.keys(j).filter(k => /flowchart|treatment|shelf|form/i.test(k)).map(k => [k, cut(j[k])])),
         treatmentLists: Object.keys(lists).filter(k => /FLOWCHART|TREATMENT/i.test(k)).map(k => `${k} (${vals(k).length})`),
         registry: reg.filter(x => x && x.isMedication).slice(0, 2).concat(reg.filter(x => x && !x.isMedication).slice(0, 10)).map(cut),
+        // whole entries, without what is false or empty, of a few everyday treatments
+        registryFull: ['IV Therapy', 'Intraosseous', 'Oxygen', 'CPR', '12-Lead ECG', 'Manual Defibrillation', 'Orotracheal Intubation', 'Splint Fx/Disloc.'].map(n => reg.find(x => x && String(x.itemName).trim() === n)).filter(Boolean).map(x => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== false && v !== null && v !== ''))),
+        signParents: vals('SL.SUPPORTINGSIGNSYMPTOM').filter(x => x && x.parentItemId != null).length + ' of ' + vals('SL.SUPPORTINGSIGNSYMPTOM').length + ' signs name a category',
         registryNames: reg.filter(x => x && !x.isMedication).map(x => x.itemName),
         listKeys: Object.keys(lists).map(k => `${k} (${vals(k).length})`),
       };
@@ -906,16 +909,30 @@
     'patient.patientMedicalHistories': 'history', 'patient.patientAllergies': 'allergy', 'patient.patientMedications': 'medication', 'patient.patientPersonalItems': 'belonging',
     'narrative.supportingSignsAndSymptomsEnhanced.signsAndSymptomsEnhanced': 'sign', 'narrative.clinicalImpression.protocolsUsed.items': 'protocol', 'patient.patientImmunizations.items': 'immunization',
   };
-  const TREAT_LISTS = { patientResponse: [/PATIENT_?RESPONSE/i, ['Improved', 'Unchanged', 'Worse']], medicalControl: [/MEDICAL_?CONTROL/i, ['Protocol', 'On-Scene']], genInfoComplicationsMulti: [/COMPLICATION/i, ['None']], modifiedBorgScale: [/BORG/i, []] };
+  // A treatment's choice fields carry no list in ESO's field list: its own screen picks one by the kind of treatment (seen in its
+  // lists, 2026-12-02: SL.GENERALPATIENTRESPONSE and SL.MEDICATIONSPATIENTRESPONSE, the same for complications, with one more for
+  // the airway, and for medical control). l is the general one, lm a medication's, la an airway procedure's.
+  const TREAT_LISTS = { patientResponse: /PATIENT_?RESPONSE$/i, medicalControl: /MEDICAL_?CONTROL$/i, genInfoComplicationsMulti: /COMPLICATIONS?$/i, modifiedBorgScale: /BORG/i, treatmentBy: /^SL\.TREATMENTBY$/i };
   function treatList(lists, rel) {
-    const spec = TREAT_LISTS[rel]; if (!spec || !lists) return null;
-    const names = (k) => (lists[k] && Array.isArray(lists[k].values) ? lists[k].values : []).map(x => x && x.itemName);
-    const holds = (k) => spec[1].every(n => names(k).includes(n));
-    let keys = Object.keys(lists).filter(k => spec[0].test(k) && holds(k));
-    if (keys.length > 1) { const pref = keys.filter(k => /FLOWCHART|GENINFO/i.test(k)); if (pref.length) keys = pref; }
-    // no list by that name: the one list that is exactly those choices
-    if (!keys.length && spec[1].length > 1) keys = Object.keys(lists).filter(k => holds(k) && names(k).length <= spec[1].length + 2);
-    return keys.length === 1 ? keys[0] : null;
+    const re = TREAT_LISTS[rel]; if (!re || !lists) return null;
+    const keys = Object.keys(lists).filter(k => re.test(k) && lists[k] && Array.isArray(lists[k].values) && lists[k].values.length);
+    const pick = (r) => keys.find(k => r.test(k)) || null;
+    const gen = pick(/GENERAL|FLOWCHART|GENINFO/i) || (keys.length === 1 ? keys[0] : null);
+    return gen ? { l: gen, lm: pick(/MEDICATION/i), la: pick(/AIRWAY/i) } : null;
+  }
+  // The site, size and device of a procedure are lists of its own, named for it (SL.IVTHERAPYSITE, SL.OXYGENDEVICE,
+  // SL.INTAOSSEOUSSITE as ESO spells it): found by the procedure's name, loosely
+  const TREAT_OWN = [['site', /_?SITE$/], ['size', /_?SIZE$/], ['device', /_?DEVICES?$/]];
+  const near = (a, b) => { if (a === b) return true; if (Math.abs(a.length - b.length) > 1) return false; let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; const [x, y] = a.length >= b.length ? [a, b] : [b, a]; return x.slice(i + 1) === y.slice(x.length === y.length ? i + 1 : i); };
+  function treatOwnLists(lists, name) {
+    const N = String(name || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (N.length < 3) return null;
+    const out = {};
+    for (const [rel, suffix] of TREAT_OWN) {
+      const cands = Object.keys(lists).filter(k => /^SL\./.test(k) && suffix.test(k) && lists[k] && Array.isArray(lists[k].values) && lists[k].values.length).map(k => [k, k.slice(3).replace(suffix, '').replace(/[^A-Z0-9]/gi, '').toUpperCase()]).filter(([, K]) => K.length >= 3);
+      const hit = cands.find(([, K]) => K === N) || cands.find(([, K]) => near(K, N)) || cands.filter(([, K]) => N.includes(K) || K.includes(N)).sort((x, y) => y[1].length - x[1].length)[0];
+      if (hit) out[rel] = hit[0];
+    }
+    return Object.keys(out).length ? out : null;
   }
   function learnCatalog(j) {
     const fc = j && j.fieldConfigs, lists = j && j.lists;
@@ -935,18 +952,30 @@
       if (root && a === root) continue; // the item itself is added, not edited
       const f = { a, r: c.fieldRef, t: c.dataType, n: c.displayName || a.split('.').pop() };
       if (c.listRef) { f.l = c.listRef; need.add(c.listRef); }
-      else if (root === 'flowchartTreatments.treatments') { const k = treatList(lists, a.slice(root.length + 1)); if (k) { f.l = k; need.add(k); } }
+      else if (root === 'flowchartTreatments.treatments') { const k = treatList(lists, a.slice(root.length + 1)); if (k) { f.l = k.l; need.add(k.l); if (k.lm && k.lm !== k.l) { f.lm = k.lm; need.add(k.lm); } if (k.la && k.la !== k.l) { f.la = k.la; need.add(k.la); } } }
       if (c.constraints && typeof c.constraints === 'object' && Object.keys(c.constraints).length) f.c = c.constraints;
       if (root) f.i = root;
       fields.push(f);
     }
     const out = {};
+    // ESO's treatment list says of each treatment what its own screen needs to know (seen 2026-12-02): its category on the Flowchart
+    // (treatmentCategory), and a true/false for each field its form shows (dose, pressure, peep, successful, placedAt...)
+    const NOT_FIELDS = /^(isMedication|isAgencyActive|isTracked|bvm|chem7|hh|lab|generalInformation|performedByAnotherUnit|priorToArrival|administeredByAnotherUnit)$/;
+    const own = {};
+    for (const x of ((lists['UDL.FLOWCHARTTREATMENTREGISTRY'] || {}).values || [])) {
+      if (!x || x.itemId == null || typeof x.treatmentCategory !== 'string') continue;
+      const o = { cat: x.treatmentCategory, ff: Object.keys(x).filter(k => x[k] === true && !NOT_FIELDS.test(k)) };
+      if (x.isAgencyActive === false) o.off = true;
+      if (!x.isMedication) { const ls = treatOwnLists(lists, x.itemName); if (ls) { o.ls = ls; for (const k of Object.values(ls)) need.add(k); } }
+      own[x.itemId] = o;
+    }
     for (const ref of need) {
       const l = lists[ref]; if (!l || !Array.isArray(l.values)) continue;
       out[ref] = l.values.filter(x => x && x.itemId != null).map(x => {
         const e = { id: x.itemId, n: x.itemName || (x.lastName || x.firstName ? `${x.lastName || ''}, ${x.firstName || ''}`.replace(/^, |, $/g, '') : String(x.itemId)) };
         if (x.parentItemId != null) e.p = x.parentItemId;
         if (x.isMedication) e.med = true;
+        if (ref === 'UDL.FLOWCHARTTREATMENTREGISTRY' && own[x.itemId]) Object.assign(e, own[x.itemId]);
         return e;
       });
     }

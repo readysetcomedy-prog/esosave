@@ -117,7 +117,7 @@ Entries carry `ph` (the tab they were entered under) and `at` (their time, which
 it has ended, when `quickTimeOptions` offers times across it and `stampFor` puts the chosen
 clock time on the stretch's own day, from `run.dates`). In the form `inputFor` is
 `quickInputFor`: `quickBubbles` gives a list of `BUBBLES` (12) or fewer as all bubbles, a longer
-one as what the tablet picked most (`quickPicked` / `quickLearned`, `quickMem.pick` by list) then
+one as what the agency picked most (`quickPicked` / `quickLearned`, the `pick` counts) then
 its top names (`quickTopNames`: the quick buttons' `CHIP_GROUPS` / `SINGLE_ROWS`, `TREAT_TOPS`,
 `SIGN_TOPS`, `PROTOCOL_TOPS`; found loosely by `quickTopFind`, since they only choose which of
 ESO's real choices show) plus More (`ed.quick.more`, `quickMoreTarget`); `quickShort` is a
@@ -146,18 +146,28 @@ none, the pain scale). `vitalNeeds` is what ESO's validation summary asked of a 
 2026-12-01: AVPU, GCS selection, respiration rate; with one pressure the other and the method;
 also "Additional Vitals Set required" on the run). `quickOrdinary` / `quickGcs15` set the usual
 findings by ESO's own names. A treatment's 241 fields are flat in the field list and most of
-its choice fields carry no list (their choices are the treatment's own, not learned yet):
-ESO's Flowchart has six categories (Airway, Critical Care, Defib/Cardio, IV Therapy,
-Medication, Other; captured 2026-12-02 with Airway's list and the forms of a medication and of
-CPAP, whose General box is provider, treatment by, agency, patient response, complication,
-medical control, physician). `quickTreatBody` offers the most used (`quickMem.use`, storage
-`qpcrMem`) and `TREAT_CATS` (`treatCat`: the med flag, `AIRWAY_NAMES`, else Other), shows
-`TREAT_FORMS` then `TREAT_GENERAL` and the rest under `TREAT_GROUPS`, leaves out choice fields
-without a list (`tappable`), offers the run's crew for `provider` (`runCrew`: a crew row's
-`itemId` is the value; ESO's crew row has no name, only `personnelId`, so the name comes from the
-agency's people in `facilityTypes.crew`; defaulting to the login by that id), and `quickTreatPick` starts a repeat from `quickMem.last`. In
-inject.js `treatList` gives a treatment's listless choice fields their list from the bundle's
-lists by key name and required choices (`TREAT_LISTS`). `S.bundleShape` (in a
+its choice fields carry no list. ESO's treatment list (`UDL.FLOWCHARTTREATMENTREGISTRY`, seen
+2026-12-02) says of each treatment its Flowchart category (`treatmentCategory`: Airway, Critical
+Care, Defib/Cardio, IV Therapy, Medication, Other), whether the agency uses it
+(`isAgencyActive`) and a true/false for each field its form shows; `learnCatalog` keeps these on
+the list entry as `cat`, `off` and `ff`, and `ls` (the procedure's own site, size and device
+lists, found by its name: `treatOwnLists`, SL.IVTHERAPYSITE). `treatList` gives the General
+box's listless choice fields their lists: `l` the general one, `lm` a medication's, `la` an
+airway procedure's (SL.GENERALPATIENTRESPONSE / SL.MEDICATIONSPATIENTRESPONSE and so on);
+`treatField` picks the one for the treatment at hand wherever the field is drawn or set
+(`fieldRow`, `fieldDef`). Which list ESO's screen really uses per kind, and that site/size/device
+hold the list item's id, are read from list names, not yet from a saved run: confirm from a
+capture. `quickTreatBody` offers the agency's twelve most used (`quickMost`) and `treatCats`,
+then the `ff` fields (`TREAT_FIRST` of them, the rest under `TREAT_GROUPS`; `TREAT_FORMS` when a
+list was learned before `ff`), then `TREAT_GENERAL`; leaves out choice fields without a list
+(`tappable`); offers the run's crew for `provider` (`runCrew`: a crew row's `itemId` is the
+value; ESO's crew row has no name, only `personnelId`, so the name comes from the agency's
+people in `facilityTypes.crew`; defaulting to the login by that id). A new treatment starts
+blank (the owner's rule: nothing carried over from the last one; Copy does that). Used most is
+the agency's: `quickCount` adds to `quickUse.delta` (storage `qpcrUse`), `usePush` adds the
+delta to the person's own row `__use__:<person id>` in the settings table (`{ use: { list: {
+id: n } }, pick: { list: { id: n } } }`), `usePull` sums everyone's rows into `base` when the
+form opens. `S.bundleShape` (in a
 capture's `pageSide`) records the configuration bundle's top-level keys and raw registry
 entries, to learn how ESO ties a treatment to its fields and lists. The owner's rule for this form: fewer questions, less on
 the page, no scrolling where it can be helped; ask nothing that is known or does not apply. Locks are not applied there (`lockedHere`). The draft is
@@ -188,7 +198,9 @@ and the session token (`S.xsrf`), and keeps request and response text only for r
 errors. When debugging something on ESO's page, ask for a capture rather than outer HTML.
 A Quick PCR draft is run data and stays on the device. A template made from a run is saved to
 the templates table only when the medic presses Save, after the review screen.
-Only the open settings go to the table (`supabase/esosave_users.sql`); which runs a login may see
+Only the open settings go to the table (`supabase/esosave_users.sql`), and the `__use__:` rows
+(counts of which list choices are picked in the Quick PCR, by person: no run, no patient; the
+owner asked for these to be the agency's, 2026-12-02); which runs a login may see
 is decided on the tablet from each run's crew list. Recorded runs, signature images, field definitions, the emailed
 map and the Not sent list never do. The Supabase Management token lives in `.env.local`
 (gitignored) and is never committed; the anon key in `content.js` is public by design.

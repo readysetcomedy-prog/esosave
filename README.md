@@ -94,8 +94,8 @@ to bad signal or a hung page.
   locked. A run recorded on a tablet is its crew's: the Runs panel lists a run for any login on its
   personnel list (the login's agency person id against the crew's), so a partner added to the run
   sees it too and nobody else does; held changes still push whoever is signed in. Only those
-  settings go to the table (`supabase/esosave_users.sql`), never a run nor which runs were
-  worked; with no signal the tablet's copy stands and the row is written when signal returns.
+  settings go to the table (`supabase/esosave_users.sql`), and the Quick PCR's counts of which
+  choices are picked most; never a run nor which runs were worked; with no signal the tablet's copy stands and the row is written when signal returns.
 - **Crew roles.** On the Incident tab every role (Lead Scene, Lead Trans, Drv Resp, Drv Trans,
   Other Scene, Other Trans, Other) sits above each crew member. A tap does what a finger would:
   opens the member, opens Roles, ticks the role, OK, OK. A second tap takes the role back out.
@@ -228,17 +228,20 @@ to bad signal or a hung page.
   at 10). What ESO's validation asks of every vital (AVPU, the Glasgow scores, a respiration
   rate, and with one pressure the other and the method) is outlined in red until it is there or
   marked unable to obtain, and a vital still missing some is red on the tab. A treatment starts
-  with what was done: the ones given most on this tablet first, one tap each, then ESO's own
-  categories (Medication, Airway, Other; Critical Care, Defib/Cardio and IV Therapy are under
-  Other until ESO's grouping is learned), each opening its list to search and tap. A treatment
-  picked again starts from how it was last given (dose, measure, route; kept on the device, no
-  patient in it), and who did it is the medic signed in when they are on the run's crew. Then
-  only what ESO's own screen shows for it: dose, measure and route for a medication; pressure,
-  flow rate, PEEP and FiO₂ for CPAP; Successful for another procedure; then who did it, the
-  patient's response, complications, medical control and comments, with the rest behind a few
-  named groups. A choice ESO's field list names no list for is found among ESO's lists where it
-  can be (the response, medical control, complications); one that cannot (a site, a size, a
-  device) is not offered. Entries are named by their number ("Vital 2", "Treatment 1 ·
+  with what was done: the twelve the agency gives most first, one tap each (the thirteenth falls
+  off), then every one of ESO's own categories as its Flowchart has them (Airway, Critical Care,
+  Defib/Cardio, IV Therapy, Medication, Other; ESO's treatment list names each treatment's
+  category), each opening its list to search and tap. A new treatment starts blank, however the
+  last one of its kind was given (a copy is the button for that); who did it is the medic signed
+  in when they are on the run's crew. Then only what ESO's own list says that treatment's form
+  shows (dose, measure and route for a medication; pressure, flow rate, PEEP and FiO₂ for CPAP;
+  Successful and a site for an IV), then who did it, the patient's response, complications,
+  medical control and comments. **Used most** is the agency's: every pick of a treatment, and of
+  a choice from a long list, is counted in the settings table in a row of the medic's own (which
+  choice of which of ESO's lists, how many times; nothing of the run or the patient), and every
+  tablet shows the sum. A choice ESO's field list names no list for is found among ESO's lists
+  where it can be (the response, medical control and complications, a medication's or an airway
+  procedure's own; a procedure's own site, size and device); one that cannot is not offered. Entries are named by their number ("Vital 2", "Treatment 1 ·
   Oxygen"), on the tab and where a copy is offered; the Glasgow scores are numbers with a word
   above each; what only matters once something else is entered (a method, a rhythm) shows only
   then; a pediatric score is not shown for an adult, and with no injury the injury findings and

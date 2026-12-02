@@ -2912,6 +2912,9 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await fetch(T.base + '/__db_tpl_reset', { method: 'POST' });
   await featuresOn();
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+  // what another medic of the agency has given, in the table: this tablet's "used most" is the agency's
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__use__:person-2', settings: { use: { 'UDL.FLOWCHARTTREATMENTREGISTRY': { 1417: 5 } }, pick: {} } }) });
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__use__:person-1', settings: { use: {}, pick: {} } }) });
   const id = await freshRun();
   await featuresReached();
   await app(() => { for (const [k, v] of [['dispatched', '14:02'], ['onScene', '14:11'], ['departScene', '14:29']]) window.app.edit('incident', `incident.incidentTimes.${k}Time`, `09/15/2026 ${v}:00`, 'datetime'); });
@@ -3066,9 +3069,10 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => /History: Hypertension, COPD/.test((await tw('.qhead .chips')) || ''), { label: 'one line for the history' });
   // a treatment: a medication or a procedure first, then only what goes with it
   await twClick('[data-qadd="flowchartTreatments.treatments"]');
-  await waitFor(() => twHas('.qcard [data-treatcat="med"]'), { label: 'what was done?' });
-  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatcat]')).map(b => b.textContent)), ['Medication', 'Other'], 'ESO\'s categories that have something in them');
-  await twClick('.qcard [data-treatcat="med"]');
+  await waitFor(() => twHas('.qcard [data-treatmost] [data-treatid]'), { label: 'what was done?' });
+  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatmost] [data-treatid]')).map(b => b.textContent)), ['Aspirin'], 'used most across the agency, though never on this tablet');
+  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatcat]')).map(b => b.textContent)), ['Airway', 'IV Therapy', 'Medication'], 'ESO\'s own categories, as its list names them; one with nothing the agency uses is not there');
+  await twClick('.qcard [data-treatcat="Medication"]');
   await waitFor(() => twHas('[data-qmore] [data-moreid]'), { label: 'the medications' });
   assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-qmore] [data-moreid]')).map(b => b.textContent)), ['Aspirin', 'Oxygen'], 'medications only');
   await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-qmore] [data-moreid]')).find(b => b.textContent === 'Oxygen').click());
@@ -3090,19 +3094,37 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(() => twHas('.qmodal [data-copyitem]'), { label: 'copy a treatment?' });
   assert.match(await tw('.qmodal .tpl .tn'), /^Treatment 1 · Oxygen/);
   await twClick('.qmodal [data-newitem]');
-  // what is given most on this tablet is one tap, and starts from how it was last given
+  // what is given most is one tap, the agency's count and this tablet's together; a new one starts blank, whatever the last one held
   await waitFor(() => twHas('.qcard [data-treatmost] [data-treatid]'), { label: 'used most' });
-  assert.equal(await tw('.qcard [data-treatmost] [data-treatid]'), 'Oxygen');
-  await twClick('.qcard [data-treatmost] [data-treatid]');
-  await waitFor(async () => (await twHas('.qcard ' + rowSel('4|dose') + ' [data-in]')) && (await val('.qcard ' + rowSel('4|dose') + ' [data-in]')) === '15', { label: 'the dose it was last given at' });
-  assert.equal((await draft()).items[4].fields.doseUnitId.v, 9001, 'and its measure');
+  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatmost] [data-treatid]')).map(b => b.textContent)), ['Aspirin', 'Oxygen']);
+  await twClickText('.qcard [data-treatmost] [data-treatid]', 'Oxygen');
+  await waitFor(() => twHas('.qcard ' + rowSel('4|dose') + ' [data-in]'), { label: 'its form' });
+  assert.equal(await val('.qcard ' + rowSel('4|dose') + ' [data-in]'), '', 'no dose carried over');
+  assert.deepEqual(Object.keys((await draft()).items[4].fields).sort(), ['flowchartTreatmentRegistryId', 'provider'], 'only what it is and who gave it');
+  // a medication's complications are the medications' own list
+  assert.deepEqual(await shEval((s) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard ' + s + ' [data-pill]')).map(b => b.textContent), rowSel('4|genInfoComplicationsMulti')), ['None', 'Nausea']);
   // a choice ESO's field list names no list for is found among ESO's lists; one that cannot be found is not offered
   assert.deepEqual(await shEval((s) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard ' + s + ' [data-pill]')).map(b => b.textContent), rowSel('4|patientResponse')), ['Improved', 'Unchanged', 'Worse']);
   assert.ok(!(await twHas('.qcard ' + rowSel('4|site'))), 'no box to type a choice into');
   await twClick('.qcard [data-remove]');
   await waitFor(async () => (await draft())?.items?.length === 4, { label: 'removed' });
-  // what was picked before comes first the next time (the route this tablet uses most)
-  assert.ok((await T.storage()).qpcrMem.pick['UDL.AGENCYFLOWCHARTMEDICATIONROUTE'][9615] >= 1);
+  // a procedure: the form is what ESO's list says it shows, with the procedure's own site list and the general complications
+  await twClick('[data-qadd="flowchartTreatments.treatments"]');
+  await waitFor(() => twHas('.qmodal [data-newitem]'), { label: 'copy or new' });
+  await twClick('.qmodal [data-newitem]');
+  await waitFor(() => twHas('.qcard [data-treatcat="IV Therapy"]'), { label: 'the categories' });
+  await twClick('.qcard [data-treatcat="IV Therapy"]');
+  await waitFor(() => twHas('[data-qmore] [data-moreid]'), { label: 'the category\'s treatments' });
+  await twClick('[data-qmore] [data-moreid]');
+  await waitFor(() => twHas('.qcard ' + rowSel('4|site') + ' [data-pill]'), { label: 'the IV\'s own sites' });
+  assert.deepEqual(await shEval((s) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard ' + s + ' [data-pill]')).map(b => b.textContent), rowSel('4|site')), ['Antecubital-Left', 'Antecubital-Right', 'Hand-Left']);
+  assert.ok(await twHas('.qcard ' + rowSel('4|successful')) && !(await twHas('.qcard ' + rowSel('4|dose'))) && !(await twHas('.qcard ' + rowSel('4|pressure'))), 'successful, and no dose or pressure: not on an IV\'s form');
+  assert.deepEqual(await shEval((s) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard ' + s + ' [data-pill]')).map(b => b.textContent), rowSel('4|genInfoComplicationsMulti')), ['None', 'Bleeding']);
+  await twClick('.qcard [data-remove]');
+  await waitFor(async () => (await draft())?.items?.length === 4, { label: 'removed' });
+  // the counts go to the table, a row for each person: which choices, how many times, nothing of the run
+  const useRow = await waitFor(async () => { const r = (await fetch(T.base + '/__db_dump').then(x => x.json())).find(x => x.name === '__use__:person-1'); return r && r.settings.use['UDL.FLOWCHARTTREATMENTREGISTRY']?.[1416] >= 2 && r.settings.pick['UDL.AGENCYFLOWCHARTMEDICATIONROUTE']?.[9615] >= 1 ? r : null; }, { label: 'the counts, in the table', timeout: 15000 });
+  assert.deepEqual(Object.keys(useRow.settings).sort(), ['pick', 'use']);
   // signs and symptoms, and the protocol: bubbles, all that apply; More lists every choice, to search and tap, with Done in view
   await twClick('[data-qadd="narrative.supportingSignsAndSymptomsEnhanced.signsAndSymptomsEnhanced"]');
   await waitFor(() => twHas('.qcard [data-listid]'), { label: 'the signs' });

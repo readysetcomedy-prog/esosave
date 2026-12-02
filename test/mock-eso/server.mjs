@@ -247,6 +247,8 @@ export function createMockEso() {
     'flowchartTreatments.treatments.comments': F('FLOWCHARTTREATMENTCOMMENTS', 'string', 'Comments'),
     'flowchartTreatments.treatments.patientResponse': F('FLOWCHARTTREATMENTPATIENTRESPONSE', 'singleselect', 'Patient Response'),
     'flowchartTreatments.treatments.site': F('FLOWCHARTTREATMENTSITE', 'singleselect', 'Site'),
+    'flowchartTreatments.treatments.pressure': F('FLOWCHARTTREATMENTPRESSURE', 'number', 'Pressure'),
+    'flowchartTreatments.treatments.genInfoComplicationsMulti': F('FLOWCHARTTREATMENTGENINFOCOMPLICATIONSMULTI', 'multiselect', 'Complication'),
     'flowchartTreatments.treatments.successful': F('FLOWCHARTTREATMENTSUCCESSFUL', 'boolean', 'Successful'),
     'flowchartTreatments.treatments.routeId': F('FLOWCHARTTREATMENTROUTEID', 'singleselect', 'Route', 'UDL.FLOWCHARTROUTE'),
     'flowchartTreatments.treatments.provider': F('FLOWCHARTTREATMENTPROVIDER', 'singleselect', 'Provider'), // no list of its own: ESO offers the run's crew
@@ -320,7 +322,17 @@ export function createMockEso() {
     'SL.BILLING_RESPONSE_URGENCY': V([[7601, 'Immediate'], [7602, 'Non-Immediate']]),
     'SL.BILLING_WASINJURYWORKRELATED': V([[7611, 'Yes'], [7612, 'No'], [7613, 'Unknown']]),
     'UDL.AGENCYFLOWCHARTMEDICATIONROUTE': { values: ['Auto Injector', 'Blow-By', 'Buccal', 'BVM', 'CPAP', 'Endotracheal Tube (ET)', 'Gastrostomy Tube', 'Inhalation', 'Intraarterial', 'Intradermal', 'Intramuscular (IM)', 'Intranasal', 'Intraocular', 'Intraosseous (IO)', 'Intravenous (IV)', 'Nasal Cannula', 'Oral', 'Sublingual'].map((n, i) => ({ itemId: 9600 + i, itemName: n })) },
-    'UDL.FLOWCHARTTREATMENTREGISTRY': { values: [{ itemId: 1416, itemName: 'Oxygen', isMedication: true }, { itemId: 1417, itemName: 'Aspirin', isMedication: true }, { itemId: 1418, itemName: 'IV Therapy', isMedication: false }] },
+    // each treatment says its category and, true or false, each field its form shows (ESO's own list, seen 2026-12-02)
+    'UDL.FLOWCHARTTREATMENTREGISTRY': { values: [
+      { itemId: 1416, itemName: 'Oxygen', isMedication: true, treatmentCategory: 'Medication', isAgencyActive: true, generalInformation: true, comments: true, dose: true, successful: false, pressure: false },
+      { itemId: 1417, itemName: 'Aspirin', isMedication: true, treatmentCategory: 'Medication', isAgencyActive: true, generalInformation: true, comments: true, dose: true, successful: false, pressure: false },
+      { itemId: 1418, itemName: 'IV Therapy', isMedication: false, treatmentCategory: 'IV Therapy', isAgencyActive: true, generalInformation: true, comments: true, dose: false, successful: true, pressure: false },
+      { itemId: 1419, itemName: 'CPAP', isMedication: false, treatmentCategory: 'Airway', isAgencyActive: true, generalInformation: true, comments: true, dose: false, successful: true, pressure: true },
+      { itemId: 1420, itemName: 'Leeches', isMedication: false, treatmentCategory: 'Other', isAgencyActive: false, generalInformation: true, comments: true, dose: false, successful: true, pressure: false },
+    ] },
+    'SL.IVTHERAPYSITE': V([[9701, 'Antecubital-Left'], [9702, 'Antecubital-Right'], [9703, 'Hand-Left']]),
+    'SL.GENERALCOMPLICATIONS': V([[9711, 'None'], [9712, 'Bleeding']]),
+    'SL.MEDICATIONSCOMPLICATIONS': V([[9721, 'None'], [9722, 'Nausea']]),
     'UDL.AGENCYFLOWCHARTMEDICATIONMEASURE': { values: [{ itemId: 9001, itemName: 'L/min', parentItemId: 1416 }, { itemId: 9002, itemName: 'mg', parentItemId: 1417 }, { itemId: 9003, itemName: 'Micrograms per Kilogram per Minute (mcg/kg/min)', parentItemId: 1417 }] },
     'UDL.FLOWCHARTROUTE': { values: [{ itemId: 9101, itemName: 'Nasal Cannula' }, { itemId: 9102, itemName: 'Oral' }] },
     'SL.PRIMARYIMPRESSION': V([[500, 'Chest Pain'], [501, 'Abdominal Pain'], [502, 'Weakness'], [503, 'Stroke']]),
@@ -458,7 +470,8 @@ export function createMockEso() {
         const eq = /^eq\.(.*)$/.exec(u.searchParams.get('name') || '');
         const pq = /^eq\.(.*)$/.exec(u.searchParams.get('person_id') || '');
         const byPid = pq ? [...dbUsers.values()].find(r => r.person_id === pq[1]) : null;
-        if (req.method === 'GET') return send(200, pq ? [byPid].filter(Boolean) : eq ? [dbUsers.get(eq[1])].filter(Boolean) : [...dbUsers.values()]);
+        const like = /^like\.(.*)\*$/.exec(u.searchParams.get('name') || '');
+        if (req.method === 'GET') return send(200, pq ? [byPid].filter(Boolean) : eq ? [dbUsers.get(eq[1])].filter(Boolean) : like ? [...dbUsers.values()].filter(r => String(r.name).startsWith(like[1])) : [...dbUsers.values()]);
         const b = JSON.parse(body || '{}');
         if (req.method === 'PATCH' && pq) {
           if (!byPid) return send(200, []);
