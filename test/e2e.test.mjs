@@ -3038,6 +3038,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // a treatment: a medication or a procedure first, then only what goes with it
   await twClick('[data-qadd="flowchartTreatments.treatments"]');
   await waitFor(() => twHas('.qcard [data-treatcat="med"]'), { label: 'what was done?' });
+  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatcat]')).map(b => b.textContent)), ['Medication', 'Other'], 'ESO\'s categories that have something in them');
   await twClick('.qcard [data-treatcat="med"]');
   await waitFor(() => twHas('[data-qmore] [data-moreid]'), { label: 'the medications' });
   assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-qmore] [data-moreid]')).map(b => b.textContent)), ['Aspirin', 'Oxygen'], 'medications only');
@@ -3053,9 +3054,17 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(() => twHas('.qmodal [data-copyitem]'), { label: 'copy a treatment?' });
   assert.match(await tw('.qmodal .tpl .tn'), /^Treatment 1 · Oxygen/);
   await twClick('.qmodal [data-newitem]');
-  await waitFor(() => twHas('.qcard [data-treatcat="proc"]'), { label: 'a blank one' });
-  await twClick('.qcard [data-qact=closeitem]');
-  await waitFor(async () => (await draft())?.items?.length === 4, { label: 'the empty one is gone' });
+  // what is given most on this tablet is one tap, and starts from how it was last given
+  await waitFor(() => twHas('.qcard [data-treatmost] [data-treatid]'), { label: 'used most' });
+  assert.equal(await tw('.qcard [data-treatmost] [data-treatid]'), 'Oxygen');
+  await twClick('.qcard [data-treatmost] [data-treatid]');
+  await waitFor(async () => (await twHas('.qcard ' + rowSel('4|dose') + ' [data-in]')) && (await val('.qcard ' + rowSel('4|dose') + ' [data-in]')) === '15', { label: 'the dose it was last given at' });
+  assert.equal((await draft()).items[4].fields.doseUnitId.v, 9001, 'and its measure');
+  // a choice ESO's field list names no list for is found among ESO's lists; one that cannot be found is not offered
+  assert.deepEqual(await shEval((s) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard ' + s + ' [data-pill]')).map(b => b.textContent), rowSel('4|patientResponse')), ['Improved', 'Unchanged', 'Worse']);
+  assert.ok(!(await twHas('.qcard ' + rowSel('4|site'))), 'no box to type a choice into');
+  await twClick('.qcard [data-remove]');
+  await waitFor(async () => (await draft())?.items?.length === 4, { label: 'removed' });
   // the last stretch has vitals and treatments too; a new vital offers a copy; its stretch is still open, so its time is now
   await twClick('[data-step="3"]');
   await waitFor(() => twHas('.qq[data-q="handoff"]'), { label: 'destination' });

@@ -125,9 +125,16 @@ none, the pain scale). `vitalNeeds` is what ESO's validation summary asked of a 
 also "Additional Vitals Set required" on the run). `quickOrdinary` / `quickGcs15` set the usual
 findings by ESO's own names. A treatment's 241 fields are flat in the field list and most of
 its choice fields carry no list (their choices are the treatment's own, not learned yet):
-`quickTreatBody` asks medication or procedure (`e.med`), shows `TREAT_MED` / `TREAT_COMMON`
-first and the rest under `TREAT_GROUPS`, leaves out choice fields without a list (`tappable`),
-and offers the run's crew for `provider` (a crew row's `itemId`). `S.bundleShape` (in a
+ESO's Flowchart has six categories (Airway, Critical Care, Defib/Cardio, IV Therapy,
+Medication, Other; captured 2026-12-02 with Airway's list and the forms of a medication and of
+CPAP, whose General box is provider, treatment by, agency, patient response, complication,
+medical control, physician). `quickTreatBody` offers the most used (`quickMem.use`, storage
+`qpcrMem`) and `TREAT_CATS` (`treatCat`: the med flag, `AIRWAY_NAMES`, else Other), shows
+`TREAT_FORMS` then `TREAT_GENERAL` and the rest under `TREAT_GROUPS`, leaves out choice fields
+without a list (`tappable`), offers the run's crew for `provider` (a crew row's `itemId`,
+defaulting to the login), and `quickTreatPick` starts a repeat from `quickMem.last`. In
+inject.js `treatList` gives a treatment's listless choice fields their list from the bundle's
+lists by key name and required choices (`TREAT_LISTS`). `S.bundleShape` (in a
 capture's `pageSide`) records the configuration bundle's top-level keys and raw registry
 entries, to learn how ESO ties a treatment to its fields and lists. The owner's rule for this form: fewer questions, less on
 the page, no scrolling where it can be helped; ask nothing that is known or does not apply. Locks are not applied there (`lockedHere`). The draft is

@@ -211,11 +211,17 @@ to bad signal or a hung page.
   at 10). What ESO's validation asks of every vital (AVPU, the Glasgow scores, a respiration
   rate, and with one pressure the other and the method) is outlined in red until it is there or
   marked unable to obtain, and a vital still missing some is red on the tab. A treatment starts
-  with what was done, **A medication** or **A procedure**, chosen from ESO's list of that kind;
-  then only what goes with it shows (dose, measure, route and indications for a medication; who
-  did it, from the crew on the run; response, complications, comments), with the rest behind a
-  few named groups. Choice fields whose choices are the treatment's own (a site, a size, a
-  device) are not offered yet. Entries are named by their number ("Vital 2", "Treatment 1 ·
+  with what was done: the ones given most on this tablet first, one tap each, then ESO's own
+  categories (Medication, Airway, Other; Critical Care, Defib/Cardio and IV Therapy are under
+  Other until ESO's grouping is learned), each opening its list to search and tap. A treatment
+  picked again starts from how it was last given (dose, measure, route; kept on the device, no
+  patient in it), and who did it is the medic signed in when they are on the run's crew. Then
+  only what ESO's own screen shows for it: dose, measure and route for a medication; pressure,
+  flow rate, PEEP and FiO₂ for CPAP; Successful for another procedure; then who did it, the
+  patient's response, complications, medical control and comments, with the rest behind a few
+  named groups. A choice ESO's field list names no list for is found among ESO's lists where it
+  can be (the response, medical control, complications); one that cannot (a site, a size, a
+  device) is not offered. Entries are named by their number ("Vital 2", "Treatment 1 ·
   Oxygen"), on the tab and where a copy is offered; the Glasgow scores are numbers with a word
   above each; what only matters once something else is entered (a method, a rhythm) shows only
   then; a pediatric score is not shown for an adult, and with no injury the injury findings and

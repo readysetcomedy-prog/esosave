@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.45';
+  const VERSION = '0.15.46';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -856,6 +856,7 @@
         treatmentLists: Object.keys(lists).filter(k => /FLOWCHART|TREATMENT/i.test(k)).map(k => `${k} (${vals(k).length})`),
         registry: reg.filter(x => x && x.isMedication).slice(0, 2).concat(reg.filter(x => x && !x.isMedication).slice(0, 10)).map(cut),
         registryNames: reg.filter(x => x && !x.isMedication).map(x => x.itemName),
+        listKeys: Object.keys(lists).map(k => `${k} (${vals(k).length})`),
       };
     } catch (e) { /* only for a capture */ }
     S.facilities = {
@@ -905,6 +906,17 @@
     'patient.patientMedicalHistories': 'history', 'patient.patientAllergies': 'allergy', 'patient.patientMedications': 'medication', 'patient.patientPersonalItems': 'belonging',
     'narrative.supportingSignsAndSymptomsEnhanced.signsAndSymptomsEnhanced': 'sign', 'narrative.clinicalImpression.protocolsUsed.items': 'protocol', 'patient.patientImmunizations.items': 'immunization',
   };
+  const TREAT_LISTS = { patientResponse: [/PATIENT_?RESPONSE/i, ['Improved', 'Unchanged', 'Worse']], medicalControl: [/MEDICAL_?CONTROL/i, ['Protocol', 'On-Scene']], genInfoComplicationsMulti: [/COMPLICATION/i, ['None']], modifiedBorgScale: [/BORG/i, []] };
+  function treatList(lists, rel) {
+    const spec = TREAT_LISTS[rel]; if (!spec || !lists) return null;
+    const names = (k) => (lists[k] && Array.isArray(lists[k].values) ? lists[k].values : []).map(x => x && x.itemName);
+    const holds = (k) => spec[1].every(n => names(k).includes(n));
+    let keys = Object.keys(lists).filter(k => spec[0].test(k) && holds(k));
+    if (keys.length > 1) { const pref = keys.filter(k => /FLOWCHART|GENINFO/i.test(k)); if (pref.length) keys = pref; }
+    // no list by that name: the one list that is exactly those choices
+    if (!keys.length && spec[1].length > 1) keys = Object.keys(lists).filter(k => holds(k) && names(k).length <= spec[1].length + 2);
+    return keys.length === 1 ? keys[0] : null;
+  }
   function learnCatalog(j) {
     const fc = j && j.fieldConfigs, lists = j && j.lists;
     if (!fc || typeof fc !== 'object') return;
@@ -923,6 +935,7 @@
       if (root && a === root) continue; // the item itself is added, not edited
       const f = { a, r: c.fieldRef, t: c.dataType, n: c.displayName || a.split('.').pop() };
       if (c.listRef) { f.l = c.listRef; need.add(c.listRef); }
+      else if (root === 'flowchartTreatments.treatments') { const k = treatList(lists, a.slice(root.length + 1)); if (k) { f.l = k; need.add(k); } }
       if (c.constraints && typeof c.constraints === 'object' && Object.keys(c.constraints).length) f.c = c.constraints;
       if (root) f.i = root;
       fields.push(f);

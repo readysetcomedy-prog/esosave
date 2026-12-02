@@ -3928,7 +3928,7 @@
     if (m.root) { const kind = catalog.items[m.root], kf = memberFields(m.root).find(x => x.rel === ITEM_KEY[kind]); if (!kf) return null; return { title: ITEM_NAMES[kind] || kind, entries: listOf(kf.l), multi: true, has: (id) => quickListHas(m.root, id), toggle: (id) => quickListToggle(m.root, id) }; }
     const d = fieldDef(m.key); if (!d || !d.f.l) return null;
     const multi = d.f.t === 'multiselect';
-    if (m.med !== undefined) return { title: m.med ? 'Medications' : 'Procedures', entries: listOf(d.f.l).filter(e => !!e.med === m.med), multi: false, has: (id) => { const c = d.get(); return !!c && String(c.v) === String(id); }, toggle: (id) => { const it = ed.items[Number(m.key.split('|')[0])]; if (it) { const keep = it.fields[ITEM_KEY.treatment]; if (!keep || String(keep.v) !== String(id)) it.fields = {}; } d.set({ r: d.f.r, t: d.f.t, v: id, l: d.f.l }); } };
+    if (m.cat) return { title: (TREAT_CATS.find(([c]) => c === m.cat) || [])[1] || 'Treatments', entries: listOf(d.f.l).filter(e => treatCat(e) === m.cat), multi: false, has: (id) => { const c = d.get(); return !!c && String(c.v) === String(id); }, toggle: (id) => { const it = ed.items[Number(m.key.split('|')[0])]; if (it) quickTreatPick(it, id); } };
     const cur = () => { const c = d.get(); return c ? (Array.isArray(c.v) ? c.v : [c.v]) : []; };
     const put = (v) => { if (v == null || (Array.isArray(v) && !v.length)) d.set(null); else d.set({ r: d.f.r, t: d.f.t, v, l: d.f.l }); };
     return { title: d.f.n, entries: entriesFor(d.f, m.key), multi, has: (id) => cur().map(String).includes(String(id)),
@@ -4088,28 +4088,63 @@
   const TREAT_MED = /^(dose|measure|doseUnitId|route|routeId|indicationsForGiving|indicationForGivingIds)$/;
   const TREAT_COMMON = /^(provider|successful|patientResponse|responseId|complications|genInfoComplicationsMulti|priorToArrival|comments)$/;
   const TREAT_REST = /^(medication|medicalControl|physician|treatmentBy|agency|movedTo|indication|reason|modifiedBorgScale|pertinentNegative|pertinentNegativeReasons|stopTime|thirdPartyDataImportId|treatmentDate)$/;
-  // a choice field ESO's field list gives no choices for cannot be tapped (its choices are the treatment's own, not learned yet): it is left for ESO
+  // ESO's own categories on its Flowchart (Airway, Critical Care, Defib/Cardio, IV Therapy, Medication, Other). Medication is the
+  // list's own flag; Airway is ESO's list as captured 2026-12-02; the other three are not told apart yet and go under Other.
+  const AIRWAY_NAMES = ['Advanced Ventilator Management', 'Back Blows', 'BiPAP/VPAP', 'Chest Thrusts', 'CPAP', 'Cricoid Pressure', 'Endotracheal Tube Monitoring', 'ETCO2 Digital Capnography', 'ETI Verification', 'Heimlich Maneuver', 'High Flow Nasal Cannula', 'iGEL', 'Magill Forcep', 'Manual Airway', 'Manual Ventilation (BVM)', 'Nasogastric Tube', 'Nasotracheal Intubation', 'Needle Cricothyroidotomy', 'NPA', 'OPA', 'Orogastric Tube', 'Orotracheal Intubation', 'Oxygen', 'PEEP', 'Pleural Decompression', 'Sedation Assist Intubation(SAI)', 'Simple Thoracostomy', 'Suction', 'Surgical Cricothyroidotomy', 'Tracheostomy Care', 'Tracheostomy Tube Replacement', 'Ventilator', 'Ventilator Care/Adjustment'].map(n => n.toLowerCase());
+  const TREAT_CATS = [['med', 'Medication'], ['airway', 'Airway'], ['other', 'Other']];
+  const treatCat = (e) => e.med ? 'med' : AIRWAY_NAMES.includes(String(e.n).trim().toLowerCase()) ? 'airway' : 'other';
+  // what ESO's own screen shows for a treatment besides its General box (seen for a medication and for CPAP); for any other procedure, Successful
+  const TREAT_FORMS = { med: ['dose', 'measure', 'doseUnitId', 'route', 'routeId'], cpap: ['pressure', 'flowRate', 'peep', 'fiO2', 'successful'], proc: ['successful'] };
+  const TREAT_GENERAL = ['provider', 'patientResponse', 'responseId', 'genInfoComplicationsMulti', 'medicalControl', 'comments'];
+  // what this tablet's medics give most, and how they last gave each, so a repeat is a tap or two (kept on the device, no patient in it)
+  let quickMem = { use: {}, last: {} };
+  sget('qpcrMem').then(st => { if (st.qpcrMem && typeof st.qpcrMem === 'object') quickMem = { use: st.qpcrMem.use || {}, last: st.qpcrMem.last || {} }; });
+  const TREAT_KEEP = /^(dose|measure|doseUnitId|route|routeId|medicalControl|pressure|flowRate|peep|fiO2)$/; // what a repeat starts with
+  function quickTreatPick(it, id) {
+    const key = ITEM_KEY.treatment, members = memberFields(it.root), kf = members.find(m => m.rel === key);
+    const e = listOf(kf.l).find(x => String(x.id) === String(id)); if (!e) return;
+    if (it.fields[key] && String(it.fields[key].v) === String(e.id)) return;
+    it.fields = { [key]: { r: kf.r, t: kf.t, v: e.id, l: kf.l } };
+    const last = quickMem.last[e.id] || {};
+    for (const [rel, f] of Object.entries(last)) if (TREAT_KEEP.test(rel) && members.some(m => m.rel === rel)) it.fields[rel] = JSON.parse(JSON.stringify(f));
+    // who did it: the medic signed in, when they are on the run's crew
+    const prov = members.find(m => m.rel === 'provider'); const crew = ((currentRun() || {}).crew) || [];
+    const me = user ? crew.find(c => String(c.name).trim().toLowerCase() === String(user).trim().toLowerCase()) : null;
+    if (prov && !prov.l && me) it.fields.provider = { r: prov.r, t: prov.t, v: me.itemId };
+    quickMem.use[e.id] = (quickMem.use[e.id] || 0) + 1; sset({ qpcrMem: quickMem });
+  }
+  function quickTreatRemember(it) {
+    const k = it.fields[ITEM_KEY.treatment]; if (!k) return;
+    const keep = {}; for (const [rel, f] of Object.entries(it.fields)) if (TREAT_KEEP.test(rel)) keep[rel] = f;
+    quickMem.last[k.v] = keep; sset({ qpcrMem: quickMem });
+  }
+  // a choice field ESO's field list gives no choices for cannot be tapped: it is left for ESO
   const tappable = (m) => !['singleselect', 'multiselect', 'pertinentNegative'].includes(m.t) || !!m.l || /^provider$/.test(m.rel);
   function quickTreatBody(it, i, fieldRow) {
     const F = it.fields || {}, mod = ed.quick.modal || {}, key = ITEM_KEY.treatment;
     const members = memberFields(it.root), kf = members.find(m => m.rel === key);
     if (!kf) return '';
-    const cur = F[key] ? listOf(kf.l).find(e => String(e.id) === String(F[key].v)) : null;
-    if (!cur) return `<div class="qq" style="border:0;padding:12px 0" data-treatpick><div class="qt">What was done?</div><div class="qa"><button type="button" class="bub" data-treatcat="med">A medication</button><button type="button" class="bub" data-treatcat="proc">A procedure</button></div></div>`;
-    const isMed = !!cur.med;
-    const rest = members.filter(m => m.rel !== key && tappable(m) && !/Date$|softDeleted/.test(m.rel));
+    const all = listOf(kf.l);
+    const cur = F[key] ? all.find(e => String(e.id) === String(F[key].v)) : null;
+    const small = 'style="padding:8px 14px;min-height:40px"';
+    if (!cur) {
+      // the ones given most on this tablet first, one tap each; then ESO's categories
+      const most = Object.entries(quickMem.use).sort((a, b) => b[1] - a[1]).map(([id]) => all.find(e => String(e.id) === String(id))).filter(Boolean).slice(0, 10);
+      return `<div data-treatpick>${most.length ? `<div class="qt" style="font-size:16px;margin:12px 0 8px">Used most</div><div class="qa" data-treatmost>${most.map(e => `<button type="button" class="bub" data-treatid="${esc(e.id)}">${esc(e.n)}</button>`).join('')}</div>` : ''}
+        <div class="qt" style="font-size:16px;margin:14px 0 8px">${most.length ? 'Or pick from' : 'What was done?'}</div><div class="qa">${TREAT_CATS.filter(([c]) => all.some(e => treatCat(e) === c)).map(([c, n]) => `<button type="button" class="bub" data-treatcat="${c}">${esc(n)}</button>`).join('')}</div></div>`;
+    }
+    const cat = treatCat(cur), form = TREAT_FORMS[cat === 'med' ? 'med' : String(cur.n).trim().toLowerCase() === 'cpap' ? 'cpap' : 'proc'];
+    const usable = members.filter(m => m.rel !== key && tappable(m) && !/Date$|softDeleted/.test(m.rel));
+    const pickOf = (rels) => rels.map(rel => usable.find(m => m.rel === rel)).filter(Boolean);
+    const first = pickOf(form), general = pickOf(TREAT_GENERAL);
     const row = (m) => fieldRow(m, F[m.rel], String(i));
-    const med = isMed ? rest.filter(m => TREAT_MED.test(m.rel)) : [];
-    const common = rest.filter(m => TREAT_COMMON.test(m.rel) && !(isMed && m.rel === 'successful'));
-    const order = ['dose', 'measure', 'doseUnitId', 'route', 'routeId', 'indicationsForGiving', 'indicationForGivingIds', 'provider', 'successful', 'patientResponse', 'responseId', 'complications', 'genInfoComplicationsMulti', 'priorToArrival', 'comments'];
-    const first = med.concat(common).sort((a, b) => order.indexOf(a.rel) - order.indexOf(b.rel));
-    const other = rest.filter(m => !first.includes(m) && !TREAT_MED.test(m.rel) && !TREAT_REST.test(m.rel));
+    const other = usable.filter(m => !first.includes(m) && !general.includes(m) && !TREAT_MED.test(m.rel) && !TREAT_REST.test(m.rel));
     const used = new Set();
     const sections = TREAT_GROUPS.map(([name, re]) => { const ms = other.filter(m => !used.has(m) && re.test(m.rel)); ms.forEach(m => used.add(m)); return [name, ms]; }).filter(([, ms]) => ms.length);
     const open = mod.tgroup || null;
-    return `<div class="qtime"><span class="muted" style="font-weight:700">${isMed ? 'Medication' : 'Procedure'}</span><button type="button" class="bub on" data-treatcat="${isMed ? 'med' : 'proc'}" style="padding:8px 14px;min-height:40px" title="Tap to change it">${esc(cur.n)}</button></div>
-      ${first.map(row).join('')}
-      <div class="qa" style="padding:12px 0 4px" data-treatmore><span class="muted" style="font-weight:700;align-self:center">More about it:</span>${sections.map(([name, ms]) => { const n = ms.filter(m => F[m.rel]).length; return `<button type="button" class="bub ${open === name ? 'on' : ''}" data-tgroup="${esc(name)}" style="padding:8px 14px;min-height:40px">${esc(name)}${n ? ` (${n})` : ''}</button>`; }).join('')}</div>
+    return `<div class="qtime"><span class="muted" style="font-weight:700">${esc((TREAT_CATS.find(([c]) => c === cat) || [])[1] || '')}</span><button type="button" class="bub on" data-treatcat="${cat}" ${small} title="Tap to change it">${esc(cur.n)}</button>${quickMem.last[cur.id] && Object.keys(quickMem.last[cur.id]).length ? '<span class="muted">started from how it was last given; change what is different</span>' : ''}</div>
+      ${first.map(row).join('')}${general.map(row).join('')}
+      ${sections.length ? `<div class="qa" style="padding:12px 0 4px" data-treatmore><span class="muted" style="font-weight:700;align-self:center">More about it:</span>${sections.map(([name, ms]) => { const n = ms.filter(m => F[m.rel]).length; return `<button type="button" class="bub ${open === name ? 'on' : ''}" data-tgroup="${esc(name)}" ${small}>${esc(name)}${n ? ` (${n})` : ''}</button>`; }).join('')}</div>` : ''}
       ${sections.filter(([name]) => name === open).map(([name, ms]) => `<div class="vg"><h4>${esc(name)}</h4><div>${ms.map(row).join('')}</div></div>`).join('')}`;
   }
   // "Vital 2", "Treatment 1 · Oxygen": an entry by its place among its kind, as it was entered
@@ -4178,6 +4213,7 @@
     const it = m && m.item != null ? ed.items[m.item] : null;
     if (it && !it.sent && quickEmpty(it)) { ed.items.splice(m.item, 1); qk.modal = null; return true; }
     if (it && !it.sent && TIMED.includes(it.kind) && !it.at && !force) return false;
+    if (it && !it.sent && it.kind === 'treatment') quickTreatRemember(it);
     qk.modal = null; return true;
   }
   // the run-level fields ESO's validation names (ref -> its message), and the entry fields it has named on a row
@@ -4286,7 +4322,8 @@
     W.querySelectorAll('[data-utobtn]').forEach(b => b.addEventListener('click', () => { const it = itemOf(b), rel = b.dataset.utobtn; if (!it) return; const m = qk.modal; m.utoOpen = m.utoOpen || {}; if (it.fields[rel]) { delete it.fields[rel]; m.utoOpen[rel] = false; } else m.utoOpen[rel] = !m.utoOpen[rel]; renderEditor(); }));
     W.querySelectorAll('[data-gcs15]').forEach(b => b.addEventListener('click', () => { const it = itemOf(b); if (it) quickGcs15(it); renderEditor(); }));
     W.querySelectorAll('[data-ordinary]').forEach(b => b.addEventListener('click', () => { const it = itemOf(b); if (it) quickOrdinary(it); renderEditor(); }));
-    W.querySelectorAll('[data-treatcat]').forEach(b => b.addEventListener('click', () => { qk.more = { key: `${b.closest('.item').dataset.item}|${ITEM_KEY.treatment}`, med: b.dataset.treatcat === 'med' }; renderEditor(); }));
+    W.querySelectorAll('[data-treatcat]').forEach(b => b.addEventListener('click', () => { qk.more = { key: `${b.closest('.item').dataset.item}|${ITEM_KEY.treatment}`, cat: b.dataset.treatcat }; renderEditor(); }));
+    W.querySelectorAll('[data-treatid]').forEach(b => b.addEventListener('click', () => { const it = itemOf(b); if (it) quickTreatPick(it, b.dataset.treatid); renderEditor(); }));
     W.querySelectorAll('[data-tgroup]').forEach(b => b.addEventListener('click', () => { qk.modal.tgroup = qk.modal.tgroup === b.dataset.tgroup ? null : b.dataset.tgroup; renderEditor(); }));
     // a vital: a value entered or cleared can bring in, or take away, what depends on it
     const openIt = qk.modal && qk.modal.item != null ? ed.items[qk.modal.item] : null;
