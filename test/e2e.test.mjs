@@ -2463,7 +2463,7 @@ test('Management: the owner names a manager from the crew list and ticks their p
   let txt = await mgmtText();
   assert.match(txt, /Templates waiting for approval/); assert.match(txt, /Every template in the agency/);
   assert.match(txt, /🔒 Managers[\s\S]*?Ask Admin for Approval for this Feature/); assert.match(txt, /🔒 Settings locks/); assert.match(txt, /🔒 Template locks/);
-  assert.equal((txt.match(/Ask Admin for Approval for this Feature/g) || []).length, 3, 'three sections locked for this manager');
+  assert.equal((txt.match(/Ask Admin for Approval for this Feature/g) || []).length, 4, 'four sections locked for this manager (New features is the owner\'s alone)');
   assert.equal(await sr(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('#mgr-add')), false, 'naming managers is the owner\'s alone');
   // the crew: everything locked
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
@@ -2471,7 +2471,7 @@ test('Management: the owner names a manager from the crew list and ticks their p
   await signedIn('TEST, MEDIC');
   await openMgmt();
   txt = await mgmtText();
-  assert.equal((txt.match(/Ask Admin for Approval for this Feature/g) || []).length, 5, 'all five sections locked for the crew');
+  assert.equal((txt.match(/Ask Admin for Approval for this Feature/g) || []).length, 6, 'all six sections locked for the crew');
   // the owner takes it back
   await T.control(OWNER);
   await freshRun();
@@ -2831,10 +2831,19 @@ const runClick = (id, act) => shEval(([i, a]) => document.getElementById('esosav
 const twHas = (sel) => shEval((s) => !!document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + s), sel);
 const askChoose = (label) => shEval((l) => { const b = Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.askbox button')).find(x => x.textContent.trim() === l); if (!b) throw new Error('no button ' + l); b.click(); }, label);
 
+// Quick PCR and Make a Template are off for the crews until the owner turns them on: for the tests that use them, the agency has
+const featuresOn = async () => {
+  const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, features: { quickPcr: true, runTemplates: true } } }) });
+};
+const featuresReached = () => waitFor(async () => { const f = ((await T.storage()).settings || {}).features; return f && f.quickPcr === true && f.runTemplates === true; }, { label: 'the features reached the tablet' });
+
 test('Make a Template: a run\'s chart becomes a template of one\'s own with a description and the naming warning; an update only adds, and what was taken out stays out', async () => {
   await fetch(T.base + '/__db_tpl_reset', { method: 'POST' });
+  await featuresOn();
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
   const id = await freshRun();
+  await featuresReached();
   await app(() => window.app.openTab('Incident'));
   await waitFor(async () => !!(await T.storage()).catalog, { label: 'catalog' });
   const vk = await app(() => window.app.uuid()), hk = await app(() => window.app.uuid());
@@ -2901,8 +2910,10 @@ test('Make a Template: a run\'s chart becomes a template of one\'s own with a de
 
 test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields and pick the path; entries are tapped in their own windows; a draft until Send to ESO', async () => {
   await fetch(T.base + '/__db_tpl_reset', { method: 'POST' });
+  await featuresOn();
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
   const id = await freshRun();
+  await featuresReached();
   await app(() => { for (const [k, v] of [['dispatched', '14:02'], ['onScene', '14:11'], ['departScene', '14:29']]) window.app.edit('incident', `incident.incidentTimes.${k}Time`, `09/15/2026 ${v}:00`, 'datetime'); });
   await waitFor(async () => !!(await T.record(id)).tree.incident?.incidentTimes?.departSceneTime, { label: 'times on the run' });
   await app(() => window.app.openTab('Incident'));
@@ -3146,4 +3157,37 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.equal(t.body.items.length, 5);
   assert.ok(!('sent' in t.body.items[0]) && !('ph' in t.body.items[0]) && !('at' in t.body.items[0]) && !t.body.from);
   await twClick('[data-act=close]');
+});
+
+test('new features are off for the crews until the owner turns them on under Management; the owner has them meanwhile', async () => {
+  const dbRow = async () => (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+  const row0 = await dbRow(); const { features, ...rest } = row0.settings || {};
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...rest, features: { quickPcr: false, runTemplates: false } } }) });
+  const card = async (id) => { await waitFor(async () => { await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; const p = r.querySelector('.panel'); if (!p || p.style.display === 'none' || !p.querySelector('.run[data-id]')) r.querySelector('.bar [data-act=open]').click(); }); return shEval((i) => !!document.getElementById('esosave-host').shadowRoot.querySelector(`.panel .run[data-id="${i}"] [data-act=toggle-log]`), id); }, { label: 'the run on the card' }); };
+  // a medic: neither button
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+  let id = await freshRun();
+  await waitFor(async () => { const f = ((await T.storage()).settings || {}).features; return !f || (f.quickPcr !== true && f.runTemplates !== true); }, { label: 'no features for the crews' });
+  await card(id);
+  assert.equal(await runBtn(id, 'quick'), null, 'no Quick PCR for a medic');
+  assert.equal(await runBtn(id, 'mktpl'), null, 'no Make a Template for a medic');
+  // the owner: both, and the switches under Management
+  await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0' });
+  id = await freshRun();
+  await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'owner on the card' });
+  await card(id);
+  await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR' && (await runBtn(id, 'mktpl')) === 'Make a Template', { label: 'the owner has both while they are off' });
+  await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-act=management]').click());
+  await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-feature=quickPcr]')), { label: 'the switches' });
+  assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-feature=quickPcr]').textContent), 'Off for the crews');
+  await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-feature=quickPcr]').click());
+  await waitFor(async () => ((await dbRow()).settings.features || {}).quickPcr === true, { label: 'turned on for the agency' });
+  assert.ok(!((await dbRow()).settings.features || {}).runTemplates, 'the other one stays off');
+  // the medic now has the one that was turned on
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+  id = await freshRun();
+  await waitFor(async () => (((await T.storage()).settings || {}).features || {}).quickPcr === true, { label: 'it reached the tablet' });
+  await card(id);
+  await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR', { label: 'Quick PCR for the medic' });
+  assert.equal(await runBtn(id, 'mktpl'), null, 'still no Make a Template');
 });

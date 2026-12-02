@@ -31,6 +31,12 @@ approveTemplates or the template is private; template field locks (`tplLocks`) a
 editor, which only shows them; an unapproved shared template is the owner's to use, hidden from
 others (`tplLoad`), the queue is `approved=is.false&share=neq.private`.
 
+New features are released by the owner, not by a setting: `features` in the agency row
+(`AGENCY_ONLY`, written only by the owner) holds `{ quickPcr, runTemplates }`, each off until
+turned on under Management's New features; `featureOn(k)` is true for the owner and for a
+manager with the `preview` permission whatever the switch says. Gate a new feature the same way
+(add it to `FEATURES`) when the owner wants to try it before the crews have it.
+
 **Before adding any new setting, ask the repo owner whether it is locked or open.** Do not guess.
 
 ## The person's row

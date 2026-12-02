@@ -178,6 +178,10 @@ to bad signal or a hung page.
   was read" shows what the text recognition produced. A setting, on by
   default; off, ESO's camera and Add Attachment work untouched. On a desktop the facesheet is
   attached and named but not read (no text recognition there).
+- **New features are off for the crews until the owner turns them on.** Under Management, **New
+  features** has a switch for Quick PCR and one for Make a Template. Off (as they start), a
+  feature is there only for the agency's owner and for a manager given "Try new features", so it
+  can be tried before it is released; on, everyone has it. Only the owner changes the switches.
 - **Quick PCR.** A Quick PCR button on the open run under Current Runs (the run open in ESO is
   always listed there, saved to yet or not): the call as an interview, built to be fast. The
   tabs are the stretches of the call (Dispatched → On Scene, On Scene → Transport, Transport →

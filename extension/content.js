@@ -77,7 +77,7 @@
   // ones, the lock list, the template locks and the managers.
   const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'scanDocs', 'vitalCopySkip', 'facilitySending', 'facilityDestination'];
   const DEFAULT_LOCKS = ['purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff'];
-  const AGENCY_ONLY = ['tplLocks', 'locks', 'managers']; // always the agency's: never a person's, never a switch
+  const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features']; // always the agency's: never a person's, never a Settings switch
   const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k)) : DEFAULT_LOCKS.slice();
   const isLocked = (k) => locksIn(settings).includes(k);
   // The open settings follow the ESO login: one row per login in the agency's table, written when
@@ -103,6 +103,7 @@
     ['lockTemplates', 'Lock and unlock template fields', 'Lock fields in a template\'s editor, and the unlock list here'],
     ['approveTemplates', 'Approve templates', 'a template they share is approved as it is saved'],
     ['deleteTemplates', 'Delete templates', 'anyone\'s, from the Templates window or here'],
+    ['preview', 'Try new features', 'Quick PCR and Make a Template work for them while they are off for the crews'],
     ['newRecord', 'New Record button', 'ESO\'s New Record button works for them while the agency has it greyed out for everyone else'],
   ];
   // "Don't use ESO Save": the login's own choice (saved to their row). With it on, the card stays
@@ -111,6 +112,10 @@
   const managers = () => (settings.managers && typeof settings.managers === 'object' && !Array.isArray(settings.managers)) ? settings.managers : {};
   const myManager = () => (userId && managers()[userId]) || null;
   const can = (perm) => isAdmin() || !!(myManager() && myManager().perms && myManager().perms[perm]);
+  // New features are off for the crews until the owner turns each on under Management (`features` in the agency row);
+  // off, a feature is there only for the owner and for a manager given "Try new features", so it can be tried before it is released
+  const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs']];
+  const featureOn = (k) => can('preview') || !!(settings.features && typeof settings.features === 'object' && settings.features[k] === true);
   // New Record is the one grant the owner does not hold by being the owner: it is off for them too
   const canNewRecord = () => !!(myManager() && myManager().perms && myManager().perms.newRecord);
   // the agency's tables (the RuralMed site): the call log and its users
@@ -614,8 +619,8 @@
         <div class="actions">
           <button class="a" data-act="into-current" ${!s.currentRecordId || s.currentRecordId === r.recordId || !c.total ? 'disabled' : ''} title="Push every recorded change of this run into the run that is open in ESO right now (open a new run first to restore into a fresh one)">Push into the open run</button>
           ${c.rejected ? '<button class="a sec" data-act="retry">Retry rejected</button><button class="a sec" data-act="drop">Drop rejected</button>' : ''}
-          <button class="a sec" data-act="mktpl" title="A template of your own from what this run holds now; nothing is saved until you name it and press Save">${tplOfRun(r.recordId) ? 'Update template' : 'Make a Template'}</button>
-          ${r.recordId === s.currentRecordId && !r.locked ? '<button class="a sec" data-act="quick" title="The short step-by-step form for this run">Quick PCR</button>' : ''}
+          ${featureOn('runTemplates') ? `<button class="a sec" data-act="mktpl" title="A template of your own from what this run holds now; nothing is saved until you name it and press Save">${tplOfRun(r.recordId) ? 'Update template' : 'Make a Template'}</button>` : ''}
+          ${featureOn('quickPcr') && r.recordId === s.currentRecordId && !r.locked ? '<button class="a sec" data-act="quick" title="The interview form for this run">Quick PCR</button>' : ''}
           <button class="a sec" data-act="toggle-log">Log</button>
           <button class="a danger" data-act="clear" title="Remove this run's recorded changes and signature images from this device">Clear</button>
         </div>
@@ -642,7 +647,7 @@
     wireTl();
     const tlIn = panel.querySelector('.mgmt [data-tlq]');
     if (tlIn) tlIn.addEventListener('input', () => { tlq = tlIn.value; const box = panel.querySelector('.mgmt .tlbody'); if (box) { box.innerHTML = templateLocksBody(); wireTl(); } });
-    panel.querySelectorAll('.mgmt [data-act], .mgmt [data-slock]').forEach(el => el.addEventListener('click', onManagement));
+    panel.querySelectorAll('.mgmt [data-act], .mgmt [data-slock], .mgmt [data-feature]').forEach(el => el.addEventListener('click', onManagement));
     panel.querySelectorAll('.mgmt [data-perm]').forEach(el => el.addEventListener('change', onManagement));
     panel.querySelectorAll('[data-act]').forEach(el => { if (!el.closest('.mgmt')) el.addEventListener('click', onPanelAction); });
   }
@@ -719,7 +724,7 @@
   let agencyQueue = Promise.resolve();
   function pushAgency(keys) { const run = () => pushAgencyNow(keys); agencyQueue = agencyQueue.then(run, run); return agencyQueue; }
   async function pushAgencyNow(keys) {
-    const allowed = (k) => isAdmin() || (k === 'managers' ? false : k === 'tplLocks' ? can('lockTemplates') : can('lockSettings'));
+    const allowed = (k) => isAdmin() || (k === 'managers' || k === 'features' ? false : k === 'tplLocks' ? can('lockTemplates') : can('lockSettings'));
     const want = (keys || AGENCY_ONLY.concat(locksIn(settings))).filter(allowed);
     if (!want.length) return;
     try {
@@ -788,6 +793,11 @@
         (Object.keys(m).length ? Object.entries(m).map(([id, x]) => `<div class="mgr" data-mgr="${esc(id)}"><div class="mn"><b>${esc(x.name || id)}</b><button class="a sec" data-act="mgr-remove" title="Take every permission away and remove them from Management">Remove</button></div>${PERMS.map(([pm, l, why]) => `<label class="s"><input type="checkbox" data-perm="${pm}" ${x.perms && x.perms[pm] ? 'checked' : ''}> ${esc(l)} <span class="muted">· ${esc(why)}</span></label>`).join('')}</div>`).join('') : '<div class="muted">No managers yet. Everything here is yours alone until you name one.</div>') +
         (crew.length ? `<div class="mgradd"><select id="mgr-add"><option value="">Choose a person…</option>${crew.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button class="a" data-act="mgr-add">Add as manager</button></div>` : facilityTypes ? '' : '<div class="muted">Open a run once so ESO\'s crew list is loaded; then people can be added here.</div>') + `</div>`);
     } else parts.push(locked('Managers'));
+    if (isAdmin()) {
+      const F = (settings.features && typeof settings.features === 'object') ? settings.features : {};
+      parts.push(`<div class="msec"><div class="mh">New features</div><div class="muted">Off, a feature is there only for you and for a manager given "Try new features", so it can be tried before the crews have it. On, everyone has it.</div>` +
+        FEATURES.map(([k, name, what]) => `<div class="slk"><span><b>${esc(name)}</b> <span class="muted">· ${esc(what)}</span></span><button class="a ${F[k] === true ? '' : 'sec'}" data-feature="${k}">${F[k] === true ? 'On for everyone' : 'Off for the crews'}</button></div>`).join('') + '</div>');
+    } else parts.push(locked('New features'));
     if (can('lockSettings')) {
       parts.push(`<div class="msec"><div class="mh">Settings locks</div><div class="muted">A locked setting is the agency's: its value goes to every tablet and nobody else can change it. An open one is each person's own. Locking takes the value this tablet has now; set it in Settings first.</div>` +
         SETTING_DEFS.map(d => `<div class="slk"><span>${esc(d.short)}</span><button class="a ${isLocked(d.k) ? '' : 'sec'}" data-slock="${d.k}">${isLocked(d.k) ? '🔒 Locked' : '🔓 Open'}</button></div>`).join('') + '</div>');
@@ -834,6 +844,11 @@
         if (!isAdmin()) return;
         const id = el.closest('[data-mgr]').dataset.mgr; const m = { ...managers() }; const x = { ...(m[id] || { name: id }) }; x.perms = { ...(x.perms || {}), [el.dataset.perm]: !!el.checked }; m[id] = x; settings.managers = m;
         await saveAgency(['managers']);
+      } else if (el.dataset.feature) {
+        if (!isAdmin()) return;
+        const cur = (settings.features && typeof settings.features === 'object') ? settings.features : {};
+        settings.features = { ...cur, [el.dataset.feature]: cur[el.dataset.feature] !== true };
+        await saveAgency(['features']);
       } else if (el.dataset.slock) {
         if (!can('lockSettings')) return;
         const k = el.dataset.slock; const L = locksIn(settings); const on = !L.includes(k);
@@ -3572,7 +3587,7 @@
   }
   function ensureTplWin() { if (!tplWin) { tplWin = document.createElement('div'); tplWin.className = 'tplwin'; shadow.appendChild(tplWin); } }
   async function makeTemplateFromRun(recordId) {
-    if (!shadow || off()) return;
+    if (!shadow || off() || !featureOn('runTemplates')) return;
     if (!userId) { alert('ESO Save: ESO has not said who is signed in yet. Open a run, then try again.'); return; }
     if (!catalog) { toPage('action', { name: 'catalog' }); alert("ESO Save: ESO's field list has not been seen yet on this device. Open any run once, then try again."); return; }
     showVeilMessage('Reading the run…', 'Every tab, as ESO has it now.');
@@ -4372,7 +4387,7 @@
     }));
   }
   async function openQuick() {
-    if (!shadow || off()) return;
+    if (!shadow || off() || !featureOn('quickPcr')) return;
     const run = currentRun();
     if (!run || run.locked) { alert('ESO Save: open an unlocked run in ESO first. Quick PCR fills the run that is open.'); return; }
     if (!catalog) { toPage('action', { name: 'catalog' }); alert("ESO Save: ESO's field list has not been seen yet on this device. Open any tab of the run once, then try again."); return; }
