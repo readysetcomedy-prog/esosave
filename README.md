@@ -206,16 +206,19 @@ to bad signal or a hung page.
   ESO shows it, typed with or without the colon. The form is meant to be filled as the call
   goes, a tab at a time, so nothing is asked before it can be known: how the call ended is
   asked at the foot of the scene tab (a cancel leaves only that question there, and a slip of
-  the finger does not lose the answers), with the level of care under it, already picked from
-  the crew's licenses and the medic's to change (it fills ESO's Level Of Service and Local
-  Protocol Provided Care Level); the final acuity is on the review. Dispatched has the crew of
-  the run by name with the roles as bubbles (the quick buttons' own; a role already on the run
-  is taken off in ESO). The time at the patient is asked as minutes from on scene (1, 2, 3, 5,
-  10 or a number), and the hand-over as minutes from arriving at the destination: each is
-  written as that call time once the time it counts from is on the run. Under the chief
+  the finger does not lose the answers), with the level of care under it, which the medic picks (the crew's level is known;
+  the level of the call is what was done: it fills ESO's Level Of Service and Local Protocol
+  Provided Care Level); the final acuity is on the review. Dispatched has the crew of
+  the run by name with the roles as bubbles (the quick buttons' own; tapped on and tapped off again, a role
+  already on the run included). The time at the patient is asked as minutes from on scene (1 to 45 as
+  bubbles, any other number, or the time itself; a bubble shows the time it makes), and the
+  hand-over as minutes from arriving at the destination: each is written as that call time once
+  the time it counts from is on the run, and may not pass the end of its stretch (leaving the
+  scene; ten eight). One that does once CAD brings that time in is taken back out, and said. Under the chief
   complaint, Add Secondary Complaint opens a second box. What is done is outlined green, what
-  ESO wants and is not done red, the rest not done yet yellow, on the page and in an entry's
-  window. Ordinary in a vital also sets a regular rhythm and normal quality for the
+  ESO wants and is not done red, the rest not done yet yellow, each a light fill inside a darker border, on the page
+  and in an entry's window; a box that is typed in turns as it is typed in and back when it is
+  erased. Ordinary in a vital also sets a regular rhythm and normal quality for the
   respirations. Each vital, assessment or treatment opens in its own window,
   closed with ✕, and shows in its card as one line; a new vital or treatment offers to copy one
   already entered; each carries the time it was entered (changeable), which is the time it is
@@ -276,8 +279,11 @@ to bad signal or a hung page.
   stretch is still open (its end is not on the chart) it is now; once both times are on the
   chart and the end has passed, the time is left empty, the stretch is shown, and a few likely
   times across it are offered to tap (on the stretch's own day), and the window does not close
-  without one. Where a stretch is missing one of its two times, "(Pull CAD to update times)" shows above
-  them: the medic pulls CAD in ESO, and the form follows ESO's times. What ESO's own validation of the
+  without one. Where a stretch is missing one of its two times, a **Pull CAD to update times** button
+  shows above them: it puts the form away (kept as it is) and takes the medic to ESO's CAD
+  Import button without pressing it, and a **Quick PCR** button above that button opens the
+  form again (it is always there on the Incident tab, as one more way in). The form follows
+  ESO's times as they change. What ESO's own validation of the
   run requires and the form has not answered is outlined in red, as ESO outlines it, and listed
   on the review. Text boxes say that more detail makes a better narrative. On a wide screen the
   form sits in one centred column. A choice this agency's ESO does not have is not set and is

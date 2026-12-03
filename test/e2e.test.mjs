@@ -2954,6 +2954,11 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.match(await tw('.qq[data-q="crew"] .crewrow b'), /^TEST, MEDIC$/);
   await twClickText('.qq[data-q="crew"] .crewrow [data-role]', 'Lead Trans');
   await waitFor(async () => (await twHas('.qq[data-q="crew"].done')) && JSON.stringify(Object.values((await draft())?.roles || {})) === '[["14108"]]', { label: 'a role, kept in the draft' });
+  // a role tapped again comes off, and goes back on
+  await twClickText('.qq[data-q="crew"] .crewrow [data-role]', 'Lead Trans');
+  await waitFor(async () => (await twHas('.qq[data-q="crew"].need')) && JSON.stringify(Object.values((await draft())?.roles || {})) === '[[]]', { label: 'the role taken back' });
+  await twClickText('.qq[data-q="crew"] .crewrow [data-role]', 'Lead Trans');
+  await waitFor(() => twHas('.qq[data-q="crew"].done'), { label: 'and picked again' });
   // a stretch missing a time says so above its times (the medic pulls CAD in ESO); one with both does not
   assert.ok(!(await twHas('[data-cadhint]')), 'dispatched and on scene are both on the run');
   // on scene: adult or child and injury pick the path; the level of care is the crew's, not asked
@@ -2961,13 +2966,24 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(() => twHas('.qq[data-q="age"]'), { label: 'on scene' });
   assert.deepEqual((await asked()).slice(0, 3), ['atPatient', 'age', 'injured'], 'the time at the patient first; injury sits with adult or child');
   // the time at the patient, as it is remembered: minutes after arriving
+  assert.match(await tw('.qq[data-q="atPatient"] .qt'), /fills in the At Patient time, no later than Left scene 14:29/);
   await bub('atPatient', '2');
-  await waitFor(async () => /At patient 14:13/.test((await tw('.qq[data-q="atPatient"] [data-minstime]')) || ''), { label: 'two minutes after on scene' });
+  const minsTime = () => val('.qq[data-q="atPatient"] [data-qminstime]');
+  await waitFor(async () => (await minsTime()) === '14:13', { label: 'two minutes after on scene, shown as the time it makes' });
+  // the time itself can be typed; one after leaving the scene is not taken
+  await twType('.qq[data-q="atPatient"] [data-qminstime]', '1440');
+  await waitFor(() => twHas('.qq[data-q="atPatient"] [data-minsnote]'), { label: 'told it cannot be later than leaving the scene' });
+  assert.equal((await draft()).ans.atPatient, '2', 'what was there stays');
+  await twType('.qq[data-q="atPatient"] [data-qminstime]', '14:15');
+  await waitFor(async () => (await draft())?.ans?.atPatient === '4', { label: 'a typed time is kept as its minutes' });
+  await bub('atPatient', '2');
+  await waitFor(async () => (await minsTime()) === '14:13', { label: 'back to two minutes' });
   // how the call ended is asked at the foot of this tab, where it is known; the level of care under it, already picked from the crew's licenses
   assert.deepEqual((await asked()).slice(-2), ['end', 'level']);
   assert.ok(await twHas('.qq[data-q="end"].todo'));
-  assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="level"] .bub.on').textContent), 'BLS');
-  assert.equal((await draft()).fields['incident.disposition.levelOfServiceId'].v, 7812);
+  assert.ok(!(await twHas('.qq[data-q="level"] .bub.on')), 'the level of the call is the medic\'s to pick: the crew\'s level does not answer it');
+  await bub('level', 'BLS');
+  await waitFor(async () => (await draft())?.fields?.['incident.disposition.levelOfServiceId']?.v === 7812, { label: 'the level of care' });
   // canceled drops the later stretches and the patient's questions, a refusal the transport; a slip does not lose what was answered
   await bub('age', 'Adult');
   await bub('end', 'Canceled on the way');
@@ -2981,6 +2997,13 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(() => twHas('.qq[data-q="withChild"]'), { label: 'a child\'s question' });
   // a second complaint, only when there is one
   assert.match(await tw('.qq[data-q="complaint"] .qt'), /\(Chief Complaint\)/);
+  // a box typed in turns green as it is typed in and back when it is erased, without leaving the page
+  const typeLive = (v) => shEval((x) => { const t = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="complaint"] [data-in]'); t.value = x; t.dispatchEvent(new Event('input', { bubbles: true })); }, v);
+  assert.ok(!(await twHas('.qq[data-q="complaint"].done')));
+  await typeLive('chest hurts');
+  await waitFor(() => twHas('.qq[data-q="complaint"].done'), { label: 'green while typing' });
+  await typeLive('');
+  await waitFor(async () => !(await twHas('.qq[data-q="complaint"].done')), { label: 'and back when erased' });
   await twClick('.qq[data-q="complaint"] [data-qmore-q="secondary"]');
   await waitFor(() => twHas('.qq[data-q="complaint2"]'), { label: 'the secondary complaint' });
   await twType(rowSel('narrative.patientComplaint.secondaryComplaint') + ' [data-in]', 'Nausea');
@@ -3173,7 +3196,15 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // the ride: how the patient was positioned
   await twClick('[data-step="2"]');
   await waitFor(() => twHas('.qq[data-q="position"]'), { label: 'transport' });
-  assert.equal(await tw('[data-cadhint]'), '(Pull CAD to update times)', 'no time at the destination yet');
+  assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-cadhint]').length), 1, 'said once');
+  assert.match(await tw('[data-cadhint]'), /^Pull CAD to update times/, 'no time at the destination yet');
+  // the hint takes the medic to ESO's CAD Import (it does not press it); a Quick PCR button above that button brings the form back
+  await twClick('[data-cadhint]');
+  await waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin')), { label: 'the form is put away' });
+  assert.equal(await app(() => !!document.querySelector('eso-modal')), false, 'ESO\'s CAD dialog was not opened for them');
+  await waitFor(() => T.page.evaluate(() => window.__qa('.quick .allnone.qpcr').length === 1), { label: 'Quick PCR, above CAD Import' });
+  await T.page.evaluate(() => window.__qa('.quick .allnone.qpcr')[0].click());
+  await waitFor(() => twHas('.qq[data-q="position"]'), { label: 'the form is back where it was' });
   await bub('position', 'Fowlers');
   // on the way another set of vitals is wanted; an assessment or a treatment is there to add
   assert.deepEqual([await addLabel('t:vital'), await addLabel('t:assess'), await addLabel('t:treat')], ['＋ Add a vital', '＋ Add an assessment to this time period', '＋ Add a treatment to this time period']);
@@ -3261,6 +3292,10 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(() => twHas('[data-qact=use]'), { label: 'the form again' });
   await twClick('[data-step="0"]');
   await bub('lights', 'Yes');
+  // the role sent is on the run now, and can be taken off from here too
+  await waitFor(() => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .crewrow [data-role].on')).map(b => b.textContent).join() === 'Lead Trans'), { label: 'the role, from the run' });
+  await twClickText('.qq[data-q="crew"] .crewrow [data-role]', 'Lead Trans');
+  await twClickText('.qq[data-q="crew"] .crewrow [data-role]', 'Drv Resp');
   await twClick('[data-qact=use]');
   await waitFor(async () => /Weight 180/.test((await tw('.body')) || ''), { label: 'templates to choose from' });
   await twClick('.tpl [data-usetpl]');
@@ -3269,6 +3304,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await askChoose('Yes, send it');
   await waitFor(async () => (await T.record(id)).tree.incident.response.priorityId === 330, { label: 'second send written' });
   await waitFor(async () => String((await T.record(id)).tree.patient?.demographics?.weight) === '180', { label: 'the template\'s field went too' });
+  await waitFor(async () => (Object.values((await T.record(id)).tree.incident.crew || {})[0]?.roleIds || []).map(Number).join() === '14102', { label: 'one role taken off the run, another put on' });
   assert.equal((await vitals()).length, 2, 'the vitals were not added twice');
   // and the form becomes a template, without what is the call's own
   await waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.veil')), { label: 'fill finished' });

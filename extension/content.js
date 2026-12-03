@@ -245,7 +245,12 @@
     } else if (type === 'status' && payload) {
       lastStatus = payload;
       // the Quick PCR's times follow ESO as they come in (a CAD import, a time entered on the page)
-      if (tplWin && ed && ed.quick) { const el = tplWin.querySelector('[data-qtimes]'); if (el) { const t = document.createElement('template'); t.innerHTML = quickTimes(); if (t.content.firstElementChild && t.content.firstElementChild.outerHTML !== el.outerHTML) el.replaceWith(t.content.firstElementChild); } }
+      if (tplWin && ed && ed.quick) { const el = tplWin.querySelector('[data-qtimes]'); if (el) { const t = document.createElement('template'); t.innerHTML = quickTimes(); if (t.content.firstElementChild && t.content.firstElementChild.outerHTML !== el.outerHTML) {
+        // the call's times changed (CAD pulled): the whole form follows where nothing is being typed (a time asked as minutes is
+        // worked out again, and one now past the end of its stretch is taken out); otherwise only the times do
+        const busy = ed.quick.modal || ed.quick.more || (shadow && shadow.activeElement && /^(INPUT|TEXTAREA)$/.test(shadow.activeElement.tagName));
+        if (busy) el.replaceWith(t.content.firstElementChild); else renderEditor();
+      } } }
       if (payload.userId !== undefined) userId = payload.userId;
       if (payload.user && payload.user !== user) { user = payload.user; sset({ user }); syncUser(); }
       maybeWarmTabs(payload);
@@ -300,6 +305,7 @@
     .quick .sw.busy { opacity: .5; cursor: wait; }
     .quick .allnone { position: fixed; pointer-events: auto; height: 30px; padding: 0 14px; border-radius: 8px; border: 1px solid #15803d; background: #fff; color: #15803d; font: inherit; font-weight: 700; cursor: pointer; white-space: nowrap; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
     .quick .allnone:hover { background: #f0fdf4; }
+    .quick .allnone.qpcr { background: #15803d; color: #fff; height: 32px; } .quick .allnone.qpcr:hover { background: #166534; }
     .quick .allnone.done { background: #dcfce7; border-color: #86efac; color: #166534; cursor: default; }
     .quick .need { position: fixed; pointer-events: none; border: 2px solid #dc2626; border-radius: 6px; box-shadow: 0 0 0 3px rgba(220,38,38,.15); }
     .quick .need::after { content: attr(data-msg); position: absolute; right: 6px; top: -11px; background: #dc2626; color: #fff; font: 700 11px/16px system-ui, sans-serif; padding: 1px 7px; border-radius: 8px; }
@@ -396,8 +402,9 @@
     .tplwin .qq { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin: 10px 0; }
     .tplwin .qgrid { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; } .tplwin .qgrid .qq { flex: 1 1 100%; margin: 0; box-sizing: border-box; min-width: 0; } .tplwin .qgrid .qq.half { flex: 1 1 calc(50% - 5px); min-width: 280px; }
     .tplwin .qq.next { box-shadow: 0 0 0 3px rgba(29,78,216,.22); }
-    .tplwin .qq.done { border: 2px solid #16a34a; } .tplwin .qq.todo { border: 2px solid #eab308; } .tplwin .qq.need { border-width: 2px; }
-    .tplwin .qcard .tf.done { box-shadow: inset 5px 0 0 #16a34a; padding-left: 12px; } .tplwin .qcard .tf.todo { box-shadow: inset 5px 0 0 #eab308; padding-left: 12px; }
+    .tplwin .qq.done { border: 2px solid #16a34a; background: #f0fdf4; } .tplwin .qq.todo { border: 2px solid #eab308; background: #fefce8; } .tplwin .qq.need { border: 2px solid #dc2626; background: #fef2f2; outline: 0; }
+    .tplwin .qcard .tf.done { box-shadow: inset 5px 0 0 #16a34a; padding-left: 12px; background: #f0fdf4; } .tplwin .qcard .tf.todo { box-shadow: inset 5px 0 0 #eab308; padding-left: 12px; background: #fefce8; } .tplwin .qcard .tf.need { background: #fef2f2; }
+    .tplwin .qq .minsnote { color: #b91c1c; font-weight: 700; margin-top: 8px; }
     .tplwin .crewrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 6px 0; } .tplwin .crewrow > b { min-width: 170px; }
     .tplwin .qq .qt { font-size: 18px; font-weight: 700; margin: 0 0 10px; color: #0f172a; }
     .tplwin .qq .qa { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -411,7 +418,7 @@
     .tplwin .qhead .pages { margin: 0; flex: 1; } .tplwin .qhead .pages button { padding: 7px 11px; font-size: 14px; min-height: 36px; }
     .tplwin .qtimes { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; } .tplwin .qtimes div { text-align: center; } .tplwin .qtimes small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #64748b; }
     .tplwin .qtimes b { font-size: 26px; font-weight: 800; color: #0f172a; line-height: 1.1; } .tplwin .qtimes b.none { color: #cbd5e1; font-weight: 600; } .tplwin .qtimes .arrow { font-size: 20px; color: #94a3b8; }
-    .tplwin .qadd { display: flex; gap: 8px; flex-wrap: wrap; flex-basis: 100%; } .tplwin .qadd .tb { background: #15803d; color: #fff; border-radius: 24px; padding: 9px 14px; min-height: 40px; } .tplwin .qtimewrap { display: flex; flex-direction: column; align-items: center; gap: 2px; } .tplwin .cadhint { font-size: 12px; font-weight: 700; color: #b45309; }
+    .tplwin .qadd { display: flex; gap: 8px; flex-wrap: wrap; flex-basis: 100%; } .tplwin .qadd .tb { background: #15803d; color: #fff; border-radius: 24px; padding: 9px 14px; min-height: 40px; } .tplwin .qtimewrap { display: flex; flex-direction: column; align-items: center; gap: 2px; } .tplwin .cadhint { font: inherit; font-size: 13px; font-weight: 700; color: #7c2d12; background: #ffedd5; border: 1px solid #fb923c; border-radius: 16px; padding: 4px 12px; cursor: pointer; }
     .tplwin .qq.entry .chips { margin: 0 0 10px; } .tplwin .qq .addent { background: #15803d; color: #fff; border: 0; border-radius: 24px; padding: 11px 18px; min-height: 46px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
     .tplwin .chips { display: flex; gap: 8px; flex-wrap: wrap; flex-basis: 100%; }
     .tplwin .nrow { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; } .tplwin .nrow > input[data-in] { flex: 0 0 104px; width: 104px; min-width: 0; box-sizing: border-box; font-size: 17px; font-weight: 700; } /* the digits in one row beside their box; under it where the screen is narrow */
@@ -2436,8 +2443,24 @@
     for (const s of [quickLayer, copyLayer].map(l => l && l.firstElementChild).filter(Boolean)) s.style.transform = '';
     if (scroller) scrollBase = scrollPos(scroller);
   }
+  function layoutQpcr() {
+    const run = currentRun();
+    const b = !run || run.locked || !featureOn('quickPcr') || !onTab('Incident') || shelfOpen() || tplWin ? null : cadButton();
+    if (!b || !visible(b) || !onTop(b)) { dropQuick('qp:'); return; }
+    const r = b.getBoundingClientRect();
+    const btn = quickEl('qp:open', () => {
+      const x = document.createElement('button'); x.type = 'button'; x.className = 'allnone qpcr'; x.dataset.group = 'qpcr'; x.textContent = 'Quick PCR'; x.title = 'Open the Quick PCR for this run';
+      x.addEventListener('pointerdown', (e) => e.stopPropagation());
+      x.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); openQuick(); });
+      return x;
+    });
+    btn.style.visibility = 'hidden'; btn.style.display = 'block';
+    const w = btn.getBoundingClientRect().width || 110;
+    btn.style.left = Math.round(r.right - w) + 'px'; btn.style.top = Math.round(r.top - 38) + 'px'; btn.style.visibility = '';
+  }
   function layoutQuick() {
     if (off()) { dropQuick(''); return; }
+    try { layoutQpcr(); } catch (e) { /* keep going */ }
     try { rebaseLayers(); } catch (e) { /* keep going */ }
     try { placeRides(); } catch (e) { /* keep going */ }
     try { clipLayers(); } catch (e) { /* keep going */ }
@@ -3668,7 +3691,7 @@
   // an entry question: a kind of entry (vitals, an assessment, treatments, history...) asked in the flow of a stretch. `need`: ESO
   // wants one, so the card is outlined until there is one and counts toward the tab; otherwise it is there to add to
   const E = (id, entry, need) => ({ id, entry, need });
-  const MINS = [['1', '1'], ['2', '2'], ['3', '3'], ['5', '5'], ['10', '10']]; // a time asked as minutes after the one before it
+  const MINS = [['1', '1'], ['2', '2'], ['3', '3'], ['5', '5'], ['10', '10'], ['15', '15'], ['20', '20'], ['30', '30'], ['45', '45']]; // a time asked as minutes after the one before it
   // the scene tab's questions are a patient's: a call canceled before there was one keeps only what is marked `always`
   const withPatient = (qs) => qs.map(q => { if (q.always) return q; const sh = q.show; return { ...q, show: (a) => qPatient(a) && (!sh || sh(a)) }; });
   const SIGNS_ROOT = 'narrative.supportingSignsAndSymptomsEnhanced.signsAndSymptomsEnhanced', PROTOCOLS_ROOT = 'narrative.clinicalImpression.protocolsUsed.items';
@@ -3706,7 +3729,7 @@
     ] },
     { n: 'On Scene → Transport', times: [['On scene', /^onSceneTime$/], ['Left scene', /^departSceneTime$/]], qs: withPatient([
       // the time at the patient, asked the way it is remembered: so many minutes after arriving
-      { id: 'atPatient', q: 'Minutes from on scene to patient contact', mins: ['onSceneTime', 'atPatientTime'], opts: MINS, says: 'At patient' },
+      { id: 'atPatient', q: 'Minutes from on scene to patient contact', mins: ['onSceneTime', 'atPatientTime'], opts: MINS, says: 'At patient', fills: 'fills in the At Patient time' },
       { id: 'age', q: 'Adult or child?', opts: [['adult', 'Adult'], ['child', 'Child']] },
       // with adult or child: no injury takes the injury findings and scores off the assessment and the vitals
       // no injury is a medical call and not a work injury: neither is asked then
@@ -3740,9 +3763,9 @@
       { id: 'toAmbulance', q: 'How did they get to the ambulance?', field: 'PATIENTMOVEDFROMSCENETOAMBULANCEMETHODIDS', show: qTransport },
       // how it ended is asked here, where the medic knows it (the form is filled as the call goes, a tab at a time), not at dispatch
       { id: 'end', q: 'How did the call end?', always: true, opts: [['transported', 'Patient transported'], ['refused', 'Patient refused'], ['cancelWay', 'Canceled on the way'], ['cancelScene', 'Canceled on scene']], set: (v) => DISP[v] },
-      // the level of the care given, which is what is billed and what ESO's two fields ask (the unit's own level is ESO's, from the
-      // unit): offered already picked from the crew's licenses, the medic's to change when an ALS crew ran a BLS call
-      { id: 'level', q: 'What level of care did the patient get?', opts: [['bls', 'BLS'], ['als', 'ALS'], ['cc', 'Critical Care']], pre: (a, run) => ({ ALS: 'als', BLS: 'bls' })[crewLevel(run)],
+      // the level of the care given, which is what is billed and what ESO's two fields ask. The medic picks it: the crew's level is
+      // known (ESO has the unit's from the unit), the level of the call is what was done, and a higher crew may have given BLS care
+      { id: 'level', q: 'What level of care did the patient get?', opts: [['bls', 'BLS'], ['als', 'ALS'], ['cc', 'Critical Care']],
         set: (v) => ({ als: [['LEVELOFSERVICEID', 'Advanced Life Support'], ['PROVIDEDCARELEVELID', 'ALS - Paramedic']], bls: [['LEVELOFSERVICEID', 'Basic Life Support'], ['PROVIDEDCARELEVELID', 'BLS - All Levels']], cc: [['LEVELOFSERVICEID', 'Critical Care'], ['PROVIDEDCARELEVELID', 'ALS - Paramedic']] })[v] },
       { id: 'refused', q: (a) => a.age === 'child' ? 'What did the parent or guardian refuse?' : 'What did they refuse?', field: 'REFUSALRELEASEITEMIDS', show: (a) => a.end === 'refused' },
       { id: 'necessity', q: 'Why can\'t the patient go by car or wheelchair van?', many: true, show: (a) => qTransfer(a) && a.end === 'transported',
@@ -3758,7 +3781,7 @@
       E('t:vital', 'vitals.vitalSigns', true), E('t:assess', 'assessments.assessmentsV2', false), E('t:treat', 'flowchartTreatments.treatments', false),
     ] },
     { n: 'Destination → Ten Eight', show: qTransport, times: [['At destination', /^atDestinationTime$/], ['Ten eight', /^(inService|backInService|available|unitAvailable|callClosed|cleared)\w*Time$/i]], qs: [
-      { id: 'xfer', q: 'Minutes from arriving to handing the patient over', mins: ['atDestinationTime', 'transferPatientTime'], opts: MINS, says: 'Transfer of patient' },
+      { id: 'xfer', q: 'Minutes from arriving to handing the patient over', mins: ['atDestinationTime', 'transferPatientTime'], opts: MINS, says: 'Transfer of patient', fills: 'fills in the Transfer of Patient time' },
       { id: 'fromAmbulance', q: 'How did they get out of the ambulance?', field: 'PATIENTMOVEDFROMAMBULANCETODESTINATIONMETHODIDS' },
       { id: 'condition', q: 'How is the patient now, next to when you got to them?', field: 'PATIENTCONDITIONATDESTINATIONID' },
       { id: 'handoff', q: 'Who took over care?', many: true, opts: [['rn', 'Nurse'], ['md', 'Doctor'], ['staff', 'Facility staff'], ['family', 'Family'], ['crew', 'Another crew']] },
@@ -3950,23 +3973,54 @@
     const at = (re) => { const k = Object.keys(times).find(x => re.test(x) && times[x]); return k ? times[k] : ''; };
     // a time missing from the stretch: said, not fetched (the owner's choice: the form does not drive ESO's CAD Import)
     const missing = ph.times.some(([, re]) => !at(re));
-    return `<div class="qtimewrap">${missing ? '<div class="cadhint" data-cadhint>(Pull CAD to update times)</div>' : ''}<div class="qtimes" data-qtimes>${ph.times.map(([label, re], i) => `${i ? '<span class="arrow">→</span>' : ''}<div><small>${esc(label)}</small><b class="${at(re) ? '' : 'none'}">${esc(at(re) || '--:--')}</b></div>`).join('')}</div></div>`;
+    return `<div class="qtimewrap" data-qtimes>${missing ? '<button type="button" class="cadhint" data-cadhint title="Closes the form and takes you to ESO\'s CAD Import button. The form is kept; come back with the Quick PCR button above it.">Pull CAD to update times ›</button>' : ''}<div class="qtimes">${ph.times.map(([label, re], i) => `${i ? '<span class="arrow">→</span>' : ''}<div><small>${esc(label)}</small><b class="${at(re) ? '' : 'none'}">${esc(at(re) || '--:--')}</b></div>`).join('')}</div></div>`;
   }
   // ---- the call's own: a time so many minutes after another, and what each crew member did. These are not template fields (ESO's
   // field list for templates leaves the call's own out; `catalog.own` has their names), so they are worked out as the form is sent.
   const ownTimes = () => (catalog && catalog.own && catalog.own.times) || {};
   const mdyOf = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
-  function quickMinsAt(q) {
-    const v = ed.quick.ans[q.id]; const run = currentRun() || {}; const base = (run.times || {})[q.mins[0]];
-    if (v === undefined || !base || hmMin(base) === null) return null;
-    let m = hmMin(base) + Number(v); const dm = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec((run.dates || {})[q.mins[0].replace(/Time$/, 'Date')] || '');
-    const day = dm ? new Date(Number(dm[3]), Number(dm[1]) - 1, Number(dm[2])) : null;
+  // An answer is so many minutes after the time before it ("2"), or the time itself where there is nothing to count from yet
+  // ("@13:48"). The time it makes may not pass the end of its stretch (at the patient no later than leaving the scene).
+  const minsBase = (q) => { const run = currentRun() || {}; const b = (run.times || {})[q.mins[0]]; return b && hmMin(b) !== null ? b : null; };
+  const minsEnd = (q) => { const w = phaseWindow(quickPhaseOf(q)); return w && w[1].hm ? w[1] : null; };
+  function quickMinsAt(q, v) {
+    if (v === undefined) v = ed.quick.ans[q.id];
+    if (v === undefined || v === null) return null;
+    const run = currentRun() || {}, base = minsBase(q);
+    const dayOf = (k) => { const dm = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec((run.dates || {})[k.replace(/Time$/, 'Date')] || ''); return dm ? new Date(Number(dm[3]), Number(dm[1]) - 1, Number(dm[2])) : null; };
+    let m, day;
+    if (String(v)[0] === '@') { m = hmMin(String(v).slice(1)); if (m === null) return null; day = dayOf(q.mins[0]) || dayOf(q.mins[1]); if (base && m < hmMin(base)) m += 1440; }
+    else { if (!base) return null; m = hmMin(base) + Number(v); day = dayOf(q.mins[0]); }
     if (m >= 1440) { m -= 1440; if (day) day.setDate(day.getDate() + 1); }
     return { hm: minHm(m), day };
   }
   const quickMinsTime = (q) => { const t = quickMinsAt(q); return t ? t.hm : ''; };
+  // is the time this answer makes past the end of its stretch
+  function quickMinsOver(q, v) {
+    const end = minsEnd(q), at = quickMinsAt(q, v); if (!end || !at) return false;
+    const base = minsBase(q); let e = hmMin(end.hm), t = hmMin(at.hm);
+    if (base) { const b = hmMin(base); if (e < b) e += 1440; if (t < b) t += 1440; }
+    return t > e;
+  }
+  // an answer from a bubble, the other box or the time box: kept unless it passes the end of the stretch
+  function quickMinsSet(q, v) {
+    const qk = ed.quick; qk.minsNote = qk.minsNote || {}; delete qk.minsNote[q.id];
+    if (v !== null && quickMinsOver(q, v)) { const end = minsEnd(q); qk.minsNote[q.id] = `That is after ${end.label} (${end.hm}). It cannot be later.`; return; }
+    quickAnswer(q, v);
+  }
+  // a time typed: counted from the time before it where that is known, kept as the time itself otherwise
+  function quickMinsTyped(q, hm) {
+    const base = minsBase(q); if (!base) return quickMinsSet(q, '@' + hm);
+    let d = hmMin(hm) - hmMin(base); if (d < 0) { if (d < -720) d += 1440; else { ed.quick.minsNote = ed.quick.minsNote || {}; ed.quick.minsNote[q.id] = `That is before ${base}, the time it is counted from.`; return; } }
+    quickMinsSet(q, String(d));
+  }
+  // the end of a stretch came in (CAD pulled) and an answer is now past it: the answer is taken back out, and said
+  function quickMinsCheck() {
+    const qk = ed.quick; qk.minsNote = qk.minsNote || {};
+    for (const { ph, q } of quickAll()) if (q.mins && quickShown(ph, q) && qk.ans[q.id] !== undefined && quickMinsOver(q)) { const end = minsEnd(q); qk.minsNote[q.id] = `${quickMinsTime(q)} was after ${end.label} (${end.hm}), so it was taken out. Put it in again.`; quickAnswer(q, null); }
+  }
   // the crew of the run with what each did: the roles already on the run, and those picked here
-  function quickCrew() { const picked = (ed.quick.roles || {}); return runCrew().map(c => ({ ...c, onRun: c.roles, roles: [...new Set(c.roles.concat((picked[c.itemId] || []).map(String)))] })); }
+  function quickCrew() { const picked = (ed.quick.roles || {}); return runCrew().map(c => ({ ...c, onRun: c.roles, roles: Array.isArray(picked[c.itemId]) ? picked[c.itemId].map(String) : c.roles })); }
   function quickOwnFields() {
     const out = {}, own = (catalog && catalog.own) || {};
     for (const { ph, q } of quickAll()) {
@@ -3977,7 +4031,8 @@
       out[T.a] = { r: T.r, t: T.t, v: T.t === 'datetime' && at.day ? `${mdyOf(at.day)} ${at.hm}:00` : `01/01/1890 ${at.hm}:00` };
       if (D && at.day) out[D.a] = { r: D.r, t: D.t, v: `${mdyOf(at.day)} 00:00:00` };
     }
-    if (own.roles) for (const c of quickCrew()) { const add = c.roles.filter(id => !c.onRun.includes(id)); if (add.length) out[`incident.crew.['${c.itemId}'].roleIds`] = { r: own.roles.r, t: 'multiselect', v: add.map(id => (/^\d+$/.test(id) ? Number(id) : id)) }; }
+    const num = (id) => (/^\d+$/.test(id) ? Number(id) : id);
+    if (own.roles) for (const c of quickCrew()) { const add = c.roles.filter(id => !c.onRun.includes(id)), del = c.onRun.filter(id => !c.roles.includes(id)); if (add.length || del.length) out[`incident.crew.['${c.itemId}'].roleIds`] = { r: own.roles.r, t: 'multiselect', v: add.map(num), del: del.map(num) }; }
     return out;
   }
   // a minutes answer that cannot be a time yet, in words for the review
@@ -4469,6 +4524,7 @@
   }
   function quickContent() {
     const qk = ed.quick, ph = QPCR[qk.step];
+    quickMinsCheck();
     if (qk.pick) {
       const all = [...tpls.mine, ...tpls.shared, ...tpls.everyone];
       return `<h2>Use a template</h2><div class="muted">Its fields are put into this form over what is here; its vitals, treatments and other entries are added under ${esc(ph.n)}. Nothing goes to ESO until you press Send to ESO.</div>
@@ -4486,12 +4542,16 @@
       if (q.entry) { html += quickEntryCard(q, answered, !answered && cls.includes(' next')); continue; }
       if (q.crew) {
         const cs = quickCrew();
-        html += `<div class="${cls}${answered ? '' : ' need'}" data-q="${esc(q.id)}"${answered ? '' : ' title="ESO wants a role for everyone on the run"'}><div class="qt">${esc(qText(q))}</div>${cs.length ? cs.map(c => `<div class="crewrow" data-crew="${esc(c.itemId)}"><b>${esc(c.name)}</b><div class="qa">${CREW_ROLES.map(([short, full, id]) => { const on = c.roles.includes(String(id)), run = c.onRun.includes(String(id)); return `<button type="button" class="bub ${on ? 'on' : ''}" data-role="${id}"${run ? ' data-onrun title="' + esc(full) + ': on the run already. Take it off in ESO."' : ` title="${esc(full)}"`} style="padding:8px 14px;min-height:40px">${esc(short)}</button>`; }).join('')}</div></div>`).join('') : '<div class="muted">The crew is not on the run yet. Add them in ESO (or import CAD), then come back.</div>'}</div>`;
+        html += `<div class="${cls}${answered ? '' : ' need'}" data-q="${esc(q.id)}"${answered ? '' : ' title="ESO wants a role for everyone on the run"'}><div class="qt">${esc(qText(q))}</div>${cs.length ? cs.map(c => `<div class="crewrow" data-crew="${esc(c.itemId)}"><b>${esc(c.name)}</b><div class="qa">${CREW_ROLES.map(([short, full, id]) => `<button type="button" class="bub ${c.roles.includes(String(id)) ? 'on' : ''}" data-role="${id}" title="${esc(full)}" style="padding:8px 14px;min-height:40px">${esc(short)}</button>`).join('')}</div></div>`).join('') : '<div class="muted">The crew is not on the run yet. Add them in ESO (or pull CAD), then come back.</div>'}</div>`;
         continue;
       }
       if (q.mins) {
-        const v = qk.ans[q.id], other = v !== undefined && !q.opts.some(o => o[0] === String(v));
-        html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}${quickMinsTime(q) ? ` <span class="muted" style="font-weight:400" data-minstime>${esc(q.says)} ${esc(quickMinsTime(q))}</span>` : ''}</div><div class="qa" style="align-items:center">${q.opts.map(([val, label]) => `<button type="button" class="bub ${String(v) === val ? 'on' : ''}" data-qv="${esc(val)}">${esc(label)}</button>`).join('')}<input type="text" data-qmins inputmode="numeric" maxlength="3" placeholder="other" value="${other ? esc(v) : ''}" style="width:86px;font:inherit;font-size:16px;font-weight:700;padding:11px 10px;border:1px solid #cbd5e1;border-radius:24px;text-align:center"></div></div>`;
+        const v = qk.ans[q.id], isTime = v !== undefined && String(v)[0] === '@', other = v !== undefined && !isTime && !q.opts.some(o => o[0] === String(v));
+        const end = minsEnd(q), note = (qk.minsNote || {})[q.id];
+        const box = 'font:inherit;font-size:16px;font-weight:700;padding:11px 10px;border:1px solid #cbd5e1;border-radius:24px;text-align:center';
+        html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))} <span class="muted" style="font-weight:400;font-size:14px">${esc(q.fills)}${end ? `, no later than ${esc(end.label)} ${esc(end.hm)}` : ''}</span></div>
+          <div class="qa" style="align-items:center">${q.opts.map(([val, label]) => `<button type="button" class="bub ${!isTime && String(v) === val ? 'on' : ''}" data-qminsv="${esc(val)}" style="padding:10px 16px;min-width:52px">${esc(label)}</button>`).join('')}<input type="text" data-qmins inputmode="numeric" maxlength="3" placeholder="other" title="Another number of minutes" value="${other ? esc(v) : ''}" style="width:80px;${box}"><span class="muted" style="font-weight:700">or the time</span><input type="text" data-qminstime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="${esc(q.says)} time, 24-hour" value="${esc(quickMinsTime(q))}" style="width:92px;${box}"></div>
+          ${note ? `<div class="minsnote" data-minsnote>${esc(note)}</div>` : !minsBase(q) && v !== undefined && !isTime ? `<div class="muted" style="margin-top:8px">The time it is counted from is not on the run yet: the time is filled in once it is.</div>` : ''}</div>`;
         continue;
       }
       if (q.text) { html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div><textarea data-qtext placeholder="${esc(QPCR_NUDGE)}">${esc(qk.ans[q.id] || '')}</textarea></div>`; continue; }
@@ -4557,6 +4617,38 @@
     const val = {}; for (const i of r.issues) { const cur = val[i.ref]; if (!cur || (i.err && !cur.err)) val[i.ref] = { err: i.err, msg: i.msg, row: i.row }; }
     qk.val = val; if (tplWin) renderEditor();
   }
+  // done is green, wanted by ESO and not done is red, the rest not done yet is yellow: at a glance, on the page and in an entry's
+  // window. A box that is typed in is judged by what is in it now, so it turns as the medic types and turns back when it is erased.
+  function quickPaint(W) {
+    const set = (el, done) => { if (el.classList.contains('need')) el.dataset.need = '1'; const need = el.dataset.need === '1'; el.classList.toggle('done', done); el.classList.toggle('need', !done && need); el.classList.toggle('todo', !done && !need); };
+    const typedIn = (el) => Array.from(el.querySelectorAll('textarea, input[type=text][data-in]')).filter(i => !i.closest('.dt24'));
+    W.querySelectorAll('.body .qq[data-q]').forEach(el => {
+      const x = quickAll().find(y => y.q.id === el.dataset.q); if (!x) return;
+      const typed = typedIn(el);
+      set(el, typed.length ? typed.some(i => i.value.trim() !== '') : !!quickAnswered(x.q));
+    });
+    W.querySelectorAll('.qcard .tf[data-key]').forEach(row => {
+      const d = fieldDef(row.dataset.key); if (!d) return;
+      if (d.f.t === 'pertinentNegative' && !d.get()) return; // an Unable to obtain not used is not something left undone
+      const it = row.dataset.key.includes('|') ? ed.items[Number(row.dataset.key.split('|')[0])] : null;
+      // a measurement marked unable to obtain is done too
+      const covered = !!it && it.kind === 'vital' && memberFields(it.root).some(p => isPN(p) && it.fields[p.rel] && pnSpec(p) && pnSpec(p)[2].test(d.f.rel || ''));
+      const typed = typedIn(row);
+      set(row, covered || (typed.length ? typed.some(i => i.value.trim() !== '') : !!d.get()));
+    });
+  }
+  // to ESO's CAD Import: the form is put away (kept as it is) and the medic is taken to the button; pressing it is theirs
+  const cadButton = () => Array.from(document.querySelectorAll('button, a')).find(b => !ours(b) && /^CAD\s*Import$/i.test(norm(b.textContent)) && b.getClientRects().length) || null;
+  async function quickToCad() {
+    quickCloseItem(true); await quickSave(); closeTemplates(); usePush();
+    if (!cadButton()) { const tab = tabElement('INCIDENT'); if (tab) tab.click(); }
+    const t0 = Date.now();
+    const tick = setInterval(() => {
+      const b = cadButton();
+      if (b) { clearInterval(tick); try { b.scrollIntoView({ block: 'center' }); } catch (e) { /* older browsers */ } const was = b.style.boxShadow; b.style.boxShadow = '0 0 0 4px #fb923c'; setTimeout(() => { b.style.boxShadow = was; }, 2500); setTimeout(layoutQuick, 300); }
+      else if (Date.now() - t0 > 8000) clearInterval(tick);
+    }, 300);
+  }
   function wireQuick(W) {
     // the draft is kept as it is entered: after every change, tap or redraw
     if (!W._draft) { W._draft = true; for (const ev of ['change', 'click', 'input']) W.addEventListener(ev, () => { if (!ed || !ed.quick) return; clearTimeout(quickSaveTimer); quickSaveTimer = setTimeout(quickSave, 400); }, true); }
@@ -4576,12 +4668,15 @@
       renderEditor();
     }));
     W.querySelectorAll('[data-qtext]').forEach(t => t.addEventListener('change', () => { quickAnswer(qOf(t), t.value.trim()); }));
-    W.querySelectorAll('[data-qmins]').forEach(t => t.addEventListener('change', () => { const n = t.value.replace(/\D/g, ''); quickAnswer(qOf(t), n === '' ? null : String(Number(n))); renderEditor(); }));
+    W.querySelectorAll('[data-qminsv]').forEach(b => b.addEventListener('click', () => { const q = qOf(b); quickMinsSet(q, String(qk.ans[q.id]) === b.dataset.qminsv ? null : b.dataset.qminsv); renderEditor(); }));
+    W.querySelectorAll('[data-qmins]').forEach(t => t.addEventListener('change', () => { const n = t.value.replace(/\D/g, ''); quickMinsSet(qOf(t), n === '' ? null : String(Number(n))); renderEditor(); }));
+    W.querySelectorAll('[data-qminstime]').forEach(t => t.addEventListener('change', () => { const q = qOf(t); if (!t.value.trim()) quickMinsSet(q, null); else { const hm = hm24(t.value); if (hm) quickMinsTyped(q, hm); } renderEditor(); }));
     W.querySelectorAll('[data-qmore-q]').forEach(b => b.addEventListener('click', () => { qk.ans[b.dataset.qmoreQ] = 'yes'; renderEditor(); }));
+    // a role is tapped on and tapped off again, whether it was picked here or was on the run already (it is taken off the run on Send)
     W.querySelectorAll('.crewrow [data-role]').forEach(b => b.addEventListener('click', () => {
-      if (b.hasAttribute('data-onrun')) return; // on the run already: ESO's to take off
       const id = b.closest('.crewrow').dataset.crew, role = b.dataset.role; qk.roles = qk.roles || {};
-      const cur = (qk.roles[id] || []).map(String); qk.roles[id] = cur.includes(role) ? cur.filter(x => x !== role) : cur.concat([role]);
+      const member = quickCrew().find(c => String(c.itemId) === id); if (!member) return;
+      qk.roles[id] = member.roles.includes(role) ? member.roles.filter(x => x !== role) : member.roles.concat([role]);
       renderEditor();
     }));
     // entries: a button adds one (offering a copy of one already entered), a chip opens one, ✕ closes
@@ -4640,16 +4735,11 @@
     const val = qk.val || {};
     W.querySelectorAll('.body .qq[data-q]').forEach(el => { const q = qOf(el); if (quickAnswered(q)) return; const hit = quickRefs(q).map(r => val[r]).find(x => x && x.err && !x.row); if (hit) { el.classList.add('need'); el.title = hit.msg; } });
     W.querySelectorAll('.qcard .tf[data-key]').forEach(row => { const d = fieldDef(row.dataset.key); if (!d || d.get()) return; const x = val[d.f.r]; if (x && x.err) { row.classList.add('need'); row.title = x.msg; } });
-    // done is green, wanted by ESO and not done is red, the rest not done yet is yellow: at a glance, on the page and in an entry's window
-    W.querySelectorAll('.body .qq[data-q]').forEach(el => { const q = qOf(el); const done = !!quickAnswered(q); el.classList.toggle('done', done); if (done) el.classList.remove('need'); else if (!el.classList.contains('need')) el.classList.add('todo'); });
-    W.querySelectorAll('.qcard .tf[data-key]').forEach(row => {
-      const d = fieldDef(row.dataset.key); if (!d) return;
-      const it = row.dataset.key.includes('|') ? ed.items[Number(row.dataset.key.split('|')[0])] : null;
-      // a measurement marked unable to obtain is done too
-      const covered = !!it && it.kind === 'vital' && memberFields(it.root).some(p => isPN(p) && it.fields[p.rel] && pnSpec(p) && pnSpec(p)[2].test(d.f.rel || ''));
-      const done = !!d.get() || covered;
-      row.classList.toggle('done', done); if (done) row.classList.remove('need'); else if (!row.classList.contains('need') && d.f.t !== 'pertinentNegative') row.classList.add('todo');
-    });
+    // the way to ESO's CAD Import, wherever the times block was last drawn
+    if (!W._cad) { W._cad = true; W.addEventListener('click', (e) => { const b = e.target && e.target.closest ? e.target.closest('[data-cadhint]') : null; if (b && ed && ed.quick) quickToCad(); }); }
+    quickPaint(W);
+    // what is typed counts as it is typed, and stops counting when it is erased
+    if (!W._paint) { W._paint = true; for (const ev of ['input', 'change']) W.addEventListener(ev, () => setTimeout(() => { if (ed && ed.quick && tplWin === W) quickPaint(W); }, 0), true); }
     W.querySelectorAll('[data-copyitem]').forEach(b => b.addEventListener('click', () => { const src = ed.items[Number(b.dataset.copyitem)]; if (src) quickNewItem(src.root, src); renderEditor(); }));
     W.querySelectorAll('[data-newitem]').forEach(b => b.addEventListener('click', () => { quickNewItem(qk.modal.choose); renderEditor(); }));
     W.querySelectorAll('[data-openitem]').forEach(b => b.addEventListener('click', () => { qk.modal = { item: Number(b.dataset.openitem) }; renderEditor(); }));
@@ -4745,7 +4835,7 @@
   // sent: the entries that went are marked, so the next send does not add them again
   async function quickSent(recordId) {
     const key = 'qpcr:' + recordId; const d = (await sget(key))[key]; if (!d) return;
-    d.items = (d.items || []).map(it => ({ ...it, sent: true })); d.sentAt = Date.now();
+    d.items = (d.items || []).map(it => ({ ...it, sent: true })); d.sentAt = Date.now(); d.roles = {}; // the roles are the run's now
     await sset({ [key]: d });
   }
   // ---- the fill

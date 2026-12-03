@@ -111,8 +111,9 @@ reaches. `auto(ans, run)` answers a question from what is already known (it is t
 `quickAutos`). The owner's rule of 2026-12-03: the form is filled during the call, a tab at a
 time, so a question sits where its answer is known (`end` at the foot of the scene tab, never at
 dispatch; the scene tab is always shown and its questions are a patient's, `withPatient`, `always`).
-`pre(ans, run)` offers an answer already picked (the level of care from `crewLevel`), unlike
-`auto`, which is not shown. `quickAnswer` keeps the answers a cancel prunes aside (`qk.aside`)
+`pre(ans, run)` can offer an answer already picked, unlike `auto`, which is not shown (nothing
+uses it now: the owner had the level of care offered from `crewLevel` and took it back, the
+level of a call being what was done, not the crew's license). `quickAnswer` keeps the answers a cancel prunes aside (`qk.aside`)
 and puts them back when the ending is changed to one with a patient. A `mins` question is a call
 time asked as minutes after another (`[fromTime, toTime]`); a `crew` question is the run's crew
 with `CREW_ROLES` as bubbles (`qk.roles`, in the draft). Both are the call's own, which the
@@ -120,8 +121,14 @@ template catalog leaves out: `learnCatalog` keeps their names in `catalog.own` (
 `incident.incidentTimes.*Time` / `*Date`; `roles`: `incident.crew.roleIds`), and
 `quickOwnFields` adds them to the body as the form is sent (a time as ESO keeps it: the clock time
 on 01/01/1890, its day in the date field; roles as multiselect adds at
-`incident.crew.['<itemId>'].roleIds`, only those not on the run). Neither has been confirmed
-against a real send. `more: [key, label]` on a question draws a button that opens a follow-up
+`incident.crew.['<itemId>'].roleIds`, only those not on the run). A `mins` answer is minutes ("2") or, with nothing to count from yet, the time itself
+("@13:48"); `quickMinsSet` refuses one past the end of its stretch (`minsEnd`) and
+`quickMinsCheck` takes one out that has come to pass it. A crew member's `qk.roles` entry is the
+whole set wanted, so a role on the run can be taken off (`del` on the field, a DELETE op in
+`templateOps`); `fillTemplate` notes the times and roles it wrote on the run (`noteTimes`,
+`noteListOps`). Neither has been confirmed against a real send. `quickPaint` does the colours and
+runs again on every `input` and `change`. `quickToCad` puts the form away and shows the medic
+ESO's CAD Import button; `layoutQpcr` keeps a Quick PCR button above it. `more: [key, label]` on a question draws a button that opens a follow-up
 (the secondary complaint). Colours (`wireQuick`): `.done` green, `.need` red (ESO wants it),
 `.todo` yellow, on `.qq` cards and `.qcard .tf` rows. ESO shows Level Of Service with No
 Transport too (seen 2026-12-03), so it is no longer under the transport rule in `SHOW_WHEN`.

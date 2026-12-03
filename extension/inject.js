@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.54';
+  const VERSION = '0.15.55';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -718,6 +718,13 @@
   function noteListOps(run, ops) {
     let changed = false;
     for (const op of ops) {
+      // a role put on or taken off a crew member (ESO's own save, or the Quick PCR's): the run's crew follows
+      const ro = /^incident\.crew\.\['([^']+)'\]\.roleIds\.\['([^']+)'\]$/.exec(op.address || '');
+      if (ro) {
+        const row = (run.crew || []).find(x => x && x.itemId === ro[1]);
+        if (row) { const have = (Array.isArray(row.roleIds) ? row.roleIds : []).map(String); if (op.verb === 'ADD' && !have.includes(ro[2])) { row.roleIds = have.concat([ro[2]]).map(x => (/^\d+$/.test(x) ? Number(x) : x)); changed = true; } if (op.verb === 'DELETE' && have.includes(ro[2])) { row.roleIds = have.filter(x => x !== ro[2]).map(x => (/^\d+$/.test(x) ? Number(x) : x)); changed = true; } }
+        continue;
+      }
       const c = CREW_ADDR_RE.exec(op.address || '');
       if (c) {
         run.crew = run.crew || [];
@@ -1720,7 +1727,12 @@
     const push = (op) => { const sc = op.address.split('.')[0]; (byScope[sc] = byScope[sc] || []).push(op); };
     for (const [a, f] of Object.entries(body.fields || {})) {
       if (!f || !f.r) continue;
-      if (f.t === 'multiselect') { for (const v of (Array.isArray(f.v) ? f.v : [f.v])) if (v !== null && v !== '') push({ verb: 'ADD', address: `${a}.['${v}']`, fieldRef: f.r, value: v, dataType: 'multiselect' }); continue; }
+      if (f.t === 'multiselect') {
+        // choices to take off the run first (a crew member's role un-picked in the Quick PCR), then the ones to add
+        for (const v of (Array.isArray(f.del) ? f.del : [])) if (v !== null && v !== '') push({ verb: 'DELETE', address: `${a}.['${v}']`, fieldRef: f.r, value: null, dataType: 'multiselect' });
+        for (const v of (Array.isArray(f.v) ? f.v : [f.v])) if (v !== null && v !== '' && v !== undefined) push({ verb: 'ADD', address: `${a}.['${v}']`, fieldRef: f.r, value: v, dataType: 'multiselect' });
+        continue;
+      }
       const v = templateValue(f.t, f.v); if (v === null) continue;
       push({ verb: 'EDIT', address: a, fieldRef: f.r, value: v, dataType: f.t });
     }
@@ -1775,6 +1787,8 @@
       const r = await saveOpsIsolating(run, sc, byScope[sc], sc + ' tab', 'template');
       if (!r.ok) { log(run, `Template "${a.tplName || ''}": could not fill the ${sc} tab. ${r.error}${r.body ? ' Body: ' + String(r.body).slice(0, 1000) : ''}`, 'error'); return post('event', { name: 'templateFilled', recordId: a.recordId, ok: false, error: r.error, written, refused }); }
       if (r.held) held = true;
+      // what the fill wrote of the call's own (a time, a crew member's role) is the run's now, as it would be from ESO's own save
+      { const took = byScope[sc].filter(op => !r.refused.some(x => x.op === op)); noteTimes(run, took); noteListOps(run, took.filter(op => /^incident\.crew\./.test(op.address || ''))); }
       for (const x of r.refused) { refused.push({ scope: sc, name: fieldName(x.op), address: x.op.address, error: x.error }); log(run, `Template "${a.tplName || ''}": ESO would not take ${fieldName(x.op)} (${x.op.address}) on the ${sc} tab: ${x.error}. Left out.`, 'warn'); }
       written.push(sc);
       done += byScope[sc].length;
