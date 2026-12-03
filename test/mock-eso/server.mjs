@@ -329,6 +329,7 @@ export function createMockEso() {
       { itemId: 1417, itemName: 'Aspirin', isMedication: true, treatmentCategory: 'Medication', isAgencyActive: true, generalInformation: true, comments: true, dose: true, successful: false, pressure: false },
       { itemId: 1418, itemName: 'IV Therapy', isMedication: false, treatmentCategory: 'IV Therapy', isAgencyActive: true, generalInformation: true, comments: true, dose: false, successful: true, stopTime: true, pressure: false },
       { itemId: 1419, itemName: 'CPAP', isMedication: false, treatmentCategory: 'Airway', isAgencyActive: true, generalInformation: true, comments: true, dose: false, successful: true, pressure: true },
+      { itemId: 1421, itemName: 'Pacing', isMedication: false, treatmentCategory: 'Defib/Cardio/Pace', isAgencyActive: true, generalInformation: true, comments: true, dose: false, successful: true, pressure: false },
       { itemId: 1420, itemName: 'Leeches', isMedication: false, treatmentCategory: 'Other', isAgencyActive: false, generalInformation: true, comments: true, dose: false, successful: true, pressure: false },
     ] },
     'SL.IVTHERAPYSITE': V([[9701, 'Antecubital-Left'], [9702, 'Antecubital-Right'], [9703, 'Hand-Left']]),

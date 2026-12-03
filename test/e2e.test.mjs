@@ -3074,7 +3074,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('[data-qadd="flowchartTreatments.treatments"]');
   await waitFor(() => twHas('.qcard [data-treatmost] [data-treatid]'), { label: 'what was done?' });
   assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatmost] [data-treatid]')).map(b => b.textContent)), ['CPAP', 'Oxygen', 'IV Therapy', 'Aspirin'], 'for a 911 call: what the agency has picked most, then the starting list in its order; never empty');
-  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatcat]')).map(b => b.textContent)), ['Airway', 'IV Therapy', 'Medication'], 'ESO\'s own categories, as its list names them; one with nothing the agency uses is not there');
+  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatcat]')).map(b => b.textContent)), ['Airway', 'Defib/Cardio', 'IV Therapy', 'Medication'], 'ESO\'s own categories in its Flowchart\'s order and words; one with nothing the agency uses is not there');
   await twClick('.qcard [data-treatcat="Medication"]');
   await waitFor(() => twHas('[data-qmore] [data-moreid]'), { label: 'the medications' });
   assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-qmore] [data-moreid]')).map(b => b.textContent)), ['Aspirin', 'Oxygen'], 'medications only');

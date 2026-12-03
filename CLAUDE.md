@@ -183,9 +183,12 @@ counts plus the starting list's head start (`SEEDS` for a situation, the quick b
 situation fills the gaps. It reads `quickUse.snap`, taken as the form opens (`useSnap`), so the
 order never moves while the form is in use. No pinning (the owner: a pinned button that is not the
 most used is a slower list). The 911 starting list of treatments is a draft from the owner's
-first-line medications; the transfer ones are a short guess. Medication names in `SEEDS` are
-matched loosely (`quickTopFind`) until a capture gives ESO's own (a capture now carries every
-list's names). `S.bundleShape` (in a
+first-line medications; the transfer ones are a short guess. The names in `SEEDS`, `SIGN_TOPS` and
+`PROTOCOL_TOPS` are ESO's own, checked against the agency's lists as captured 2026-12-03 (a
+capture carries every list's names); that capture also showed every sign naming its category
+(440 of 440), all 220 medications marked active (ESO's flag does not narrow them to what the
+trucks carry), and the category `Defib/Cardio/Pace` where the Flowchart button reads Defib/Cardio
+(`CAT_NAME`). `S.bundleShape` (in a
 capture's `pageSide`) records the configuration bundle's top-level keys and raw registry
 entries, to learn how ESO ties a treatment to its fields and lists. The owner's rule for this form: fewer questions, less on
 the page, no scrolling where it can be helped; ask nothing that is known or does not apply. Locks are not applied there (`lockedHere`). The draft is

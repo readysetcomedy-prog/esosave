@@ -3964,8 +3964,9 @@
     measure: ['mg', 'mcg', 'gms', 'ml', 'l', 'units', 'meq', 'puffs', 'mdi', 'gtts', 'lpm [gas]', 'mg/kg', 'mcg/kg', 'mcg/min', 'mcg/kg/min', 'ml/hr'],
     route: ['iv', 'io', 'im', 'oral', 'po', 'sublingual', 'sl', 'intranasal', 'in', 'inhalation', 'nebulizer', 'subcutaneous', 'sq', 'nasal cannula', 'non-rebreather mask', 'et', 'auto injector', 'rectal', 'topical'],
   };
-  const SIGN_TOPS = ['Chest pain', 'Shortness of breath', 'Weakness', 'Nausea', 'Vomiting', 'Dizziness', 'Abdominal pain', 'Altered mental status', 'Syncope', 'Fever', 'Headache', 'Back pain'];
-  const PROTOCOL_TOPS = ['General-Universal Patient Care', 'General-Interfacility Transfers', 'Medical-Cardiac Chest Pain', 'Medical-Respiratory Distress', 'Medical-Abdominal Pain', 'Medical-Altered Mental Status', 'Medical-Stroke', 'Medical-Seizure', 'Medical-Syncope', 'Medical-Nausea', 'General-Pain Control', 'Injury-General Trauma Management'];
+  // ESO's own names, from the agency's lists as captured 2026-12-03
+  const SIGN_TOPS = ['Chest pain (cardiac)', 'Shortness of breath', 'Weakness', 'Nausea and vomiting', 'Dizziness and giddiness', 'Abdominal pain - generalized', 'Altered mental status', 'Syncope and collapse', 'Pain (unspecified)', 'Fever', 'Headache', 'Back pain'];
+  const PROTOCOL_TOPS = ['General-Universal Patient Care/ Initial Patient Contact', 'General-Interfacility Transfers', 'Medical-Cardiac Chest Pain', 'Medical-Respiratory Distress/Asthma/COPD/Reactive Airway', 'Medical-Abdominal Pain', 'Medical-Altered Mental Status', 'Medical-Stroke/TIA', 'Medical-Seizure', 'Medical-Syncope', 'Medical-Nausea/Vomiting', 'General-Pain Control', 'Injury-General Trauma Management'];
   let shortMemo = null;
   function shortMap() {
     if (shortMemo) return shortMemo;
@@ -4312,7 +4313,8 @@
   // form shows (`ff`) and the lists of its own site, size and device (`ls`); a list learned before that falls back to the med flag
   // and the airway names
   const TREAT_ORDER = ['Airway', 'Critical Care', 'Defib/Cardio', 'IV Therapy', 'Medication', 'Other'];
-  const treatCat = (e) => e.cat || (e.med ? 'Medication' : AIRWAY_NAMES.includes(String(e.n).trim().toLowerCase()) ? 'Airway' : 'Other');
+  const CAT_NAME = { 'Defib/Cardio/Pace': 'Defib/Cardio' }; // ESO's list names one category otherwise than its Flowchart button (seen 2026-12-03)
+  const treatCat = (e) => (e.cat && (CAT_NAME[e.cat] || e.cat)) || (e.med ? 'Medication' : AIRWAY_NAMES.includes(String(e.n).trim().toLowerCase()) ? 'Airway' : 'Other');
   const treatCats = (all) => { const have = [...new Set(all.map(treatCat))]; return TREAT_ORDER.filter(c => have.includes(c)).concat(have.filter(c => !TREAT_ORDER.includes(c)).sort()); };
   const treatEntry = (it) => { const v = it && it.fields && it.fields[ITEM_KEY.treatment]; if (!v) return null; const kf = (catalog.fields || []).find(f => f.a === it.root + '.' + ITEM_KEY.treatment); return kf ? listOf(kf.l).find(e => String(e.id) === String(v.v)) || null : null; };
   // the list a treatment's choice field takes for this treatment: a medication's or an airway procedure's own patient response,
