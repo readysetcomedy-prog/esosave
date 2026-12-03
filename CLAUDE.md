@@ -132,6 +132,18 @@ ESO's CAD Import button; `layoutQpcr` keeps a Quick PCR button above it. `more: 
 (the secondary complaint). Colours (`wireQuick`): `.done` green, `.need` red (ESO wants it),
 `.todo` yellow, on `.qq` cards and `.qcard .tf` rows. ESO shows Level Of Service with No
 Transport too (seen 2026-12-03), so it is no longer under the transport rule in `SHOW_WHEN`.
+The Patient tab (0.15.58, `show: qPatient`) is a tab that is not a stretch of the call (no times
+beside the tabs). Its own kinds of question: `line` (a typed box), `dob` (`ans.dob = {m, d, y}`,
+`dobShow`/`dobDone`), `weight` (`ans.weight` with `ans.weightUnit`), `height` (`ans.height =
+{ft, in}`). Name and date of birth are the patient's own (`own:` with `OWN_PATIENT`, written by
+`quickOwnFields`, past the template catalog) and `priv` (never in `quickFacts`). Weight and
+height are computed in `quickBody` (lb and kg both, total inches and cm, the two "is estimated"
+fields always true: the owner's ruling). Real ids, from `facesheet.js`: sex 15359 Female, 15360
+Male, 15361 Unknown; gender 314 Female, 313 Male. Advance directives is asked by address
+(`patient.demographics.advanceDirectivesMultiIds`, list `SL.ADVANCEDIRECTIVE`: both seen in his
+captures, the record key and the list name; whether ESO's field list carries the field, and so
+whether the question shows, is not confirmed). None of the Patient tab's writes has been
+confirmed against a real send.
 The owner's rulings of 2026-12-03 (second round): the onset is the last known well, one question
 (`onset` writes both; there is no `lkw`); work related is never assumed (asked on the review);
 the response urgency follows the kind of call (911, emergency transfer, mutual aid: Immediate; the

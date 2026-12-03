@@ -2930,7 +2930,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // the open run is on the card before anything is saved to it, with its Quick PCR button
   await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the first question' });
-  assert.deepEqual(await tabs(), ['Dispatched → On Scene', 'On Scene → Transport', 'Transport → Destination', 'Destination → Ten Eight', 'Review & Send']);
+  assert.deepEqual(await tabs(), ['Dispatched → On Scene', 'On Scene → Transport', 'Patient', 'Transport → Destination', 'Destination → Ten Eight', 'Review & Send']);
   // the tabs stay in view (outside what scrolls), with the stretch's two times beside them
   assert.ok(await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; return !r.querySelector('.tplwin .body .pages') && !!r.querySelector('.tplwin .qhead .pages'); }), 'tabs are not in the scrolling part');
   await waitFor(async () => /Dispatched14:02.*On scene14:11/.test(await tw('[data-qtimes]')), { label: 'the stretch\'s times' });
@@ -2990,10 +2990,10 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await bub('end', 'Canceled on the way');
   await waitFor(async () => (await tabs()).length === 3 && (await asked()).join() === 'end', { label: 'canceled: only how it ended is left on this tab' });
   await bub('end', 'Patient refused');
-  await waitFor(async () => (await tabs()).length === 3 && (await asked()).includes('age') && !(await asked()).includes('toStretcher'), { label: 'no transport tabs on a refusal, and the patient\'s questions are back' });
+  await waitFor(async () => (await tabs()).length === 4 && (await asked()).includes('age') && !(await asked()).includes('toStretcher'), { label: 'no transport tabs on a refusal, and the patient\'s questions are back' });
   assert.equal((await draft()).ans.age, 'adult', 'the answers a cancel took off are back');
   await bub('end', 'Patient transported');
-  await waitFor(async () => (await tabs()).length === 5, { label: 'tabs back' });
+  await waitFor(async () => (await tabs()).length === 6, { label: 'tabs back' });
   await bub('age', 'Child');
   await waitFor(() => twHas('.qq[data-q="withChild"]'), { label: 'a child\'s question' });
   // a second complaint, only when there is one
@@ -3218,8 +3218,28 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(() => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qq[data-q="s:protocol"] .bub.on')).some(b => b.title === 'Medical-Cardiac Chest Pain')), { label: 'the protocol, picked' });
   // a sign or a protocol is counted under the main problem it was picked for, so the next chest pain offers it first
   await waitFor(async () => { const r = (await fetch(T.base + '/__db_dump').then(x => x.json())).find(x => x.name === '__use__:person-1'); return r && r.settings.c && r.settings.c['p:500|SL.SUPPORTINGSIGNSYMPTOM']?.[791] >= 1 && r.settings.c['p:500|SL.PROTOCOLSUSED']?.[7511] >= 1; }, { label: 'counted under the main problem', timeout: 15000 });
-  // the ride: how the patient was positioned
+  // the patient: the name typed, the date of birth tapped in (month, day, 19 or 20 and two digits), the sex answering the gender,
+  // the weight on the pad and the height as feet and inches, both always estimates
   await twClick('[data-step="2"]');
+  await waitFor(() => twHas('.qq[data-q="dob"]'), { label: 'the Patient tab' });
+  assert.equal(await twHas('[data-qtimes]'), false, 'not a stretch of the call: no times beside the tabs');
+  await twType('.qq[data-q="pFirst"] [data-qline]', 'JANE'); await twType('.qq[data-q="pLast"] [data-qline]', 'DOE');
+  const dobTap = (sel) => twClick('.qq[data-q="dob"] ' + sel);
+  await dobTap('[data-dobm="3"]'); await dobTap('[data-dobpad="d"] [data-dobk="1"]'); await dobTap('[data-dobpad="d"] [data-dobk="4"]');
+  assert.equal(await tw('.qq[data-q="dob"] [data-dobshow]'), '03/14/____', 'the date fills in as it is tapped');
+  assert.ok(!(await twHas('.qq[data-q="dob"].done')));
+  await dobTap('[data-doby2="19"]'); await dobTap('[data-dobpad="y"] [data-dobk="5"]'); await dobTap('[data-dobpad="y"] [data-dobk="2"]');
+  await waitFor(async () => (await tw('.qq[data-q="dob"] [data-dobshow]')) === '03/14/1952' && (await twHas('.qq[data-q="dob"].done')), { label: 'a date of birth' });
+  await pick('patient.demographics.sexId', 'Male');
+  await waitFor(async () => (await draft())?.fields?.['patient.demographics.genderId']?.v === 313, { label: 'the gender, from the sex' });
+  assert.deepEqual(await bubs('gender'), ['Male', 'Female', 'More…'], 'Male, Female and More');
+  assert.deepEqual(await bubs('advDir'), ['None', 'More…'], 'advance directives: None, and the rest behind More');
+  await pick('patient.demographics.advanceDirectivesMultiIds', 'None');
+  await shEval(() => { for (const k of ['1', '8', '0']) document.getElementById('esosave-host').shadowRoot.querySelector(`.tplwin .qq[data-q="weight"] [data-np="${k}"]`).click(); });
+  await twClick('.qq[data-q="height"] [data-hft="5"]'); await twClick('.qq[data-q="height"] [data-hin="10"]');
+  await waitFor(async () => { const a = (await draft())?.ans || {}; return a.weight === '180' && a.height?.ft === '5' && a.height?.in === '10' && a.pLast === 'DOE'; }, { label: 'the patient, in the draft' });
+  // the ride: how the patient was positioned
+  await twClick('[data-step="3"]');
   await waitFor(() => twHas('.qq[data-q="position"]'), { label: 'transport' });
   assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-cadhint]').length), 1, 'said once');
   assert.match(await tw('[data-cadhint]'), /^Pull CAD to update times/, 'no time at the destination yet');
@@ -3235,7 +3255,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.deepEqual([await addLabel('t:vital'), await addLabel('t:assess'), await addLabel('t:treat')], ['＋ Add a vital', '＋ Add an assessment to this time period', '＋ Add a treatment to this time period']);
   assert.ok(await twHas('.qq[data-q="t:vital"].need') && !(await twHas('.qq[data-q="t:assess"].need')));
   // the last stretch has vitals and treatments too; a new vital offers a copy; its stretch is still open, so its time is now
-  await twClick('[data-step="3"]');
+  await twClick('[data-step="4"]');
   await waitFor(() => twHas('.qq[data-q="handoff"]'), { label: 'destination' });
   // out of the ambulance, and how the patient is by then: asked here
   assert.deepEqual((await asked()).slice(0, 3), ['xfer', 'fromAmbulance', 'condition']);
@@ -3261,7 +3281,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('.qcard [data-qact=closeitem]');
   await bub('handoff', 'Nurse');
   // review: one question for delays, the nudge in the boxes, what ESO still wants, the facts kept for the narrative
-  await twClick('[data-step="4"]');
+  await twClick('[data-step="5"]');
   await waitFor(() => twHas('[data-qfacts]'), { label: 'review' });
   // the final acuity is asked here, whatever tabs the call had; a time that cannot be worked out yet is said, not guessed
   await pick('narrative.patientComplaint.finalPatientAcuityId', 'Lower Acuity (Green)');
@@ -3275,6 +3295,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twType(rowSel('narrative.narrative.narrativeText') + ' [data-in]', 'Quick narrative for {incident}.');
   const d1 = await waitFor(async () => { const d = await draft(); return d && d.ans.note === 'Family rode along.' && d.fields['narrative.narrative.narrativeText'] ? d : null; }, { label: 'draft kept' });
   assert.ok(d1.facts.some(f => f.q === 'How did the call end?' && f.a === 'Patient transported'));
+  assert.ok(!d1.facts.some(f => /JANE|DOE|1952/.test(f.a)) && d1.facts.some(f => f.q === 'Weight' && f.a === '180 lb'), 'who the patient is stays out of the facts kept for the narrative');
   assert.ok(d1.facts.some(f => f.q === 'What level of care did the patient get?' && f.a === 'BLS'), 'what was offered already picked is a fact too');
   assert.ok(d1.facts.some(f => f.q === 'Who did what on this call?' && f.a === 'TEST, MEDIC: Lead Trans'));
   assert.ok(d1.facts.some(f => f.phase === 'On Scene → Transport' && f.a === 'Hypertension, COPD'));
@@ -3292,6 +3313,10 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   const rec = await T.record(id);
   assert.equal(rec.tree.incident.response.runTypeId, 326);
   assert.equal(rec.tree.incident.response.priorityId, 331);
+  const pd = rec.tree.patient.demographics;
+  assert.deepEqual([pd.firstName, pd.lastName, pd.dob, pd.sexId, pd.genderId], ['JANE', 'DOE', '03/14/1952 00:00:00', 15360, 313]);
+  assert.deepEqual((pd.advanceDirectivesMultiIds || []).map(Number), [9103], 'advance directives: None');
+  assert.deepEqual([String(pd.weight), String(pd.weightKg), pd.weightIsEstimated, pd.heightFtComponent, String(pd.heightInComponent), String(pd.heightTotalIn), String(pd.heightCm), pd.heightIsEstimated], ['180', '81.6', true, 5, '10', '70', '177.8', true], 'the weight both ways and the height every way ESO keeps it, as estimates');
   // the call's own: the time at the patient (ESO keeps the clock time and its day apart) and the role, written for this run
   assert.equal(rec.tree.incident.incidentTimes.atPatientTime, '01/01/1890 14:13:00'); assert.equal(rec.tree.incident.incidentTimes.atPatientDate, '09/15/2026 00:00:00');
   assert.ok(!rec.tree.incident.incidentTimes.transferPatientTime, 'no time is made up for the hand-over');
@@ -3314,7 +3339,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => (await draft())?.items?.every(i => i.sent === true), { label: 'the entries are marked sent' });
   // a second send carries what changed, a template's fields too, and not the entries again
   await waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.veil')), { label: 'fill finished' });
-  await fetch(T.base + '/__db/esosave_templates', { method: 'POST', headers: { 'content-type': 'application/json', apikey: 'test-anon', Prefer: 'return=representation' }, body: JSON.stringify({ owner_id: 'person-1', owner_name: 'TEST, MEDIC', name: 'Weight 180', share: 'private', approved: true, body: { v: 1, desc: 'Sets a weight.', fields: { 'patient.demographics.weight': { r: 'PATIENTWEIGHT', t: 'number', v: '180' } }, items: [] } }) });
+  await fetch(T.base + '/__db/esosave_templates', { method: 'POST', headers: { 'content-type': 'application/json', apikey: 'test-anon', Prefer: 'return=representation' }, body: JSON.stringify({ owner_id: 'person-1', owner_name: 'TEST, MEDIC', name: 'Race Asian', share: 'private', approved: true, body: { v: 1, desc: 'Sets a race.', fields: { 'patient.demographics.raceIds': { r: 'PATIENTRACEIDS', t: 'multiselect', l: 'SL.RACE', v: [316] } }, items: [] } }) });
   await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('[data-qact=use]'), { label: 'the form again' });
   await twClick('[data-step="0"]');
@@ -3333,13 +3358,14 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await pick('forms.specialtyForms.lams.armStrengthLeftId', 'Falls Rapidly'); await pick('forms.specialtyForms.lams.armStrengthRightId', 'Normal');
   await pick('forms.specialtyForms.lams.gripStrengthLeftId', 'Weak'); await pick('forms.specialtyForms.lams.gripStrengthRightId', 'Normal');
   await twClick('[data-qact=use]');
-  await waitFor(async () => /Weight 180/.test((await tw('.body')) || ''), { label: 'templates to choose from' });
+  await waitFor(async () => /Race Asian/.test((await tw('.body')) || ''), { label: 'templates to choose from' });
   await twClick('.tpl [data-usetpl]');
   await twClick('.tophead [data-qact=send]');
   await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked' });
   await askChoose('Yes, send it');
   await waitFor(async () => (await T.record(id)).tree.incident.response.priorityId === 330, { label: 'second send written' });
-  await waitFor(async () => String((await T.record(id)).tree.patient?.demographics?.weight) === '180', { label: 'the template\'s field went too' });
+  await waitFor(async () => ((await T.record(id)).tree.patient?.demographics?.raceIds || []).map(Number).join() === '316', { label: 'the template\'s field went too' });
+  await waitFor(async () => !!(await T.record(id)).tree.forms?.specialtyForms?.lams, { label: 'the stroke scales written' });
   await waitFor(async () => (Object.values((await T.record(id)).tree.incident.crew || {})[0]?.roleIds || []).map(Number).join() === '14102', { label: 'one role taken off the run, another put on' });
   const forms = (await T.record(id)).tree.forms.specialtyForms;
   assert.deepEqual(forms.fast.facialDroopIds, [8002]); assert.equal(forms.lams.facialDroopId, 8002);
@@ -3359,6 +3385,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.equal(t.body.fields['incident.response.priorityId'].v, 330);
   assert.equal(t.body.items.length, 8);
   assert.ok(!('sent' in t.body.items[0]) && !('ph' in t.body.items[0]) && !('at' in t.body.items[0]) && !t.body.from);
+  await waitFor(() => twHas('[data-act=close]'), { label: 'the editor, after the save' });
   await twClick('[data-act=close]');
 });
 

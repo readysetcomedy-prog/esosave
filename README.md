@@ -184,8 +184,8 @@ to bad signal or a hung page.
   can be tried before it is released; on, everyone has it. Only the owner changes the switches.
 - **Quick PCR.** A Quick PCR button on the open run under Current Runs (the run open in ESO is
   always listed there, saved to yet or not): the call as an interview, built to be fast. The
-  tabs are the stretches of the call (Dispatched → On Scene, On Scene → Transport, Transport →
-  Destination, Destination → Ten Eight, then Review & Send); they stay in view while the page
+  tabs are the stretches of the call (Dispatched → On Scene, On Scene → Transport, Patient,
+  Transport → Destination, Destination → Ten Eight, then Review & Send); they stay in view while the page
   scrolls, with the two times of the open stretch beside them, large (as ESO holds them, `--:--`
   where there is none yet). The first questions are the kind of call and how it ended; every
   answer after is a Yes/No or a bubble, and only what the path calls for is asked: a transfer
@@ -243,7 +243,15 @@ to bad signal or a hung page.
   None Noted and None Reported), how the patient got to the stretcher and to the ambulance; on
   the way, how the patient rode; at the destination, how they got out of the ambulance and how
   they are by then. No injury also says Medical and not work related, and the kind of call says
-  the response urgency, without asking. Two short questions share a row. A vital is laid out in
+  the response urgency, without asking. The **Patient** tab (there once a patient was reached)
+  is who the patient is: first and last name; the date of birth tapped, not typed (a row of the
+  months 1 to 12, a row of digits for the day, a row with 19 and 20 and digits for the year, the
+  date filling in above as it is tapped); sex (Male, Female, Unknown) and gender (Male, Female,
+  More; picking the sex picks the same gender where none is picked yet); the weight on the number
+  pad, in pounds unless kg is tapped; the height as a row of feet and a row of inches (weight and
+  height are always written as estimates); race and ethnicity as bubbles; advance directives
+  (None, and the rest behind More). The name and the date of birth are never kept as facts for
+  the narrative. Two short questions share a row. A vital is laid out in
   its groups. Each thing has one small **UTO** button with what it stands in for; its reasons
   show when it is tapped, and once a value is entered the UTO is gone (a value and an Unable to
   obtain are never both kept), back again if the value is erased. One button at the top,
