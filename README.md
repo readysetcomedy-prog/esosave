@@ -215,7 +215,12 @@ to bad signal or a hung page.
   hand-over as minutes from arriving at the destination: each is written as that call time once
   the time it counts from is on the run, and may not pass the end of its stretch (leaving the
   scene; ten eight). One that does once CAD brings that time in is taken back out, and said. Under the chief
-  complaint, Add Secondary Complaint opens a second box. What is done is outlined green, what
+  complaint, Add Secondary Complaint opens a second box. **Any of these?** on the scene tab is the alerts in one question: a stroke is picked by region
+  and opens that region's scale (3 and 6: FAST, then LAMS when FAST is positive, its score worked
+  out; 4: FAST-ED), with the time of the exam offered and the last known well asked on its own; a
+  stroke or a STEMI puts its alert on the Flowchart; a trauma (offered with an injury) opens the
+  injury's kind, cause, place and day; a cardiac arrest its time; None of these says only that no
+  alert was called. What is done is outlined green, what
   ESO wants and is not done red, the rest not done yet yellow, each a light fill inside a darker border, on the page
   and in an entry's window; a box that is typed in turns as it is typed in and back when it is
   erased. Ordinary in a vital also sets a regular rhythm and normal quality for the

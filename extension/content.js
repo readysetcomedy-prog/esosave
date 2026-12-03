@@ -3691,6 +3691,27 @@
   // an entry question: a kind of entry (vitals, an assessment, treatments, history...) asked in the flow of a stretch. `need`: ESO
   // wants one, so the card is outlined until there is one and counts toward the tab; otherwise it is there to add to
   const E = (id, entry, need) => ({ id, entry, need });
+  const ALERTS = [['stroke36', 'Stroke (Region 3 or 6)'], ['stroke4', 'Stroke (Region 4)'], ['stemi', 'STEMI'], ['trauma', 'Trauma'], ['arrest', 'Cardiac arrest'], ['none', 'None of these']];
+  const hasAlert = (k) => (a) => Array.isArray(a.alerts) && a.alerts.includes(k);
+  // "None of these" stands alone, and a stroke is one region's or the other's
+  const alertPick = (arr, val) => {
+    if (arr.includes(val)) return arr.filter(x => x !== val);
+    if (val === 'none') return ['none'];
+    return arr.filter(x => x !== 'none' && !(/^stroke/.test(val) && /^stroke/.test(x))).concat([val]);
+  };
+  // the alert a stroke or a STEMI is on ESO's Flowchart: entered with the alert, at the time of the scene
+  const ALERT_TREAT = { stroke36: 'Stroke Alert', stroke4: 'Stroke Alert', stemi: 'STEMI Alert' };
+  const namesOf = (ref) => { const f = quickField(ref), cur = f && ed.fields[f.a]; return cur ? (Array.isArray(cur.v) ? cur.v : [cur.v]).map(x => String(nameOf(f.l, x)).trim()) : []; };
+  // FAST is positive when the face or an arm is not normal, or the speech is abnormal
+  const fastPositive = () => ['FASTFACIALDROOP', 'FASTARMWEAKNESS', 'FASTSPEECH'].some(r => namesOf(r).some(n => n && n !== 'Normal'));
+  // the LAMS score, as ESO's own form scores it: the face 0 or 1, the weaker arm 0 to 2, the weaker grip 0 to 2
+  function lamsScore() {
+    const one = (r, map) => { const n = namesOf(r)[0]; return n === undefined ? null : (map[n] !== undefined ? map[n] : null); };
+    const face = one('LAMSFACIALDROOPID', { Normal: 0, Left: 1, Right: 1 }); const arm = { Normal: 0, 'Drifts Down': 1, 'Falls Rapidly': 2 }, grip = { Normal: 0, Weak: 1, None: 2 };
+    const aL = one('LAMSARMSTRENGTHLEFTID', arm), aR = one('LAMSARMSTRENGTHRIGHTID', arm), gL = one('LAMSGRIPSTRENGTHLEFTID', grip), gR = one('LAMSGRIPSTRENGTHRIGHTID', grip);
+    if ([face, aL, aR, gL, gR].some(x => x === null)) return null;
+    return face + Math.max(aL, aR) + Math.max(gL, gR);
+  }
   const MINS = [['1', '1'], ['2', '2'], ['3', '3'], ['5', '5'], ['10', '10'], ['15', '15'], ['20', '20'], ['30', '30'], ['45', '45']]; // a time asked as minutes after the one before it
   // the scene tab's questions are a patient's: a call canceled before there was one keeps only what is marked `always`
   const withPatient = (qs) => qs.map(q => { if (q.always) return q; const sh = q.show; return { ...q, show: (a) => qPatient(a) && (!sh || sh(a)) }; });
@@ -3707,7 +3728,31 @@
   // what the main problem tells without asking: where on the body and which system. Filled once, when the problem is picked, and the medic's to change
   const IMPRESSION_PRE = { 'chest pain / discomfort': ['Chest', 'Cardiovascular'], 'shortness of breath': ['Chest', 'Pulmonary'], 'abdominal pain': ['Abdomen', 'GI'], 'altered mental status': ['General/Global', 'CNS/Neuro'],
     'generalized weakness': ['General/Global', 'Global/General'], 'stroke': ['Head', 'CNS/Neuro'], 'seizures without status epilepticus': ['General/Global', 'CNS/Neuro'], 'no complaints or injury/illness noted': ['General/Global', 'Global/General'] };
+  // the moment something on scene was done, where the medic has not said: now while the scene is still open, else the time at the
+  // patient, else the time on scene
+  function sceneMoment() {
+    const pi = QPCR.findIndex(ph => ph.qs.some(q => q.id === 'alerts')); const now = quickDefaultAt(pi); if (now) return now;
+    const q = quickAll().map(x => x.q).find(x => x.id === 'atPatient'); const at = q && quickMinsAt(q); const w = phaseWindow(pi);
+    return (at && stampFor(at.hm, pi)) || (w && w[0].hm && stampFor(w[0].hm, pi)) || Date.now();
+  }
+  function quickAlertsChanged(q) {
+    const qk = ed.quick, now = Array.isArray(qk.ans.alerts) ? qk.ans.alerts : [], pi = quickPhaseOf(q);
+    const root = 'flowchartTreatments.treatments', kf = memberFields(root).find(m => m.rel === ITEM_KEY.treatment);
+    const want = [...new Set(now.map(k => ALERT_TREAT[k]).filter(Boolean))];
+    // an alert's entry that was put in for it and not sent goes with it
+    ed.items = ed.items.filter(it => !(it.alert && !it.sent && !want.includes(it.alert)));
+    if (kf) for (const name of want) {
+      if (ed.items.some(it => it.alert === name)) continue;
+      const e = listOf(kf.l).find(x => String(x.n).trim() === name); if (!e) continue;
+      const it = { root, kind: 'treatment', r: rootRef(root), t: rootType('treatment'), fields: {}, findings: [], ph: pi, at: sceneMoment(), alert: name };
+      ed.items.push(it); quickTreatPick(it, e.id);
+    }
+    // the time of the exam, offered as the moment of the scene and the medic's to change
+    for (const [k, ref] of [['stroke36', 'FASTTIMEPERFORMEDDATETIME'], ['stroke4', 'FASTEDTIMEPERFORMEDDATETIME']]) { const f = quickField(ref); if (f && now.includes(k) && !ed.fields[f.a]) ed.fields[f.a] = { r: f.r, t: f.t, v: esoStamp(sceneMoment()) }; }
+  }
   function quickFieldPicked(f) {
+    // the face is asked once: what FAST found is the LAMS's too, when it is one side
+    if (ed && ed.quick && !f.i && f.r === 'FASTFACIALDROOP') { const n = namesOf('FASTFACIALDROOP'), t = quickField('LAMSFACIALDROOPID'); if (t && !ed.fields[t.a] && n.length === 1) { const v = quickValue(t, n[0]); if (v !== null) ed.fields[t.a] = { r: t.r, t: t.t, v, ...(t.l ? { l: t.l } : {}) }; } return; }
     if (!ed || !ed.quick || f.i || f.r !== 'PRIMARYIMPRESSIONID') return;
     const cur = ed.fields[f.a]; const pre = cur && IMPRESSION_PRE[String(nameOf(f.l, cur.v)).trim().toLowerCase()]; if (!pre) return;
     for (const [ref, name] of [['CHIEFCOMPLAINTANATOMICLOCATIONID', pre[0]], ['CHIEFCOMPLAINTORGANSYSTEMID', pre[1]]]) { const t = quickField(ref); if (!t || ed.fields[t.a]) continue; const v = quickValue(t, name); if (v !== null) ed.fields[t.a] = { r: t.r, t: t.t, v, ...(t.l ? { l: t.l } : {}) }; }
@@ -3748,9 +3793,39 @@
       // one answer is the onset and, unless the problem is one where it matters apart (a stroke, found down), the last known well too
       { id: 'onset', q: 'When did it start?', opts: SINCE.concat(WHEN_PN.map(([k, l]) => [k, l])),
         set: (v, a) => whenSet(v, 'COMPLAINTONSETTIME', 'ISCOMPLAINTONSETTIMEESTIMATED', 'ONSETTIMEPERTINENTNEGATIVEID').concat(a.lkw === undefined ? whenSet(v, 'COMPLAINTLASTKNOWNWELL', 'ISLASTKNOWNWELLESTIMATED', 'LASTKNOWNWELLPERTINENTNEGATIVEID') : []) },
-      { id: 'lkw', q: 'When were they last known well?', opts: [['same', 'Same as when it started']].concat(SINCE, WHEN_PN.map(([k, l]) => [k, l])), show: () => quickFoundLike(),
+      { id: 'lkw', q: 'When were they last known well?', opts: [['same', 'Same as when it started']].concat(SINCE, WHEN_PN.map(([k, l]) => [k, l])), show: (a) => quickFoundLike() || hasAlert('stroke36')(a) || hasAlert('stroke4')(a),
         set: (v, a) => v === 'same' ? (a.onset !== undefined ? whenSet(a.onset, 'COMPLAINTLASTKNOWNWELL', 'ISLASTKNOWNWELLESTIMATED', 'LASTKNOWNWELLPERTINENTNEGATIVEID') : []) : whenSet(v, 'COMPLAINTLASTKNOWNWELL', 'ISLASTKNOWNWELLESTIMATED', 'LASTKNOWNWELLPERTINENTNEGATIVEID') },
       { id: 'acuity1', q: 'How sick is the patient when you get to them?', field: 'INITIALPATIENTACUITYID' },
+      // The alerts (the owner's design, from the chart he built elsewhere): one question, and each alert opens only what it needs.
+      // A stroke is picked by region, because the regions' protocols use different scales (3 and 6: FAST, then LAMS when FAST is
+      // positive; 4: FAST-ED). "None of these" says no alert was called, nothing more (no scale is written as negative).
+      { id: 'alerts', q: 'Any of these?', many: true, opts: ALERTS, pick: alertPick, optShow: (val, a) => val !== 'trauma' || a.injured === 'yes',
+        set: (v) => (v.includes('arrest') ? [['ISCARDIACARRESTTIMEESTIMATED', true]] : [['CARDIACARRESTPERTINENTNEGATIVEID', 'Not Indicated']]) },
+      { id: 'fastTime', q: 'When was the stroke exam done?', field: 'FASTTIMEPERFORMEDDATETIME', show: hasAlert('stroke36') },
+      { id: 'fastFace', q: 'FAST: facial droop', field: 'FASTFACIALDROOP', show: hasAlert('stroke36') },
+      { id: 'fastArm', q: 'FAST: arm weakness', field: 'FASTARMWEAKNESS', show: hasAlert('stroke36') },
+      { id: 'fastSpeech', q: 'FAST: speech', field: 'FASTSPEECH', show: hasAlert('stroke36') },
+      // FAST positive: the LAMS, as the protocol says
+      { id: 'lamsFace', q: 'LAMS: facial droop', field: 'LAMSFACIALDROOPID', show: (a) => hasAlert('stroke36')(a) && fastPositive() },
+      { id: 'lamsArmL', q: 'LAMS: arm strength, left', field: 'LAMSARMSTRENGTHLEFTID', show: (a) => hasAlert('stroke36')(a) && fastPositive() },
+      { id: 'lamsArmR', q: 'LAMS: arm strength, right', field: 'LAMSARMSTRENGTHRIGHTID', show: (a) => hasAlert('stroke36')(a) && fastPositive() },
+      { id: 'lamsGripL', q: 'LAMS: grip, left', field: 'LAMSGRIPSTRENGTHLEFTID', show: (a) => hasAlert('stroke36')(a) && fastPositive() },
+      { id: 'lamsGripR', q: 'LAMS: grip, right', field: 'LAMSGRIPSTRENGTHRIGHTID', show: (a) => hasAlert('stroke36')(a) && fastPositive() },
+      { id: 'fastResolved', q: 'Did the stroke symptoms resolve?', field: 'FASTSTROKESYMPTOMSRESOLVED', show: hasAlert('stroke36') },
+      { id: 'fastedTime', q: 'When was the stroke exam done?', field: 'FASTEDTIMEPERFORMEDDATETIME', show: hasAlert('stroke4') },
+      { id: 'fastedFace', q: 'FAST-ED: facial droop', field: 'FASTEDFACIALDROOPID', show: hasAlert('stroke4') },
+      { id: 'fastedArm', q: 'FAST-ED: arm weakness', field: 'FASTEDARMWEAKNESSID', show: hasAlert('stroke4') },
+      { id: 'fastedSpeech', q: 'FAST-ED: speech content', field: 'FASTEDSPEECHOUTPUTID', show: hasAlert('stroke4') },
+      { id: 'fastedComp', q: 'FAST-ED: speech comprehension', field: 'FASTEDSPEECHCOMPREHENSIONID', show: hasAlert('stroke4') },
+      { id: 'fastedEyes', q: 'FAST-ED: eye deviation', field: 'FASTEDEYEDEVIATIONID', show: hasAlert('stroke4') },
+      { id: 'fastedDenyWeak', q: 'FAST-ED: denies the weakness', field: 'FASTEDDENIALWEAKID', show: hasAlert('stroke4') },
+      { id: 'fastedDenyArm', q: 'FAST-ED: does not know the arm as theirs', field: 'FASTEDDENIALWHOSEARMID', show: hasAlert('stroke4') },
+      { id: 'fastedResolved', q: 'Did the stroke symptoms resolve?', field: 'FASTEDSTROKESYMPTOMSRESOLVEDID', show: hasAlert('stroke4') },
+      { id: 'arrestTime', q: 'When did the arrest happen?', field: 'CARDIACARRESTTIME', show: hasAlert('arrest') },
+      { id: 'injPrimary', q: 'Trauma: what kind of injury?', field: 'INJURYPRIMARYID', show: hasAlert('trauma') },
+      { id: 'injDetails', q: 'Trauma: how it happened', field: 'INJURYDETAILSID', show: hasAlert('trauma') },
+      { id: 'injPlace', q: 'Trauma: where it happened', field: 'INJURYPLACEID', show: hasAlert('trauma') },
+      { id: 'injDate', q: 'Trauma: the day it happened', field: 'INJURYDATE', show: hasAlert('trauma') },
       // what was found and done on scene, in the flow so none of it is forgotten: ESO wants each of these but a treatment
       E('s:sign', SIGNS_ROOT, true), E('s:vital', 'vitals.vitalSigns', true), E('s:assess', 'assessments.assessmentsV2', true),
       E('s:history', 'patient.patientMedicalHistories', true), E('s:allergy', 'patient.patientAllergies', true), E('s:meds', 'patient.patientMedications', true),
@@ -4040,7 +4115,10 @@
   // what Send writes: the answered fields ESO shows for these answers, and the entries not sent yet
   function quickBody() {
     const fields = {}; for (const [a, f] of Object.entries(ed.fields)) if (fieldShown(a, ed.fields)) fields[a] = f;
-    const items = ed.items.filter(it => !it.sent && !quickEmpty(it) && !utoSet(ed.fields, it.root)).map(it => { const { _open, _cat, sent, ph, ...rest } = it; return rest; });
+    const items = ed.items.filter(it => !it.sent && !quickEmpty(it) && !utoSet(ed.fields, it.root)).map(it => { const { _open, _cat, sent, ph, alert, ...rest } = it; return rest; });
+    { const sc = lamsScore(), sf = quickField('LAMSSTROKESCORE'), lt = quickField('LAMSTIMEPERFORMEDDATETIME'), ft = quickField('FASTTIMEPERFORMEDDATETIME');
+      if (sc !== null && sf) fields[sf.a] = { r: sf.r, t: sf.t, v: sc };
+      if (sc !== null && lt && ft && ed.fields[ft.a]) fields[lt.a] = { r: lt.r, t: lt.t, v: ed.fields[ft.a].v }; }
     const body = onlyOffered({ v: 1, fields, items });
     Object.assign(body.fields, quickOwnFields());
     return body;
@@ -4563,7 +4641,7 @@
         continue;
       }
       const v = qk.ans[q.id]; const on = (x) => (Array.isArray(v) ? v : [v]).includes(x);
-      html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}${q.many ? ' <span class="muted" style="font-weight:400">(all that apply)</span>' : ''}</div><div class="qa">${q.opts.map(([val, label]) => `<button type="button" class="bub ${v !== undefined && on(val) ? 'on' : ''}" data-qv="${esc(val)}">${esc(label)}</button>`).join('')}</div></div>`;
+      html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}${q.many ? ' <span class="muted" style="font-weight:400">(all that apply)</span>' : ''}</div><div class="qa">${q.opts.filter(([val]) => !q.optShow || q.optShow(val, qk.ans)).map(([val, label]) => `<button type="button" class="bub ${v !== undefined && on(val) ? 'on' : ''}" data-qv="${esc(val)}">${esc(label)}</button>`).join('')}</div></div>`;
     }
     if (html) html = `<div class="qgrid">${html}</div>`;
     if (ph.review) {
@@ -4591,7 +4669,7 @@
   // a new entry under the open tab, its window opened
   function quickNewItem(root, from) {
     const qk = ed.quick, kind = catalog.items[root]; const A = AX();
-    const it = from ? (() => { const { sent, src, _open, _cat, ...rest } = JSON.parse(JSON.stringify(from)); return rest; })()
+    const it = from ? (() => { const { sent, src, _open, _cat, alert, ...rest } = JSON.parse(JSON.stringify(from)); return rest; })()
       : { root, kind, r: rootRef(root), t: rootType(kind), fields: {}, findings: kind === 'assessment' && A ? A.top.map(id => ({ loc: id, id: 'No_Abnormalities' })) : [] };
     ed.items.push({ ...it, ph: qk.step, at: TIMED.includes(kind) ? quickDefaultAt(qk.step) : Date.now() });
     qk.modal = { item: ed.items.length - 1 };
@@ -4661,7 +4739,7 @@
     // a bubble: one answer (the same bubble again takes it back), or all that apply
     W.querySelectorAll('[data-qv]').forEach(b => b.addEventListener('click', () => {
       const q = qOf(b), val = b.dataset.qv, cur = qk.ans[q.id];
-      if (q.many) { const arr = Array.isArray(cur) ? cur : []; quickAnswer(q, arr.includes(val) ? arr.filter(x => x !== val) : arr.concat([val])); }
+      if (q.many) { const arr = Array.isArray(cur) ? cur : []; quickAnswer(q, q.pick ? q.pick(arr, val) : arr.includes(val) ? arr.filter(x => x !== val) : arr.concat([val])); if (q.id === 'alerts') quickAlertsChanged(q); }
       else quickAnswer(q, cur === val ? null : val);
       quickAutos();
       if (!quickShown(QPCR[qk.step])) qk.step = 0;
@@ -4772,7 +4850,7 @@
       else if (act === 'send') { quickCloseItem(true); quickSend(); }
       else if (act === 'astpl') {
         quickCloseItem(true);
-        const items = ed.items.filter(it => !quickEmpty(it)).map(it => { const { _open, _cat, sent, src, ph, at, ...rest } = it; return rest; });
+        const items = ed.items.filter(it => !quickEmpty(it)).map(it => { const { _open, _cat, sent, src, ph, at, alert, ...rest } = it; return rest; });
         if (!Object.keys(ed.fields).length && !items.length) { alert('ESO Save: there is nothing on the form yet to make a template from.'); return; }
         await quickSave();
         startEditor({ id: null, name: '', share: 'private', body: { v: 1, fields: JSON.parse(JSON.stringify(ed.fields)), items: JSON.parse(JSON.stringify(items)) }, _note: `Made from the Quick PCR for ${qk.incident || 'this run'}. Agency-locked fields are left out when it is saved. Untick or remove what should not be in it.` });

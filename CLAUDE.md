@@ -132,6 +132,16 @@ ESO's CAD Import button; `layoutQpcr` keeps a Quick PCR button above it. `more: 
 (the secondary complaint). Colours (`wireQuick`): `.done` green, `.need` red (ESO wants it),
 `.todo` yellow, on `.qq` cards and `.qcard .tf` rows. ESO shows Level Of Service with No
 Transport too (seen 2026-12-03), so it is no longer under the transport rule in `SHOW_WHEN`.
+The alerts (`alerts`, `ALERTS`, `alertPick`; the owner's design, from the chart he built
+elsewhere): each alert opens its own `field` questions (`hasAlert`). A stroke is picked by region
+because the regions' protocols differ (3 and 6: FAST, then LAMS when `fastPositive`; 4: FAST-ED;
+the owner turned those three form tiles on in ESO's admin, 2026-12-03, where a form's fields and
+the form itself are switched on in two different places). `lamsScore` and the LAMS time are
+worked out in `quickBody`; `quickAlertsChanged` puts the alert's own Flowchart entry in
+(`ALERT_TREAT`, marked `alert`, taken out with the alert while unsent) and offers the exam's time
+(`sceneMoment`). ESO's CPR, ACS and trauma triage forms are not turned on for this agency, so an
+arrest, a STEMI and a trauma open only what its Narrative tab and Flowchart hold; do not write to
+a form whose tile is not on. "None of these" writes only the arrest time as Not Indicated.
 An entry question (`E(id, root, need)`, `q.entry`) asks for a kind of entry in the flow of its
 phase (the owner's rule: in the flow, not buttons above it, so none is forgotten):
 `quickEntryCard` draws a list (`LISTED`) as bubbles on the page, and a vital, assessment or

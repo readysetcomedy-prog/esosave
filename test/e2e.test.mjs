@@ -2925,6 +2925,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   const tabs = () => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .pages [data-step]')).map(b => b.textContent.replace(/\d+\/\d+$/, '').trim()));
   const asked = () => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .body .qq[data-q]')).map(x => x.dataset.q));
   const draft = async () => (await T.storage())['qpcr:' + id];
+  const bubs = (q) => shEval((qid) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll(`.tplwin .qq[data-q="${qid}"] .bub`)).map(b => b.textContent), q);
   const val = (sel) => shEval((s) => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + s).value, sel);
   // the open run is on the card before anything is saved to it, with its Quick PCR button
   await openRunCard(id); await runClick(id, 'quick');
@@ -3025,10 +3026,30 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.equal((await draft()).fields['narrative.patientComplaint.chiefComplaintAnatomicLocationId'].v, 805, 'what the medic has is not written over');
   await bub('onset', 'Not indicated');
   await waitFor(async () => { const f = (await draft())?.fields || {}; return f['narrative.narrativeTimes.onsetTimePertinentNegativeID']?.v === 11856 && f['narrative.narrativeTimes.lastKnownWellPertinentNegativeID']?.v === 11856 && !f['narrative.patientComplaint.complaintOnsetTime']; }, { label: 'ESO\'s own reason in place of a time' });
+  // the alerts: one question; a stroke is picked by region and opens that region's scale; "None of these" stands alone
+  await bub('alerts', 'None of these');
+  await waitFor(async () => (await draft())?.fields?.['narrative.narrativeTimes.cardiacArrestPertinentNegativeID']?.v === 11856, { label: 'no arrest: its time is not indicated' });
+  assert.ok(!(await bubs('alerts')).includes('Trauma'), 'a trauma alert is not offered with no injury');
+  assert.ok(!(await twHas('.qq[data-q="fastFace"]')));
+  await bub('alerts', 'Stroke (Region 3 or 6)');
+  await waitFor(async () => (await twHas('.qq[data-q="fastFace"]')) && (await twHas('.qq[data-q="lkw"]')) && JSON.stringify((await draft())?.ans?.alerts) === '["stroke36"]', { label: 'FAST for regions 3 and 6, the last known well, and None taken back' });
+  assert.ok(!(await twHas('.qq[data-q="lamsArmL"]')), 'no LAMS until FAST is positive');
+  assert.ok(/^09\/15\/2026 14:13:00$/.test((await draft()).fields['forms.specialtyForms.fast.timePerformedDateTime'].v), 'the exam is offered at the time at the patient, the scene being over');
+  assert.ok((await draft()).items.some(it => it.alert === 'Stroke Alert'), 'the Stroke Alert is put on the Flowchart with it');
+  await pick('forms.specialtyForms.fast.facialDroopIds', 'Left');
+  await waitFor(() => twHas('.qq[data-q="lamsArmL"]'), { label: 'FAST positive: the LAMS' });
+  assert.equal((await draft()).fields['forms.specialtyForms.lams.facialDroopId'].v, 8002, 'the face is asked once');
+  await pick('forms.specialtyForms.lams.armStrengthLeftId', 'Falls Rapidly'); await pick('forms.specialtyForms.lams.armStrengthRightId', 'Normal');
+  await pick('forms.specialtyForms.lams.gripStrengthLeftId', 'Weak'); await pick('forms.specialtyForms.lams.gripStrengthRightId', 'Normal');
+  // the other region's scale takes this one's place; and back
+  await bub('alerts', 'Stroke (Region 4)');
+  await waitFor(async () => (await twHas('.qq[data-q="fastedFace"]')) && !(await twHas('.qq[data-q="fastFace"]')) && !(await draft()).fields['forms.specialtyForms.fast.facialDroopIds'], { label: 'FAST-ED for region 4, FAST gone' });
+  // no alert after all: what the alert put on the form goes with it
+  await bub('alerts', 'None of these');
+  await waitFor(async () => { const d = await draft(); return !d.items.some(it => it.alert) && !Object.keys(d.fields).some(a => /specialtyForms\.(fast|lams|fasted)\./.test(a)) && !(await twHas('.qq[data-q="lkw"]')); }, { label: 'the alert\'s entry and its scale are gone' });
   await bub('factors', 'No');
   await waitFor(async () => { const f = (await draft())?.fields || {}; return JSON.stringify(f['narrative.otherFactors.barriersToCareIds']?.v) === '[7703]' && JSON.stringify(f['narrative.otherFactors.alcoholDrugUsageIds']?.v) === '[7713]'; }, { label: 'none noted, none reported, from one answer' });
   // moving the patient: to the stretcher and to the ambulance belong to this stretch; the bubbles carry the short names the crews know
-  const bubs = (q) => shEval((qid) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll(`.tplwin .qq[data-q="${qid}"] .bub`)).map(b => b.textContent), q);
   assert.deepEqual(await bubs('toStretcher'), ['Ambulated w/ assist', 'No assist', 'Lifted', 'Draw-sheet', 'Hoyer', 'Backboard', 'Stand & pivot', 'More…']);
   assert.equal(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qq[data-q="toStretcher"] .bub')).find(b => b.textContent === 'Draw-sheet').title), 'Lifted to stretcher via draw-sheet', 'the whole name is a hover away');
   await bub('toStretcher', 'Draw-sheet');
@@ -3116,7 +3137,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('[data-qadd="flowchartTreatments.treatments"]');
   await waitFor(() => twHas('.qcard [data-treatmost] [data-treatid]'), { label: 'what was done?' });
   assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatmost] [data-treatid]')).map(b => b.textContent)), ['CPAP', 'Oxygen', 'IV Therapy', 'Aspirin'], 'for a 911 call: what the agency has picked most, then the starting list in its order; never empty');
-  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatcat]')).map(b => b.textContent)), ['Airway', 'Defib/Cardio', 'IV Therapy', 'Medication'], 'ESO\'s own categories in its Flowchart\'s order and words; one with nothing the agency uses is not there');
+  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatcat]')).map(b => b.textContent)), ['Airway', 'Defib/Cardio', 'IV Therapy', 'Medication', 'Other'], 'ESO\'s own categories in its Flowchart\'s order and words');
   await twClick('.qcard [data-treatcat="Medication"]');
   await waitFor(() => twHas('[data-qmore] [data-moreid]'), { label: 'the medications' });
   assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-qmore] [data-moreid]')).map(b => b.textContent)), ['Aspirin', 'Oxygen'], 'medications only');
@@ -3296,6 +3317,15 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(() => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .crewrow [data-role].on')).map(b => b.textContent).join() === 'Lead Trans'), { label: 'the role, from the run' });
   await twClickText('.qq[data-q="crew"] .crewrow [data-role]', 'Lead Trans');
   await twClickText('.qq[data-q="crew"] .crewrow [data-role]', 'Drv Resp');
+  // a stroke alert called after all: the scale, its score and the alert go with this send
+  await twClick('[data-step="1"]');
+  await waitFor(() => twHas('.qq[data-q="alerts"]'), { label: 'on scene' });
+  await bub('alerts', 'Stroke (Region 3 or 6)');
+  await waitFor(() => twHas('.qq[data-q="fastFace"]'), { label: 'FAST' });
+  await pick('forms.specialtyForms.fast.facialDroopIds', 'Left');
+  await waitFor(() => twHas('.qq[data-q="lamsArmL"]'), { label: 'LAMS' });
+  await pick('forms.specialtyForms.lams.armStrengthLeftId', 'Falls Rapidly'); await pick('forms.specialtyForms.lams.armStrengthRightId', 'Normal');
+  await pick('forms.specialtyForms.lams.gripStrengthLeftId', 'Weak'); await pick('forms.specialtyForms.lams.gripStrengthRightId', 'Normal');
   await twClick('[data-qact=use]');
   await waitFor(async () => /Weight 180/.test((await tw('.body')) || ''), { label: 'templates to choose from' });
   await twClick('.tpl [data-usetpl]');
@@ -3305,6 +3335,11 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => (await T.record(id)).tree.incident.response.priorityId === 330, { label: 'second send written' });
   await waitFor(async () => String((await T.record(id)).tree.patient?.demographics?.weight) === '180', { label: 'the template\'s field went too' });
   await waitFor(async () => (Object.values((await T.record(id)).tree.incident.crew || {})[0]?.roleIds || []).map(Number).join() === '14102', { label: 'one role taken off the run, another put on' });
+  const forms = (await T.record(id)).tree.forms.specialtyForms;
+  assert.deepEqual(forms.fast.facialDroopIds, [8002]); assert.equal(forms.lams.facialDroopId, 8002);
+  assert.equal(forms.lams.strokeScore, 4, 'the LAMS score: the face 1, the weaker arm 2, the weaker grip 1');
+  assert.equal(forms.lams.timePerformedDateTime, forms.fast.timePerformedDateTime, 'the LAMS is timed with the exam');
+  assert.ok(Object.values((await T.record(id)).tree.flowchartTreatments.treatments).some(x => x.flowchartTreatmentRegistryId === 1422), 'the Stroke Alert is on the Flowchart');
   assert.equal((await vitals()).length, 2, 'the vitals were not added twice');
   // and the form becomes a template, without what is the call's own
   await waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.veil')), { label: 'fill finished' });
@@ -3316,7 +3351,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('[data-act=save]');
   const t = await waitFor(async () => (await tplDb()).templates.find(x => x.name === 'From quick'), { label: 'saved as a template' });
   assert.equal(t.body.fields['incident.response.priorityId'].v, 330);
-  assert.equal(t.body.items.length, 7);
+  assert.equal(t.body.items.length, 8);
   assert.ok(!('sent' in t.body.items[0]) && !('ph' in t.body.items[0]) && !('at' in t.body.items[0]) && !t.body.from);
   await twClick('[data-act=close]');
 });
