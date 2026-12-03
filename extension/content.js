@@ -699,6 +699,7 @@
       await dbPut(personRow(who, pid, { settings: openSettings(settings) }));
       syncedUser = who; syncDirty = false;
     } catch (e) { syncDirty = true; } // no signal or the table is away: this tablet's settings stand, and the row is written later
+    usePull(); // the agency's counts of what is picked most, ready for when the Quick PCR is opened
     renderBar(); if (panelOpen) renderPanel();
   }
   // Something of theirs changed here: write the row.
@@ -3461,7 +3462,7 @@
           const now = cur(); const has = now.map(String).includes(String(id));
           if (multi) setVal(has ? now.filter(x => String(x) !== String(id)) : (NONE_RE.test(e ? e.n : '') ? [id] : now.filter(x => { const y = listOf(d.f.l).find(z => String(z.id) === String(x)); return !(y && NONE_RE.test(y.n)); }).concat([id])));
           else setVal(has ? null : id);
-          if (ed.quick) { if (!has) quickPicked(d.f, id); if (!key.includes('|')) { quickFieldPicked(d.f); quickSettle(); } }
+          if (ed.quick) { if (!has) quickPicked(d.f, id, key); if (!key.includes('|')) { quickFieldPicked(d.f); quickSettle(); } }
           renderEditor();
         }));
         box.addEventListener('change', () => { if (!box.checked) { setVal(null); renderEditor(); } else box.checked = !!cur().length; });
@@ -3988,67 +3989,101 @@
     return entries.find(e => nm(e) === n) || entries.find(e => quickShort(f, e).toLowerCase() === n) || (n.length >= 4 ? entries.find(e => nm(e).startsWith(n)) : null) || null;
   }
   // what this tablet's medics pick most from a list comes first among its bubbles (kept on the device: names of choices, no patient)
-  // ---- used most: what the whole agency picks most comes first, in the treatments and among every long list's bubbles.
-  // Each person's counts are a row of their own in the settings table (`__use__:<their id>`: which choice of which of ESO's lists,
-  // how many times; no run and no patient); a tablet adds what it counted since it last wrote (`delta`), so one person on two
-  // tablets counts once, and reads everyone's rows summed (`base`). With no signal the count is kept and written later.
+  // ---- most likely first: which choices of a list are its bubbles, and in what order.
+  // Every pick in the Quick PCR is counted, in the situation it was made in (`quickCtx`): the kind of call for most lists (mutual aid
+  // counts as 911), what it was dispatched as for the main problem, the main problem for the signs and the protocol, the medication
+  // for its measure and route, and always once more for all situations together ('*'). A list's bubbles are then the most picked in
+  // the situation at hand, the gaps filled from all situations together. No list starts empty: a starting list (`SEEDS`, or the
+  // quick buttons' own choices for '*') ranks its choices with a head start that shrinks down the list, the last worth less than
+  // one pick, so the first pick of anything else takes the last place and the top ones take a few picks to move.
+  // The counts are the agency's: each person's are a row of their own in the settings table (`__use__:<their id>`, `{ v: 2, c: {
+  // "<situation>|<ESO list>": { choice: times } } }`; no run and no patient); a tablet adds what it counted since it last wrote
+  // (`delta`), so one person on two tablets counts once, and reads everyone's rows summed (`base`). With no signal the count is kept
+  // and written later. The order only changes when the form is opened (`snap`), never under the medic's finger.
   const USE_ROW = '__use__:';
-  const useBlank = () => ({ use: {}, pick: {} });
-  let quickUse = { base: useBlank(), delta: useBlank(), at: 0 };
-  const useAdd = (into, from) => { for (const kind of ['use', 'pick']) for (const [list, ids] of Object.entries((from && from[kind]) || {})) { if (!ids || typeof ids !== 'object') continue; const t = into[kind][list] = into[kind][list] || {}; for (const [id, n] of Object.entries(ids)) if (Number(n) > 0) t[id] = (t[id] || 0) + Number(n); } return into; };
-  const useEmpty = (u) => !Object.keys(u.use).length && !Object.keys(u.pick).length;
-  const useReady = sget(['qpcrUse', 'qpcrMem']).then(st => {
-    if (st.qpcrUse && typeof st.qpcrUse === 'object') quickUse = { base: useAdd(useBlank(), st.qpcrUse.base), delta: useAdd(useBlank(), st.qpcrUse.delta), at: st.qpcrUse.at || 0 };
-    // what this tablet counted before the counts were the agency's
-    else if (st.qpcrMem && typeof st.qpcrMem === 'object') { quickUse.delta = useAdd(useBlank(), { use: st.qpcrMem.use && Object.keys(st.qpcrMem.use).length ? { 'UDL.FLOWCHARTTREATMENTREGISTRY': st.qpcrMem.use } : {}, pick: st.qpcrMem.pick || {} }); sset({ qpcrUse: quickUse }); }
-  });
-  let useTimer = null;
-  function quickCount(kind, list, id) {
-    if (!list || id == null) return;
-    const t = quickUse.delta[kind][list] = quickUse.delta[kind][list] || {}; t[id] = (t[id] || 0) + 1;
-    sset({ qpcrUse: quickUse }); clearTimeout(useTimer); useTimer = setTimeout(usePush, 4000);
+  const useBlank = () => ({});
+  let quickUse = { base: {}, delta: {}, snap: {}, at: 0 };
+  const useAdd = (into, from) => { for (const [k, ids] of Object.entries(from || {})) { if (!ids || typeof ids !== 'object') continue; const t = into[k] = into[k] || {}; for (const [id, n] of Object.entries(ids)) if (Number(n) > 0) t[id] = (t[id] || 0) + Number(n); } return into; };
+  const useEmpty = (u) => !Object.keys(u).length;
+  const useSnap = () => { quickUse.snap = useAdd(useAdd({}, quickUse.base), quickUse.delta); };
+  const useReady = sget('qpcrRank').then(st => { const r = st.qpcrRank; if (r && typeof r === 'object') quickUse = { base: useAdd({}, r.base), delta: useAdd({}, r.delta), snap: {}, at: r.at || 0 }; useSnap(); });
+  const useStore = () => sset({ qpcrRank: { base: quickUse.base, delta: quickUse.delta, at: quickUse.at } });
+  // the starting lists, most likely first, by ESO's own names (a second name is tried where ESO may call it otherwise)
+  const TREAT_LIST = 'UDL.FLOWCHARTTREATMENTREGISTRY';
+  const SEEDS = {
+    // 911 (and mutual aid): the owner's first-line medications of 2026-12-03 and the everyday procedures; a draft, to be corrected by use
+    [`t:911|${TREAT_LIST}`]: [['Oxygen'], ['IV Therapy'], ['12-Lead ECG'], ['Aspirin'], ['Nitroglycerin'], ['Ondansetron', 'Zofran'], ['Albuterol'], ['Fentanyl'], ['Naloxone', 'Narcan'], ['Dextrose 10%', 'D10'], ['4-Lead ECG'], ['IV Bolus']],
+    // transfers: a short guess, left to learn
+    ...Object.fromEntries(['eift', 'h2h', 'h2n', 'n2h'].map(t => [`t:${t}|${TREAT_LIST}`, [['Patient Monitoring'], ['IV Monitoring'], ['Oxygen'], ['4-Lead ECG']]])),
+  };
+  const fieldVal = (ref) => { const f = quickField(ref), cur = f && ed.fields[f.a]; return cur ? (Array.isArray(cur.v) ? cur.v[0] : cur.v) : null; };
+  // the situations a pick of this field is made in, the nearest first, all of them together last
+  function quickCtx(f, key) {
+    if (!ed || !ed.quick) return ['*'];
+    if (TREAT_ABBR.test(f.a)) { const it = key && key.includes('|') ? ed.items[Number(key.split('|')[0])] : null; const v = it && it.fields[ITEM_KEY.treatment]; return (v ? ['m:' + v.v] : []).concat(['*']); }
+    if (/^patient\.patient(MedicalHistories|Medications|Allergies)\./.test(f.a)) return ['*'];
+    const out = []; const imp = fieldVal('PRIMARYIMPRESSIONID'), emd = fieldVal('EMDCOMPLAINTID');
+    if (f.r === 'PRIMARYIMPRESSIONID') { if (emd != null) out.push('e:' + emd); }
+    else if (f.r === 'EMDCOMPLAINTID') { if (imp != null) out.push('p:' + imp); }
+    else if (f.r === 'SIGNSANDSYMPTOMSENHANCEDSIGNID' || f.r === 'PROTOCOLSUSEDPROTOCOLSUSEDID') { if (imp != null) out.push('p:' + imp); if (emd != null) out.push('e:' + emd); }
+    const t = ed.quick.ans.type; if (t) out.push('t:' + (t === 'aid' ? '911' : t));
+    return out.concat(['*']);
   }
-  const quickPicked = (f, id) => { if (f && f.l) quickCount('pick', f.l, id); };
-  const useCounts = (kind, list) => { const out = { ...((quickUse.base[kind] || {})[list] || {}) }; for (const [id, n] of Object.entries((quickUse.delta[kind] || {})[list] || {})) out[id] = (out[id] || 0) + n; return out; };
-  // the n most used of a list, most first: the thirteenth falls off
-  const quickMost = (kind, list, entries, n) => Object.entries(useCounts(kind, list)).sort((a, b) => b[1] - a[1]).map(([id]) => entries.find(e => String(e.id) === String(id))).filter(Boolean).slice(0, n);
-  const quickLearned = (f, entries, n) => quickMost('pick', f.l, entries, n);
+  let useTimer = null;
+  function quickPicked(f, id, key) {
+    if (!f || !f.l || id == null) return;
+    for (const ctx of quickCtx(f, key)) { const k = `${ctx}|${f.l}`; const t = quickUse.delta[k] = quickUse.delta[k] || {}; t[id] = (t[id] || 0) + 1; }
+    useStore(); clearTimeout(useTimer); useTimer = setTimeout(usePush, 4000);
+  }
+  // a list's choices, most likely first for the situation at hand
+  function quickRank(f, entries, key, top) {
+    const out = [], seen = new Set();
+    for (const ctx of quickCtx(f, key)) {
+      const k = `${ctx}|${f.l}`;
+      const seeds = ctx === '*' ? (top && top.length ? top : quickTopNames(f)).map(n => [n]) : (SEEDS[k] || []);
+      const score = new Map();
+      seeds.forEach((names, r) => { const e = names.map(n => quickTopFind(f, entries, n)).find(Boolean); if (e && !score.has(e)) score.set(e, 0.9 * (seeds.length - r)); });
+      for (const [id, n] of Object.entries(quickUse.snap[k] || {})) { const e = entries.find(x => String(x.id) === String(id)); if (e) score.set(e, (score.get(e) || 0) + n); }
+      for (const [e] of [...score.entries()].sort((x, y) => y[1] - x[1])) if (!seen.has(e)) { seen.add(e); out.push(e); }
+    }
+    return out;
+  }
   let useBusy = Promise.resolve();
   function usePush() { const run = () => usePushNow(); useBusy = useBusy.then(run, run); return useBusy; }
   async function usePushNow() {
     clearTimeout(useTimer); useTimer = null;
     await useReady;
     const who = userId || user; if (!who || useEmpty(quickUse.delta)) return;
-    // what is being written stays counted here until the table has it, so the bubbles do not blink while it is on its way
-    const sending = useAdd(useBlank(), quickUse.delta);
+    // what is being written stays counted here until the table has it
+    const sending = useAdd({}, quickUse.delta);
     try {
       const row = await dbGet(USE_ROW + who);
-      await dbPut({ name: USE_ROW + who, settings: useAdd(useAdd(useBlank(), row && row.settings), sending) });
+      const had = row && row.settings && row.settings.v === 2 ? row.settings.c : null; // counts from before the situations were kept are not carried over
+      await dbPut({ name: USE_ROW + who, settings: { v: 2, c: useAdd(useAdd({}, had), sending) } });
       useAdd(quickUse.base, sending);
-      for (const kind of ['use', 'pick']) for (const [list, ids] of Object.entries(sending[kind])) { const t = quickUse.delta[kind][list] || {}; for (const [id, n] of Object.entries(ids)) { t[id] = (t[id] || 0) - n; if (t[id] <= 0) delete t[id]; } if (!Object.keys(t).length) delete quickUse.delta[kind][list]; }
+      for (const [k, ids] of Object.entries(sending)) { const t = quickUse.delta[k] || {}; for (const [id, n] of Object.entries(ids)) { t[id] = (t[id] || 0) - n; if (t[id] <= 0) delete t[id]; } if (!Object.keys(t).length) delete quickUse.delta[k]; }
     } catch (e) { return; } // no signal: counted here, written the next time
-    await sset({ qpcrUse: quickUse });
+    await useStore();
   }
-  // everyone's counts, summed: read when the form opens
-  function usePull() { const run = () => usePullNow(); useBusy = useBusy.then(run, run); return useBusy; } // in turn with the writes, so a read never undoes one
+  // everyone's counts, summed: read at a login and when the form opens, in turn with the writes so a read never undoes one
+  function usePull() { const run = () => usePullNow(); useBusy = useBusy.then(run, run); return useBusy; }
   async function usePullNow() {
     await usePushNow();
     try {
       const r = await fetch(`${SYNC.url}?name=like.${encodeURIComponent(USE_ROW)}*&select=name,settings`, { headers: dbHeaders() });
-      if (!r.ok) return;
-      const base = useBlank(); for (const row of await r.json()) if (row && String(row.name).startsWith(USE_ROW)) useAdd(base, row.settings);
-      quickUse.base = base; quickUse.at = Date.now(); await sset({ qpcrUse: quickUse });
-      // drawn again only where the counts show and nothing is being typed: a treatment not picked yet
-      const m = tplWin && ed && ed.quick && !ed.quick.more && ed.quick.modal; const it = m && m.item != null ? ed.items[m.item] : null;
-      if (it && it.kind === 'treatment' && !it.fields[ITEM_KEY.treatment]) renderEditor();
-    } catch (e) { /* no signal: the last counts read stand */ }
+      if (!r.ok) return false;
+      const base = {}; for (const row of await r.json()) if (row && String(row.name).startsWith(USE_ROW) && row.settings && row.settings.v === 2) useAdd(base, row.settings.c);
+      quickUse.base = base; quickUse.at = Date.now(); await useStore();
+      return true;
+    } catch (e) { return false; } // no signal: the last counts read stand
   }
   const BUBBLES = 12; // a list this short is all bubbles; of a longer one this many are, about two rows, and More has the rest
-  function quickBubbles(f, entries, top) {
-    const tops = (top && top.length ? top : quickTopNames(f)).map(n => quickTopFind(f, entries, n)).filter(Boolean);
-    if (entries.length <= BUBBLES) return { all: true, list: [...new Set(tops.concat(entries))] };
+  function quickBubbles(f, entries, top, key) {
+    const ranked = quickRank(f, entries, key, top);
+    // a short list, and the measures and routes of a medication, are all bubbles: the likely ones first
+    if (entries.length <= BUBBLES || TREAT_ABBR.test(f.a)) return { all: true, list: [...new Set(ranked.concat(entries))] };
     const none = noneOf(f.l);
-    return { all: false, list: [...new Set((none && entries.includes(none) ? [none] : []).concat(quickLearned(f, entries, 6), tops))].slice(0, BUBBLES) };
+    return { all: false, list: [...new Set((none && entries.includes(none) ? [none] : []).concat(ranked))].slice(0, BUBBLES) };
   }
   const quickBub = (f, e, on, attr) => { const sh = quickShort(f, e); return `<button type="button" ${attr}="${esc(e.id)}" class="bub ${on ? 'on' : ''}"${sh !== String(e.n).trim() ? ` title="${esc(String(e.n).trim())}"` : ''}>${esc(sh)}</button>`; };
   // the crew of the open run by name: ESO's crew row carries the person's id, the agency's own list of people has the name
@@ -4080,7 +4115,7 @@
       const arr = val === '' ? [] : (Array.isArray(val) ? val : [val]); const on = (id) => arr.map(String).includes(String(id));
       const bub = (e) => quickBub(f, e, on(e.id), 'data-pill');
       const wrap = (inner) => `<div class="pills" data-pills="${multi ? 'multi' : 'one'}" style="display:flex;flex-wrap:wrap;gap:8px">${inner}</div>`;
-      const b = quickBubbles(f, entries, top);
+      const b = quickBubbles(f, entries, top, key);
       if (b.all) return wrap(b.list.map(bub).join(''));
       const shown = [...new Set(b.list.concat(arr.map(id => listOf(f.l).find(e => String(e.id) === String(id))).filter(Boolean)))];
       return wrap(shown.map(bub).join('') + '<button type="button" class="bub more" data-more>More…</button>');
@@ -4108,7 +4143,7 @@
     const cur = () => { const c = d.get(); return c ? (Array.isArray(c.v) ? c.v : [c.v]) : []; };
     const put = (v) => { if (v == null || (Array.isArray(v) && !v.length)) d.set(null); else d.set({ r: d.f.r, t: d.f.t, v, l: d.f.l }); };
     return { title: d.f.n, entries: entriesFor(d.f, m.key), multi, has: (id) => cur().map(String).includes(String(id)),
-      toggle: (id) => { const had = cur().map(String).includes(String(id)); if (!had) quickPicked(d.f, id); if (!multi) put(id); else { const now = cur(); put(had ? now.filter(x => String(x) !== String(id)) : now.concat([id])); } if (!m.key.includes('|')) { quickFieldPicked(d.f); quickSettle(); } } };
+      toggle: (id) => { const had = cur().map(String).includes(String(id)); if (!had) quickPicked(d.f, id, m.key); if (!multi) put(id); else { const now = cur(); put(had ? now.filter(x => String(x) !== String(id)) : now.concat([id])); } if (!m.key.includes('|')) { quickFieldPicked(d.f); quickSettle(); } } };
   }
   function quickMoreList(t, q) {
     const all = t.entries.slice().sort((a, b) => String(a.n).localeCompare(String(b.n)));
@@ -4291,6 +4326,7 @@
   // what ESO's own screen shows for a treatment besides its General box when its list does not say (seen for a medication and for CPAP)
   const TREAT_FORMS = { med: ['dose', 'measure', 'doseUnitId', 'route', 'routeId'], cpap: ['pressure', 'flowRate', 'peep', 'fiO2', 'successful'], proc: ['successful'] };
   const TREAT_GENERAL = ['provider', 'patientResponse', 'responseId', 'genInfoComplicationsMulti', 'medicalControl', 'comments'];
+  const TREAT_MOST = 12; // the treatments offered before the categories: two rows
   const TREAT_FIRST = 10; // this many of a treatment's own fields are on its form; a ventilator's sixty are under More about it
   function quickTreatPick(it, id) {
     const key = ITEM_KEY.treatment, members = memberFields(it.root), kf = members.find(m => m.rel === key);
@@ -4301,7 +4337,7 @@
     const prov = members.find(m => m.rel === 'provider'); const crew = runCrew();
     const me = crew.length === 1 ? crew[0] : (userId && crew.find(c => c.pid && String(c.pid) === String(userId))) || (user ? crew.find(c => String(c.name).trim().toLowerCase() === String(user).trim().toLowerCase()) : null);
     if (prov && !prov.l && me) it.fields.provider = { r: prov.r, t: prov.t, v: me.itemId };
-    quickCount('use', kf.l, e.id);
+    quickPicked(kf, e.id, null);
   }
   // a choice field ESO's field list gives no choices for cannot be tapped: it is left for ESO
   const tappable = (m) => !['singleselect', 'multiselect', 'pertinentNegative'].includes(m.t) || !!m.l || /^provider$/.test(m.rel);
@@ -4314,7 +4350,7 @@
     const small = 'style="padding:8px 14px;min-height:40px"';
     if (!cur) {
       // what the agency gives most, two rows of it, one tap each; then every one of ESO's categories
-      const most = quickMost('use', kf.l, offered, BUBBLES);
+      const most = quickRank(kf, offered, null, null).slice(0, TREAT_MOST);
       return `<div data-treatpick>${most.length ? `<div class="qt" style="font-size:16px;margin:12px 0 8px">Used most</div><div class="qa" data-treatmost>${most.map(e => `<button type="button" class="bub" data-treatid="${esc(e.id)}">${esc(e.n)}</button>`).join('')}</div>` : ''}
         <div class="qt" style="font-size:16px;margin:14px 0 8px">${most.length ? 'Or pick from' : 'What was done?'}</div><div class="qa">${treatCats(offered).map(c => `<button type="button" class="bub" data-treatcat="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>`;
     }
@@ -4609,7 +4645,10 @@
       id: null, name: '', desc: '', share: 'private', people: [], page: 'incident', q: '', from: null, offered: null, note: '',
       fields: onlyOffered({ fields: d.fields || {} }).fields, items: Array.isArray(d.items) ? d.items : [] };
     const step = Number(d.step) || 0; ed.quick.step = QPCR[step] && quickShown(QPCR[step]) ? step : 0;
-    usePull(); // what the agency uses most, for the bubbles
+    // what the agency picks most, for the bubbles: the order is set as the form opens (a read that comes back at once is used; a slow
+    // one waits for the next opening, so nothing moves under the medic's finger)
+    await useReady; useSnap();
+    { const t0 = Date.now(), mine = ed.quick; usePull().then(ok => { if (ok && Date.now() - t0 < 3000 && tplWin && ed && ed.quick === mine && !mine.modal && !mine.more) { useSnap(); renderEditor(); } }); }
     quickAutos();
     tplView = 'edit'; renderEditor();
     tplLoad().catch(() => {});

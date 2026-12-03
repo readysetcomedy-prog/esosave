@@ -124,10 +124,10 @@ Entries carry `ph` (the tab they were entered under) and `at` (their time, which
 it has ended, when `quickTimeOptions` offers times across it and `stampFor` puts the chosen
 clock time on the stretch's own day, from `run.dates`). In the form `inputFor` is
 `quickInputFor`: `quickBubbles` gives a list of `BUBBLES` (12) or fewer as all bubbles, a longer
-one as what the agency picked most (`quickPicked` / `quickLearned`, the `pick` counts) then
-its top names (`quickTopNames`: the quick buttons' `CHIP_GROUPS` / `SINGLE_ROWS`, `TREAT_TOPS`,
-`SIGN_TOPS`, `PROTOCOL_TOPS`; found loosely by `quickTopFind`, since they only choose which of
-ESO's real choices show) plus More (`ed.quick.more`, `quickMoreTarget`); `quickShort` is a
+one as its most likely (`quickRank`, below; its `*` starting list is `quickTopNames`: the quick
+buttons' `CHIP_GROUPS` / `SINGLE_ROWS`, `TREAT_TOPS`, `SIGN_TOPS`, `PROTOCOL_TOPS`, found loosely
+by `quickTopFind`, since they only choose which of ESO's real choices show) plus More; a
+medication's measures and routes are all bubbles (`ed.quick.more`, `quickMoreTarget`); `quickShort` is a
 bubble's words (the quick buttons' short names, the bracketed abbreviation of a measure or
 route); a number has its pad on one row beside its box (`.nrow`, `.tf.num`); a boolean is two
 bubbles. History, allergies, home medications, signs and protocols are `LISTED`: bubbles, each
@@ -164,17 +164,28 @@ airway procedure's (SL.GENERALPATIENTRESPONSE / SL.MEDICATIONSPATIENTRESPONSE an
 `treatField` picks the one for the treatment at hand wherever the field is drawn or set
 (`fieldRow`, `fieldDef`). Which list ESO's screen really uses per kind, and that site/size/device
 hold the list item's id, are read from list names, not yet from a saved run: confirm from a
-capture. `quickTreatBody` offers the agency's twelve most used (`quickMost`) and `treatCats`,
+capture. `quickTreatBody` offers the twelve most likely for the kind of call (`quickRank`, `TREAT_MOST`) and `treatCats`,
 then the `ff` fields (`TREAT_FIRST` of them, the rest under `TREAT_GROUPS`; `TREAT_FORMS` when a
 list was learned before `ff`), then `TREAT_GENERAL`; leaves out choice fields without a list
 (`tappable`); offers the run's crew for `provider` (`runCrew`: a crew row's `itemId` is the
 value; ESO's crew row has no name, only `personnelId`, so the name comes from the agency's
 people in `facilityTypes.crew`; defaulting to the login by that id). A new treatment starts
-blank (the owner's rule: nothing carried over from the last one; Copy does that). Used most is
-the agency's: `quickCount` adds to `quickUse.delta` (storage `qpcrUse`), `usePush` adds the
-delta to the person's own row `__use__:<person id>` in the settings table (`{ use: { list: {
-id: n } }, pick: { list: { id: n } } }`), `usePull` sums everyone's rows into `base` when the
-form opens. `S.bundleShape` (in a
+blank (the owner's rule: nothing carried over from the last one; Copy does that). Most likely first
+(the owner's design, 2026-12-03): `quickPicked` counts a pick under each situation it was made in
+(`quickCtx`: `t:<kind of call>`, mutual aid as 911; `e:<dispatched as>` for the main problem;
+`p:<main problem>` for signs and protocols; `m:<treatment>` for a measure or route; always `*`)
+into `quickUse.delta` (storage `qpcrRank`); `usePush` adds the delta to the person's own row
+`__use__:<person id>` in the settings table (`{ v: 2, c: { "<situation>|<list>": { id: n } } }`;
+rows of another shape are ignored), `usePull` sums everyone's rows into `base` at a login and when
+the form opens. `quickRank` orders a list's choices: for each situation, nearest first, the
+counts plus the starting list's head start (`SEEDS` for a situation, the quick buttons' names for
+`*`; 0.9 × places from the end, so the last is worth less than one pick), then the next
+situation fills the gaps. It reads `quickUse.snap`, taken as the form opens (`useSnap`), so the
+order never moves while the form is in use. No pinning (the owner: a pinned button that is not the
+most used is a slower list). The 911 starting list of treatments is a draft from the owner's
+first-line medications; the transfer ones are a short guess. Medication names in `SEEDS` are
+matched loosely (`quickTopFind`) until a capture gives ESO's own (a capture now carries every
+list's names). `S.bundleShape` (in a
 capture's `pageSide`) records the configuration bundle's top-level keys and raw registry
 entries, to learn how ESO ties a treatment to its fields and lists. The owner's rule for this form: fewer questions, less on
 the page, no scrolling where it can be helped; ask nothing that is known or does not apply. Locks are not applied there (`lockedHere`). The draft is

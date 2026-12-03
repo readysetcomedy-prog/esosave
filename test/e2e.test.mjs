@@ -2913,8 +2913,8 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await featuresOn();
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
   // what another medic of the agency has given, in the table: this tablet's "used most" is the agency's
-  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__use__:person-2', settings: { use: { 'UDL.FLOWCHARTTREATMENTREGISTRY': { 1417: 5 } }, pick: {} } }) });
-  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__use__:person-1', settings: { use: {}, pick: {} } }) });
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__use__:person-2', settings: { v: 2, c: { 't:911|UDL.FLOWCHARTTREATMENTREGISTRY': { 1419: 20 } } } }) });
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__use__:person-1', settings: { use: { 'UDL.FLOWCHARTTREATMENTREGISTRY': { 1418: 99 } }, pick: {} } }) }); // counts from before the kind of call was kept: not carried over
   const id = await freshRun();
   await featuresReached();
   await app(() => { for (const [k, v] of [['dispatched', '14:02'], ['onScene', '14:11'], ['departScene', '14:29']]) window.app.edit('incident', `incident.incidentTimes.${k}Time`, `09/15/2026 ${v}:00`, 'datetime'); });
@@ -3073,7 +3073,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // a treatment: a medication or a procedure first, then only what goes with it
   await twClick('[data-qadd="flowchartTreatments.treatments"]');
   await waitFor(() => twHas('.qcard [data-treatmost] [data-treatid]'), { label: 'what was done?' });
-  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatmost] [data-treatid]')).map(b => b.textContent)), ['Aspirin'], 'used most across the agency, though never on this tablet');
+  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatmost] [data-treatid]')).map(b => b.textContent)), ['CPAP', 'Oxygen', 'IV Therapy', 'Aspirin'], 'for a 911 call: what the agency has picked most, then the starting list in its order; never empty');
   assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatcat]')).map(b => b.textContent)), ['Airway', 'IV Therapy', 'Medication'], 'ESO\'s own categories, as its list names them; one with nothing the agency uses is not there');
   await twClick('.qcard [data-treatcat="Medication"]');
   await waitFor(() => twHas('[data-qmore] [data-moreid]'), { label: 'the medications' });
@@ -3084,9 +3084,9 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await pick('3|doseUnitId', 'L/min');
   // who gave it: the crew on the run, by name (ESO's crew row has only the person's id), the medic signed in already picked
   assert.deepEqual(await shEval((s) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard ' + s + ' [data-pill]')).map(b => [b.textContent, b.classList.contains('on')]), rowSel('3|provider')), [['TEST, MEDIC', true]]);
-  // a route: the likely ones as bubbles under the names medics say, every one of them in More under ESO's
+  // a route: every one of them a bubble under the name medics say, the likely ones first; nothing to look for in a list
   const routes = await shEval((s) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard ' + s + ' .bub')).map(b => [b.textContent, b.title]), rowSel('3|route'));
-  assert.deepEqual(routes.map(r => r[0]), ['IV', 'IO', 'IM', 'Oral', 'Sublingual', 'Intranasal', 'Inhalation', 'Nasal Cannula', 'ET', 'Auto Injector', 'More…']);
+  assert.deepEqual(routes.map(r => r[0]), ['IV', 'IO', 'IM', 'Oral', 'Sublingual', 'Intranasal', 'Inhalation', 'Nasal Cannula', 'ET', 'Auto Injector', 'Blow-By', 'Buccal', 'BVM', 'CPAP', 'Gastrostomy Tube', 'Intraarterial', 'Intradermal', 'Intraocular']);
   assert.equal(routes[0][1], 'Intravenous (IV)');
   await pick('3|route', 'Nasal Cannula');
   await twClick('.qcard [data-settime="14:25"]');
@@ -3098,9 +3098,10 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(() => twHas('.qmodal [data-copyitem]'), { label: 'copy a treatment?' });
   assert.match(await tw('.qmodal .tpl .tn'), /^Treatment 1 · Oxygen/);
   await twClick('.qmodal [data-newitem]');
-  // what is given most is one tap, the agency's count and this tablet's together; a new one starts blank, whatever the last one held
+  // what is given most is one tap; the order is as it was when the form was opened (nothing moves under the finger); a new one
+  // starts blank, whatever the last one held
   await waitFor(() => twHas('.qcard [data-treatmost] [data-treatid]'), { label: 'used most' });
-  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatmost] [data-treatid]')).map(b => b.textContent)), ['Aspirin', 'Oxygen']);
+  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatmost] [data-treatid]')).map(b => b.textContent)), ['CPAP', 'Oxygen', 'IV Therapy', 'Aspirin']);
   await twClickText('.qcard [data-treatmost] [data-treatid]', 'Oxygen');
   await waitFor(() => twHas('.qcard ' + rowSel('4|dose') + ' [data-in]'), { label: 'its form' });
   assert.equal(await val('.qcard ' + rowSel('4|dose') + ' [data-in]'), '', 'no dose carried over');
@@ -3130,9 +3131,11 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.equal(await val('.qcard ' + rowSel('4|stopTime') + ' [data-dttime]'), '09:15');
   await twClick('.qcard [data-remove]');
   await waitFor(async () => (await draft())?.items?.length === 4, { label: 'removed' });
-  // the counts go to the table, a row for each person: which choices, how many times, nothing of the run
-  const useRow = await waitFor(async () => { const r = (await fetch(T.base + '/__db_dump').then(x => x.json())).find(x => x.name === '__use__:person-1'); return r && r.settings.use['UDL.FLOWCHARTTREATMENTREGISTRY']?.[1416] >= 2 && r.settings.pick['UDL.AGENCYFLOWCHARTMEDICATIONROUTE']?.[9615] >= 1 ? r : null; }, { label: 'the counts, in the table', timeout: 15000 });
-  assert.deepEqual(Object.keys(useRow.settings).sort(), ['pick', 'use']);
+  // the counts go to the table, a row for each person: which choice, in what situation (the kind of call; for a route, the
+  // medication), how many times, and once more for all situations together; nothing of the run
+  const useRow = await waitFor(async () => { const r = (await fetch(T.base + '/__db_dump').then(x => x.json())).find(x => x.name === '__use__:person-1'); const c = r && r.settings.c; return c && c['t:911|UDL.FLOWCHARTTREATMENTREGISTRY']?.[1416] >= 2 && c['*|UDL.FLOWCHARTTREATMENTREGISTRY']?.[1416] >= 2 && c['m:1416|UDL.AGENCYFLOWCHARTMEDICATIONROUTE']?.[9615] >= 1 ? r : null; }, { label: 'the counts, in the table', timeout: 15000 });
+  assert.deepEqual(Object.keys(useRow.settings).sort(), ['c', 'v']);
+  assert.ok((useRow.settings.c['*|UDL.FLOWCHARTTREATMENTREGISTRY'][1418] || 0) < 99, 'the earlier counts were not carried over');
   // signs and symptoms, and the protocol: bubbles, all that apply; More lists every choice, to search and tap, with Done in view
   await twClickText('.qq[data-q="s:sign"] [data-listid]', 'Chest pain');
   await waitFor(() => twHas('.qq[data-q="s:protocol"] [data-morelist]'), { label: 'the protocols' });
@@ -3146,6 +3149,8 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('[data-qmore] [data-moredone]');
   await waitFor(async () => !(await twHas('[data-qmore]')), { label: 'More closed' });
   await waitFor(() => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qq[data-q="s:protocol"] .bub.on')).some(b => b.title === 'Medical-Cardiac Chest Pain')), { label: 'the protocol, picked' });
+  // a sign or a protocol is counted under the main problem it was picked for, so the next chest pain offers it first
+  await waitFor(async () => { const r = (await fetch(T.base + '/__db_dump').then(x => x.json())).find(x => x.name === '__use__:person-1'); return r && r.settings.c && r.settings.c['p:500|SL.SUPPORTINGSIGNSYMPTOM']?.[791] >= 1 && r.settings.c['p:500|SL.PROTOCOLSUSED']?.[7511] >= 1; }, { label: 'counted under the main problem', timeout: 15000 });
   // the ride: how the patient was positioned
   await twClick('[data-step="2"]');
   await waitFor(() => twHas('.qq[data-q="position"]'), { label: 'transport' });

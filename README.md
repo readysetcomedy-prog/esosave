@@ -234,18 +234,26 @@ to bad signal or a hung page.
   at 10). What ESO's validation asks of every vital (AVPU, the Glasgow scores, a respiration
   rate, and with one pressure the other and the method) is outlined in red until it is there or
   marked unable to obtain, and a vital still missing some is red on the tab. A treatment starts
-  with what was done: the twelve the agency gives most first, one tap each (the thirteenth falls
-  off), then every one of ESO's own categories as its Flowchart has them (Airway, Critical Care,
+  with what was done: the twelve most likely for that kind of call first, one tap each (the
+  thirteenth falls off), then every one of ESO's own categories as its Flowchart has them (Airway, Critical Care,
   Defib/Cardio, IV Therapy, Medication, Other; ESO's treatment list names each treatment's
   category), each opening its list to search and tap. A new treatment starts blank, however the
   last one of its kind was given (a copy is the button for that); who did it is the medic signed
   in when they are on the run's crew. Then only what ESO's own list says that treatment's form
   shows (dose, measure and route for a medication; pressure, flow rate, PEEP and FiO₂ for CPAP;
   Successful and a site for an IV), then who did it, the patient's response, complications,
-  medical control and comments. **Used most** is the agency's: every pick of a treatment, and of
-  a choice from a long list, is counted in the settings table in a row of the medic's own (which
-  choice of which of ESO's lists, how many times; nothing of the run or the patient), and every
-  tablet shows the sum. A choice ESO's field list names no list for is found among ESO's lists
+  medical control and comments. **Most likely first.** Every pick in the Quick PCR is counted in the situation it was made
+  in: the kind of call for most lists (mutual aid counts as 911), what it was dispatched as for
+  the main problem, the main problem for the signs and the protocol, the medication for its
+  measure and route. A list's bubbles are the most picked in the situation at hand, the gaps
+  filled from all situations together, so a hospital transfer and a 911 call each offer their own
+  treatments first. No list starts empty: a starting list ranks its choices with a head start
+  that shrinks down the list, so the first pick of anything else takes the last place and the top
+  ones take a few picks to move. The counts are the agency's: each medic's are a row of their own
+  in the settings table (which choice of which of ESO's lists, in what situation, how many
+  times; nothing of the run or the patient), and every tablet shows the sum. The order is set
+  when the form opens and does not move while it is in use. A medication's measures and routes
+  are all bubbles, the likely ones first. A choice ESO's field list names no list for is found among ESO's lists
   where it can be (the response, medical control and complications, a medication's or an airway
   procedure's own; a procedure's own site, size and device); one that cannot is not offered. Entries are named by their number ("Vital 2", "Treatment 1 ·
   Oxygen"), on the tab and where a copy is offered; the Glasgow scores are numbers with a word
