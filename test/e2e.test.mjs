@@ -2954,12 +2954,8 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.match(await tw('.qq[data-q="crew"] .crewrow b'), /^TEST, MEDIC$/);
   await twClickText('.qq[data-q="crew"] .crewrow [data-role]', 'Lead Trans');
   await waitFor(async () => (await twHas('.qq[data-q="crew"].done')) && JSON.stringify(Object.values((await draft())?.roles || {})) === '[["14108"]]', { label: 'a role, kept in the draft' });
-  // ESO's own CAD Import from the form: the form steps aside for ESO's dialog and comes back
-  await twClick('[data-qact=cad]');
-  await waitFor(() => app(() => !!document.querySelector('eso-modal')), { label: 'ESO\'s CAD dialog' });
-  assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin').style.display), 'none');
-  await app(() => document.querySelector('eso-modal .cancel').click());
-  await waitFor(() => shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin').style.display !== 'none'), { label: 'the form is back' });
+  // a stretch missing a time says so above its times (the medic pulls CAD in ESO); one with both does not
+  assert.ok(!(await twHas('[data-cadhint]')), 'dispatched and on scene are both on the run');
   // on scene: adult or child and injury pick the path; the level of care is the crew's, not asked
   await twClick('.stepnav [data-qnav="1"]');
   await waitFor(() => twHas('.qq[data-q="age"]'), { label: 'on scene' });
@@ -3177,6 +3173,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // the ride: how the patient was positioned
   await twClick('[data-step="2"]');
   await waitFor(() => twHas('.qq[data-q="position"]'), { label: 'transport' });
+  assert.equal(await tw('[data-cadhint]'), '(Pull CAD to update times)', 'no time at the destination yet');
   await bub('position', 'Fowlers');
   // on the way another set of vitals is wanted; an assessment or a treatment is there to add
   assert.deepEqual([await addLabel('t:vital'), await addLabel('t:assess'), await addLabel('t:treat')], ['＋ Add a vital', '＋ Add an assessment to this time period', '＋ Add a treatment to this time period']);

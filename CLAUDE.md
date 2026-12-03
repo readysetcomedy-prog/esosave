@@ -155,9 +155,10 @@ captured 2026-12-01) is what the questions were checked against; still not on th
 patient's name, birth date, sex, gender, race and weight, advance directives, the scene's
 location type, the destination, crew roles, mileage and the signatures. `quickVitalBody` lays
 a vital out (`VITAL_DEPS`, `GCS_ROWS`, `pnPartner` for where an Unable to obtain belongs);
-`quickHides` takes off what the answers rule out. `quickCad` hides the form, presses ESO's own
-CAD Import and shows the form again when ESO's dialog has gone (`qpcrReopen` in storage reopens
-it after a reload). `quickValidation` asks the page for ESO's validation issues (`valIssues`);
+`quickHides` takes off what the answers rule out. The form does not drive ESO's CAD Import (it did, and was dropped 2026-12-03 at the owner's
+word: it jumped in and out and raised the notice twice, and he would rather not test that on
+Safari again and again); `quickTimes` says "(Pull CAD to update times)" above a stretch missing a
+time, and the times follow ESO's as they change. `quickValidation` asks the page for ESO's validation issues (`valIssues`);
 unanswered questions and entry fields it names are outlined (`.need`). A vital's fifteen
 Unable-to-obtain fields are `VITAL_PN` (`vitals.vitalSigns.<name>PertinentNegativeId`, refs
 `VITALS<NAME>PERTINENTNEGATIVEID`, beside the groups and not under them; from ESO's own Unable to

@@ -411,7 +411,7 @@
     .tplwin .qhead .pages { margin: 0; flex: 1; } .tplwin .qhead .pages button { padding: 7px 11px; font-size: 14px; min-height: 36px; }
     .tplwin .qtimes { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; } .tplwin .qtimes div { text-align: center; } .tplwin .qtimes small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #64748b; }
     .tplwin .qtimes b { font-size: 26px; font-weight: 800; color: #0f172a; line-height: 1.1; } .tplwin .qtimes b.none { color: #cbd5e1; font-weight: 600; } .tplwin .qtimes .arrow { font-size: 20px; color: #94a3b8; }
-    .tplwin .qadd { display: flex; gap: 8px; flex-wrap: wrap; flex-basis: 100%; } .tplwin .qadd .tb { background: #15803d; color: #fff; border-radius: 24px; padding: 9px 14px; min-height: 40px; } .tplwin .qhead .tb.cad { background: #e2e8f0; color: #111; border-radius: 24px; padding: 8px 14px; min-height: 38px; }
+    .tplwin .qadd { display: flex; gap: 8px; flex-wrap: wrap; flex-basis: 100%; } .tplwin .qadd .tb { background: #15803d; color: #fff; border-radius: 24px; padding: 9px 14px; min-height: 40px; } .tplwin .qtimewrap { display: flex; flex-direction: column; align-items: center; gap: 2px; } .tplwin .cadhint { font-size: 12px; font-weight: 700; color: #b45309; }
     .tplwin .qq.entry .chips { margin: 0 0 10px; } .tplwin .qq .addent { background: #15803d; color: #fff; border: 0; border-radius: 24px; padding: 11px 18px; min-height: 46px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
     .tplwin .chips { display: flex; gap: 8px; flex-wrap: wrap; flex-basis: 100%; }
     .tplwin .nrow { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; } .tplwin .nrow > input[data-in] { flex: 0 0 104px; width: 104px; min-width: 0; box-sizing: border-box; font-size: 17px; font-weight: 700; } /* the digits in one row beside their box; under it where the screen is narrow */
@@ -3948,7 +3948,9 @@
     const ph = QPCR[ed.quick.step]; if (!ph.times) return '';
     const run = currentRun(); const times = (run && run.times) || {};
     const at = (re) => { const k = Object.keys(times).find(x => re.test(x) && times[x]); return k ? times[k] : ''; };
-    return `<div class="qtimes" data-qtimes>${ph.times.map(([label, re], i) => `${i ? '<span class="arrow">→</span>' : ''}<div><small>${esc(label)}</small><b class="${at(re) ? '' : 'none'}">${esc(at(re) || '--:--')}</b></div>`).join('')}</div>`;
+    // a time missing from the stretch: said, not fetched (the owner's choice: the form does not drive ESO's CAD Import)
+    const missing = ph.times.some(([, re]) => !at(re));
+    return `<div class="qtimewrap">${missing ? '<div class="cadhint" data-cadhint>(Pull CAD to update times)</div>' : ''}<div class="qtimes" data-qtimes>${ph.times.map(([label, re], i) => `${i ? '<span class="arrow">→</span>' : ''}<div><small>${esc(label)}</small><b class="${at(re) ? '' : 'none'}">${esc(at(re) || '--:--')}</b></div>`).join('')}</div></div>`;
   }
   // ---- the call's own: a time so many minutes after another, and what each crew member did. These are not template fields (ESO's
   // field list for templates leaves the call's own out; `catalog.own` has their names), so they are worked out as the form is sent.
@@ -3991,7 +3993,7 @@
   function quickFrame(content, tabs, modal) {
     const qk = ed.quick, ph = QPCR[qk.step];
     return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button><button class="tb pri" data-qact="send">Send to ESO</button><button class="tb sec" data-qact="close">Close</button></div>
-      <div class="qhead"><div class="qcol"><div class="pages">${tabs}</div>${quickTimes()}${ph.times && !qk.pick ? '<button class="tb cad" data-qact="cad" title="Opens ESO\'s own CAD Import, then comes back here with the times">↻ CAD times</button>' : ''}</div></div>
+      <div class="qhead"><div class="qcol"><div class="pages">${tabs}</div>${quickTimes()}</div></div>
       <div class="body"><div class="qcol">${content}</div></div>${modal}${quickMore()}`;
   }
   // the time of an entry: the stretch it belongs to, the time itself, and a few likely ones to tap
@@ -4555,37 +4557,6 @@
     const val = {}; for (const i of r.issues) { const cur = val[i.ref]; if (!cur || (i.err && !cur.err)) val[i.ref] = { err: i.err, msg: i.msg, row: i.row }; }
     qk.val = val; if (tplWin) renderEditor();
   }
-  // ESO's own CAD Import, without leaving the form for good: the form steps aside, ESO's dialog does the import, the form comes back with the times
-  async function quickCad() {
-    const qk = ed.quick; const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-    const find = () => Array.from(document.querySelectorAll('button, a')).find(b => !ours(b) && /^CAD\s*Import$/i.test(norm(b.textContent)) && b.getClientRects().length);
-    await quickSave();
-    const win = tplWin; win.style.display = 'none';
-    let btn = find();
-    if (!btn) { const tab = tabElement('INCIDENT'); if (tab) { tab.click(); await waitViewLoaded('Incident', qk.recordId, 4000).catch(() => {}); await sleep(400); btn = find(); } }
-    if (!btn) { win.style.display = ''; alert("ESO Save: ESO's CAD Import button was not found on this page. Close the form, use CAD Import in ESO, and come back: the times here follow ESO."); return; }
-    // ESO may reload the page with the new data: the form comes back by itself then
-    await sset({ qpcrReopen: { recordId: qk.recordId, at: Date.now() } });
-    btn.click();
-    const open = () => Array.from(document.querySelectorAll('eso-modal-dialog, eso-modal')).some(d => /CAD Import/i.test(d.textContent || '') && d.getClientRects().length);
-    const t0 = Date.now(); let seen = false;
-    const tick = setInterval(() => {
-      const o = open(); if (o) seen = true;
-      // back once ESO's dialog (and any question of ESO Save's own about the import) has gone
-      if ((seen && !o && !veil) || (!seen && Date.now() - t0 > 5000) || Date.now() - t0 > 5 * 60 * 1000) { clearInterval(tick); sset({ qpcrReopen: null }); win.style.display = ''; if (tplWin === win && ed && ed.quick) { quickValidation(); renderEditor(); } }
-    }, 400);
-  }
-  (async () => {
-    const r = (await sget('qpcrReopen')).qpcrReopen;
-    if (!r || Date.now() - r.at > 3 * 60 * 1000) return;
-    await sset({ qpcrReopen: null });
-    const t0 = Date.now();
-    const tick = setInterval(() => {
-      if (Date.now() - t0 > 60000) return clearInterval(tick);
-      const run = currentRun();
-      if (run && run.recordId === r.recordId && catalog && shadow && !tplWin) { clearInterval(tick); openQuick(); }
-    }, 500);
-  })();
   function wireQuick(W) {
     // the draft is kept as it is entered: after every change, tap or redraw
     if (!W._draft) { W._draft = true; for (const ev of ['change', 'click', 'input']) W.addEventListener(ev, () => { if (!ed || !ed.quick) return; clearTimeout(quickSaveTimer); quickSaveTimer = setTimeout(quickSave, 400); }, true); }
@@ -4706,7 +4677,6 @@
       const act = b.dataset.qact;
       if (act === 'close') { quickCloseItem(true); await quickSave(); closeTemplates(); usePush(); }
       else if (act === 'closeitem') { quickCloseItem(); renderEditor(); }
-      else if (act === 'cad') quickCad();
       else if (act === 'use') { qk.pick = true; qk.modal = null; renderEditor(); tplLoad().then(() => { if (tplWin && ed && ed.quick && ed.quick.pick) renderEditor(); }).catch(() => {}); }
       else if (act === 'unpick') { qk.pick = false; renderEditor(); }
       else if (act === 'send') { quickCloseItem(true); quickSend(); }

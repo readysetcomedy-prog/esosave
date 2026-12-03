@@ -276,8 +276,8 @@ to bad signal or a hung page.
   stretch is still open (its end is not on the chart) it is now; once both times are on the
   chart and the end has passed, the time is left empty, the stretch is shown, and a few likely
   times across it are offered to tap (on the stretch's own day), and the window does not close
-  without one. **CAD times** opens ESO's own CAD Import from the form and brings the form back
-  when ESO's dialog is done (also after ESO reloads the page). What ESO's own validation of the
+  without one. Where a stretch is missing one of its two times, "(Pull CAD to update times)" shows above
+  them: the medic pulls CAD in ESO, and the form follows ESO's times. What ESO's own validation of the
   run requires and the form has not answered is outlined in red, as ESO outlines it, and listed
   on the review. Text boxes say that more detail makes a better narrative. On a wide screen the
   form sits in one centred column. A choice this agency's ESO does not have is not set and is
