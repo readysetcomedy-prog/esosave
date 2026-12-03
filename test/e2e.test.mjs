@@ -3012,17 +3012,17 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => !(await twHas('.qq[data-q="withChild"]')), { label: 'not asked of an adult' });
   await bub('injured', 'No');
   // no injury: a medical call and not a work injury, neither asked
-  await waitFor(async () => { const f = (await draft())?.fields || {}; return f['narrative.clinicalImpression.medicalTraumaId']?.v === 821 && f['billing.workRelated.isInjuryWorkRelatedId']?.v === 7612; }, { label: 'what no injury says without asking' });
-  assert.ok(!(await twHas('.qq[data-q="medtrauma"]')) && !(await twHas('.qq[data-q="work"]')));
+  await waitFor(async () => { const f = (await draft())?.fields || {}; return f['narrative.clinicalImpression.medicalTraumaId']?.v === 821; }, { label: 'what no injury says without asking' });
+  assert.ok(!(await twHas('.qq[data-q="medtrauma"]')));
+  assert.ok(!(await draft()).fields['billing.workRelated.isInjuryWorkRelatedId'], 'whether it was work related is never assumed: it is asked on the review');
   // the main problem fills where it is and the body system when it tells them; a problem the patient may have been found with asks the last known well apart
   await pick('narrative.clinicalImpression.primaryImpressionId', 'Stroke');
   await waitFor(async () => { const f = (await draft())?.fields || {}; return f['narrative.patientComplaint.chiefComplaintAnatomicLocationId']?.v === 805 && f['narrative.clinicalImpression.chiefComplaintOrganSystemId']?.v === 812; }, { label: 'head and neuro, from the stroke' });
-  await waitFor(() => twHas('.qq[data-q="lkw"]'), { label: 'the last known well, asked for a stroke' });
+  // when it started is the last known well: one answer, both times
+  assert.ok(!(await twHas('.qq[data-q="lkw"]')));
   await bub('onset', '1 hour');
-  await bub('lkw', '4 hours');
-  await waitFor(async () => { const f = (await draft())?.fields || {}; return f['narrative.patientComplaint.complaintOnsetTime']?.v === '09/15/2026 13:02:00' && f['narrative.patientComplaint.isComplaintOnsetTimeEstimated']?.v === true && f['narrative.patientComplaint.complaintLastKnownWell']?.v === '09/15/2026 10:02:00'; }, { label: 'an hour before the call was dispatched; last known well four' });
+  await waitFor(async () => { const f = (await draft())?.fields || {}; return f['narrative.patientComplaint.complaintOnsetTime']?.v === '09/15/2026 13:02:00' && f['narrative.patientComplaint.isComplaintOnsetTimeEstimated']?.v === true && f['narrative.patientComplaint.complaintLastKnownWell']?.v === '09/15/2026 13:02:00'; }, { label: 'an hour before the call was dispatched, for the onset and the last known well' });
   await pick('narrative.clinicalImpression.primaryImpressionId', 'Chest Pain');
-  await waitFor(async () => !(await twHas('.qq[data-q="lkw"]')) && (await draft())?.fields?.['narrative.patientComplaint.complaintLastKnownWell']?.v === '09/15/2026 13:02:00', { label: 'chest pain: the last known well is the onset, not asked' });
   assert.equal((await draft()).fields['narrative.patientComplaint.chiefComplaintAnatomicLocationId'].v, 805, 'what the medic has is not written over');
   await bub('onset', 'Not indicated');
   await waitFor(async () => { const f = (await draft())?.fields || {}; return f['narrative.narrativeTimes.onsetTimePertinentNegativeID']?.v === 11856 && f['narrative.narrativeTimes.lastKnownWellPertinentNegativeID']?.v === 11856 && !f['narrative.patientComplaint.complaintOnsetTime']; }, { label: 'ESO\'s own reason in place of a time' });
@@ -3032,10 +3032,14 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.ok(!(await bubs('alerts')).includes('Trauma'), 'a trauma alert is not offered with no injury');
   assert.ok(!(await twHas('.qq[data-q="fastFace"]')));
   await bub('alerts', 'Stroke (Region 3 or 6)');
-  await waitFor(async () => (await twHas('.qq[data-q="fastFace"]')) && (await twHas('.qq[data-q="lkw"]')) && JSON.stringify((await draft())?.ans?.alerts) === '["stroke36"]', { label: 'FAST for regions 3 and 6, the last known well, and None taken back' });
+  await waitFor(async () => (await twHas('.qq[data-q="fastFace"]')) && JSON.stringify((await draft())?.ans?.alerts) === '["stroke36"]', { label: 'FAST for regions 3 and 6, and None taken back' });
   assert.ok(!(await twHas('.qq[data-q="lamsArmL"]')), 'no LAMS until FAST is positive');
   assert.ok(/^09\/15\/2026 14:13:00$/.test((await draft()).fields['forms.specialtyForms.fast.timePerformedDateTime'].v), 'the exam is offered at the time at the patient, the scene being over');
   assert.ok((await draft()).items.some(it => it.alert === 'Stroke Alert'), 'the Stroke Alert is put on the Flowchart with it');
+  // likely times to tap for when it was done: from the patient to the last time the run has
+  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qq[data-q="fastTime"] [data-dtset]')).map(b => b.dataset.dtset)), ['14:13', '14:16', '14:19', '14:23', '14:26', '14:29']);
+  await twClick('.qq[data-q="fastTime"] [data-dtset="14:19"]');
+  await waitFor(async () => (await draft())?.fields?.['forms.specialtyForms.fast.timePerformedDateTime']?.v === '09/15/2026 14:19:00', { label: 'a time tapped' });
   await pick('forms.specialtyForms.fast.facialDroopIds', 'Left');
   await waitFor(() => twHas('.qq[data-q="lamsArmL"]'), { label: 'FAST positive: the LAMS' });
   assert.equal((await draft()).fields['forms.specialtyForms.lams.facialDroopId'].v, 8002, 'the face is asked once');
@@ -3046,7 +3050,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => (await twHas('.qq[data-q="fastedFace"]')) && !(await twHas('.qq[data-q="fastFace"]')) && !(await draft()).fields['forms.specialtyForms.fast.facialDroopIds'], { label: 'FAST-ED for region 4, FAST gone' });
   // no alert after all: what the alert put on the form goes with it
   await bub('alerts', 'None of these');
-  await waitFor(async () => { const d = await draft(); return !d.items.some(it => it.alert) && !Object.keys(d.fields).some(a => /specialtyForms\.(fast|lams|fasted)\./.test(a)) && !(await twHas('.qq[data-q="lkw"]')); }, { label: 'the alert\'s entry and its scale are gone' });
+  await waitFor(async () => { const d = await draft(); return !d.items.some(it => it.alert) && !Object.keys(d.fields).some(a => /specialtyForms\.(fast|lams|fasted)\./.test(a)); }, { label: 'the alert\'s entry and its scale are gone' });
   await bub('factors', 'No');
   await waitFor(async () => { const f = (await draft())?.fields || {}; return JSON.stringify(f['narrative.otherFactors.barriersToCareIds']?.v) === '[7703]' && JSON.stringify(f['narrative.otherFactors.alcoholDrugUsageIds']?.v) === '[7713]'; }, { label: 'none noted, none reported, from one answer' });
   // moving the patient: to the stretcher and to the ambulance belong to this stretch; the bubbles carry the short names the crews know
@@ -3262,6 +3266,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // the final acuity is asked here, whatever tabs the call had; a time that cannot be worked out yet is said, not guessed
   await pick('narrative.patientComplaint.finalPatientAcuityId', 'Lower Acuity (Green)');
   assert.match(await tw('[data-ownmiss]'), /Transfer of patient time: the time it is counted from is not on the run yet/);
+  await pick('billing.workRelated.isInjuryWorkRelatedId', 'No');
   await bub('delays', 'No');
   await waitFor(async () => JSON.stringify((await draft())?.fields?.['incident.additionalFactors.sceneDelays']?.v) === '[372]', { label: 'no delays anywhere, from one answer' });
   assert.match(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="note"] textarea').placeholder), /more detail you put here/);
@@ -3300,6 +3305,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   const pt = rec.tree.narrative.patientTransport;
   assert.deepEqual([pt.howPatientWasMovedToStretcherIds, pt.patientMovedFromSceneToAmbulanceMethodIds, pt.patientPositionDuringTransportIds, pt.patientMovedFromAmbulanceToDestinationMethodIds, pt.patientConditionAtDestinationId], [[15114], [7183], [7302], [7283], 7401], 'how the patient was moved, rode and ended up');
   assert.equal(rec.tree.billing.details.responseUrgencyId, 7601, 'a 911 call is an immediate response, not asked');
+  assert.equal(rec.tree.billing.workRelated.isInjuryWorkRelatedId, 7612, 'work related, as answered on the review');
   assert.equal(Object.values(rec.tree.flowchartTreatments.treatments)[0].provider, rec.crew[0].itemId, 'the treatment names the crew member by their row on the run');
   assert.deepEqual(Object.values(rec.tree.flowchartTreatments.treatments).map(x => [x.flowchartTreatmentRegistryId, Number(x.dose), x.treatmentDate]), [[1416, 15, '09/15/2026 14:25:00']], 'the treatment, with its dose and its time');
   const vitals = () => T.record(id).then(r => Object.values(r.tree.vitals?.vitalSigns || {}));

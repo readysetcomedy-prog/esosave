@@ -3723,8 +3723,6 @@
   const esoStamp = (ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, '0'); return `${p(d.getMonth() + 1)}/${p(d.getDate())}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:00`; };
   function quickCallTime() { const w = phaseWindow(0); const t = w && w[0].hm ? stampFor(w[0].hm, 0) : null; return t || Math.floor(Date.now() / 60000) * 60000; }
   const whenSet = (v, timeRef, estRef, pnRef) => { const pn = WHEN_PN.find(x => x[0] === v); return pn ? [[pnRef, pn[2]]] : [[timeRef, esoStamp(quickCallTime() - Number(v) * 60000)], [estRef, true]]; };
-  // a problem where the patient may have been found some time after they were last seen well: the last known well is asked on its own
-  function quickFoundLike() { const f = quickField('PRIMARYIMPRESSIONID'), cur = f && ed.fields[f.a]; return !!cur && /stroke|cva|tia\b|altered|unconscious|unresponsive|seizure|syncope|arrest|overdose|poison/i.test(nameOf(f.l, cur.v)); }
   // what the main problem tells without asking: where on the body and which system. Filled once, when the problem is picked, and the medic's to change
   const IMPRESSION_PRE = { 'chest pain / discomfort': ['Chest', 'Cardiovascular'], 'shortness of breath': ['Chest', 'Pulmonary'], 'abdominal pain': ['Abdomen', 'GI'], 'altered mental status': ['General/Global', 'CNS/Neuro'],
     'generalized weakness': ['General/Global', 'Global/General'], 'stroke': ['Head', 'CNS/Neuro'], 'seizures without status epilepticus': ['General/Global', 'CNS/Neuro'], 'no complaints or injury/illness noted': ['General/Global', 'Global/General'] };
@@ -3760,9 +3758,10 @@
   const QPCR = [
     { n: 'Dispatched → On Scene', times: [['Dispatched', /^dispatchedTime$/], ['On scene', /^onSceneTime$/]], qs: [
       { id: 'type', q: 'What kind of call is this?', opts: [['911', '911 call'], ['eift', 'Emergency transfer'], ['h2h', 'Hospital to hospital'], ['h2n', 'Hospital to nursing home or home'], ['n2h', 'Nursing home or home to hospital'], ['aid', 'Mutual aid']],
-        set: (v) => ({ 911: [['RUNTYPEID', /^(Emergency Response \(Primary Response Area\)|911 Response)/i], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)'], ['BILLINGRESPONSEURGENCYID', 'Immediate']], eift: [['RUNTYPEID', /^Emergency Interfacility/i]], h2h: [['RUNTYPEID', 'Hospital-to-Hospital Transfer']], h2n: [['RUNTYPEID', 'Hospital to Non-Hospital Facility Transfer']], n2h: [['RUNTYPEID', 'Non-Hospital Facility to Hospital Transfer']], aid: [['RUNTYPEID', 'Emergency Response (Mutual Aid)'], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)'], ['BILLINGRESPONSEURGENCYID', 'Immediate']] })[v] },
+        set: (v) => ({ 911: [['RUNTYPEID', /^(Emergency Response \(Primary Response Area\)|911 Response)/i], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)']], eift: [['RUNTYPEID', /^Emergency Interfacility/i]], h2h: [['RUNTYPEID', 'Hospital-to-Hospital Transfer']], h2n: [['RUNTYPEID', 'Hospital to Non-Hospital Facility Transfer']], n2h: [['RUNTYPEID', 'Non-Hospital Facility to Hospital Transfer']], aid: [['RUNTYPEID', 'Emergency Response (Mutual Aid)'], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)']] })[v]
+          .concat([['BILLINGRESPONSEURGENCYID', ['911', 'eift', 'aid'].includes(v) ? 'Immediate' : 'Non-Immediate']]) },
       { id: 'aidWay', q: 'Did you give the mutual aid, or receive it?', opts: [['given', 'Gave it'], ['received', 'Received it']], show: (a) => a.type === 'aid', set: (v) => [['MUTUALAIDID', v === 'given' ? 'Mutual Aid Given' : 'Mutual Aid Received']] },
-      { id: 'sched', q: 'Was this transfer scheduled ahead of time?', opts: YN, show: qTransfer, set: (v) => [['RESPONSEMODESCHEDULED', v === 'yes' ? 'Yes (Scheduled)' : 'No (Unscheduled)'], ['BILLINGRESPONSEURGENCYID', v === 'yes' ? 'Non-Immediate' : 'Immediate']] },
+      { id: 'sched', q: 'Was this transfer scheduled ahead of time?', opts: YN, show: qTransfer, set: (v) => [['RESPONSEMODESCHEDULED', v === 'yes' ? 'Yes (Scheduled)' : 'No (Unscheduled)']] },
       { id: 'emd', q: 'What was it dispatched as?', field: 'EMDCOMPLAINTID', show: (a) => a.type === '911' || a.type === 'aid',
         top: ['Abdominal Pain/Problems', 'Altered Mental Status', 'Chest Pain (Non-Traumatic)', 'Falls', 'Diabetic Problem', 'Convulsions/Seizure', 'Stroke/CVA', 'Overdose/Poisoning/Ingestion', 'Cardiac Arrest/Death', 'Medical Alarm'] },
       { id: 'lights', q: 'Lights and sirens on the way to the scene?', opts: [['yes', 'Yes'], ['no', 'No'], ['up', 'Started without, upgraded'], ['down', 'Started with, downgraded']],
@@ -3777,11 +3776,10 @@
       { id: 'atPatient', q: 'Minutes from on scene to patient contact', mins: ['onSceneTime', 'atPatientTime'], opts: MINS, says: 'At patient', fills: 'fills in the At Patient time' },
       { id: 'age', q: 'Adult or child?', opts: [['adult', 'Adult'], ['child', 'Child']] },
       // with adult or child: no injury takes the injury findings and scores off the assessment and the vitals
-      // no injury is a medical call and not a work injury: neither is asked then
-      { id: 'injured', q: 'Is the patient injured?', opts: YN, set: (v) => [[{ a: /^narrative\.injuries\.injuredId$/i }, v === 'yes' ? 'Yes' : 'No']].concat(v === 'no' ? [['MEDICALTRAUMAID', 'Medical'], ['BILLINGISINJURYWORKRELATEDID', 'No']] : []) },
+      // no injury is a medical call: not asked then
+      { id: 'injured', q: 'Is the patient injured?', opts: YN, set: (v) => [[{ a: /^narrative\.injuries\.injuredId$/i }, v === 'yes' ? 'Yes' : 'No']].concat(v === 'no' ? [['MEDICALTRAUMAID', 'Medical']] : []) },
       { id: 'mechanism', q: 'How were they hurt?', field: 'MECHANISMOFINJURYIDS', show: (a) => a.injured === 'yes' },
       { id: 'medtrauma', q: 'Trauma only, or a medical problem too?', field: 'MEDICALTRAUMAID', show: (a) => a.injured === 'yes' },
-      { id: 'work', q: 'Did it happen at work?', field: 'BILLINGISINJURYWORKRELATEDID', show: (a) => a.injured === 'yes' },
       { id: 'withChild', q: 'Who is with the child?', opts: [['parent', 'Parent'], ['guardian', 'Guardian'], ['caregiver', 'Caregiver or school'], ['alone', 'No one']], show: (a) => a.age === 'child' },
       { id: 'impression', q: 'What is the main problem?', field: 'PRIMARYIMPRESSIONID',
         top: ['Chest Pain / Discomfort', 'Shortness of breath', 'Abdominal Pain', 'Altered Mental Status', 'Generalized Weakness', 'Syncope / Fainting', 'Injury', 'Stroke', 'No Complaints or Injury/Illness Noted'] },
@@ -3790,11 +3788,9 @@
       // where it is and the body system: filled from the main problem when that tells it, and only asked otherwise
       { id: 'location', q: 'Where on the body?', field: 'CHIEFCOMPLAINTANATOMICLOCATIONID' },
       { id: 'system', q: 'Which body system?', field: 'CHIEFCOMPLAINTORGANSYSTEMID' },
-      // one answer is the onset and, unless the problem is one where it matters apart (a stroke, found down), the last known well too
-      { id: 'onset', q: 'When did it start?', opts: SINCE.concat(WHEN_PN.map(([k, l]) => [k, l])),
-        set: (v, a) => whenSet(v, 'COMPLAINTONSETTIME', 'ISCOMPLAINTONSETTIMEESTIMATED', 'ONSETTIMEPERTINENTNEGATIVEID').concat(a.lkw === undefined ? whenSet(v, 'COMPLAINTLASTKNOWNWELL', 'ISLASTKNOWNWELLESTIMATED', 'LASTKNOWNWELLPERTINENTNEGATIVEID') : []) },
-      { id: 'lkw', q: 'When were they last known well?', opts: [['same', 'Same as when it started']].concat(SINCE, WHEN_PN.map(([k, l]) => [k, l])), show: (a) => quickFoundLike() || hasAlert('stroke36')(a) || hasAlert('stroke4')(a),
-        set: (v, a) => v === 'same' ? (a.onset !== undefined ? whenSet(a.onset, 'COMPLAINTLASTKNOWNWELL', 'ISLASTKNOWNWELLESTIMATED', 'LASTKNOWNWELLPERTINENTNEGATIVEID') : []) : whenSet(v, 'COMPLAINTLASTKNOWNWELL', 'ISLASTKNOWNWELLESTIMATED', 'LASTKNOWNWELLPERTINENTNEGATIVEID') },
+      // one answer is the onset and the last known well: the owner's rule, they are the same time
+      { id: 'onset', q: 'When did it start? (last known well)', opts: SINCE.concat(WHEN_PN.map(([k, l]) => [k, l])),
+        set: (v) => whenSet(v, 'COMPLAINTONSETTIME', 'ISCOMPLAINTONSETTIMEESTIMATED', 'ONSETTIMEPERTINENTNEGATIVEID').concat(whenSet(v, 'COMPLAINTLASTKNOWNWELL', 'ISLASTKNOWNWELLESTIMATED', 'LASTKNOWNWELLPERTINENTNEGATIVEID')) },
       { id: 'acuity1', q: 'How sick is the patient when you get to them?', field: 'INITIALPATIENTACUITYID' },
       // The alerts (the owner's design, from the chart he built elsewhere): one question, and each alert opens only what it needs.
       // A stroke is picked by region, because the regions' protocols use different scales (3 and 6: FAST, then LAMS when FAST is
@@ -3822,9 +3818,12 @@
       { id: 'fastedDenyArm', q: 'FAST-ED: does not know the arm as theirs', field: 'FASTEDDENIALWHOSEARMID', show: hasAlert('stroke4') },
       { id: 'fastedResolved', q: 'Did the stroke symptoms resolve?', field: 'FASTEDSTROKESYMPTOMSRESOLVEDID', show: hasAlert('stroke4') },
       { id: 'arrestTime', q: 'When did the arrest happen?', field: 'CARDIACARRESTTIME', show: hasAlert('arrest') },
-      { id: 'injPrimary', q: 'Trauma: what kind of injury?', field: 'INJURYPRIMARYID', show: hasAlert('trauma') },
-      { id: 'injDetails', q: 'Trauma: how it happened', field: 'INJURYDETAILSID', show: hasAlert('trauma') },
-      { id: 'injPlace', q: 'Trauma: where it happened', field: 'INJURYPLACEID', show: hasAlert('trauma') },
+      { id: 'injPrimary', q: 'Trauma: what kind of injury?', field: 'INJURYPRIMARYID', show: hasAlert('trauma'),
+        top: ['Falls', 'Motorized Vehicle Accident', 'Assault', 'Struck by Object', 'Sharp Objects', 'Burns', 'Pedestrian - Vehicle Accident', 'Non-Motorized Vehicle Accident', 'Firearms', 'Animal/Plant Contact', 'Physical Exertion', 'General'] },
+      { id: 'injDetails', q: 'Trauma: how it happened', field: 'INJURYDETAILSID', show: hasAlert('trauma'),
+        top: ['Fall on same level', 'Slip, trip, stumble - Same level', 'Fall from bed', 'Fall from chair', 'Fall on stairs and steps', 'Fall, Unspecified', 'Auto traffic accident injures occupant', 'Vehicle accident', 'Assault with bodily force', 'Cut/Laceration', 'Struck by other objects', 'Sports Injury'] },
+      { id: 'injPlace', q: 'Trauma: where it happened', field: 'INJURYPLACEID', show: hasAlert('trauma'),
+        top: ['Home', 'Street or Highway', 'Nursing home', 'Assisted living center', 'Place of business', 'School', 'Farm', 'Place of recreation/sport', 'Public building', 'Industrial place', 'Hospital', 'Other specified place'] },
       { id: 'injDate', q: 'Trauma: the day it happened', field: 'INJURYDATE', show: hasAlert('trauma') },
       // what was found and done on scene, in the flow so none of it is forgotten: ESO wants each of these but a treatment
       E('s:sign', SIGNS_ROOT, true), E('s:vital', 'vitals.vitalSigns', true), E('s:assess', 'assessments.assessmentsV2', true),
@@ -3865,6 +3864,7 @@
     { n: 'Review & Send', review: true, qs: [
       // on the review, so it is asked whatever tabs the call had (a refusal has no destination)
       { id: 'acuity2', q: 'How sick is the patient at the end?', field: 'FINALPATIENTACUITYID', show: qPatient },
+      { id: 'work', q: 'Was this work related?', field: 'BILLINGISINJURYWORKRELATEDID', show: qPatient },
       { id: 'delays', q: 'Any delays on this call?', opts: YN, set: (v) => v === 'no' ? DELAYS.map(([, re]) => [{ a: re }, NODELAY]) : [] },
       ...DELAYS.map(([name, re], i) => ({ id: 'delay' + i, q: `${name} delays`, field: { a: re }, show: (a) => a.delays === 'yes' })),
       { id: 'note', q: 'Anything else the narrative should say?', text: true },
@@ -3922,6 +3922,19 @@
     for (let i = 0; i < n; i++) { const v = minHm(st + (n === 1 ? 0 : (e - st) * i / (n - 1))); if (!out.includes(v)) out.push(v); }
     return out;
   }
+  // likely times for something done during the call: from the patient (or the scene) to the last time the run has, spread evenly;
+  // with only a start, the first minutes after it. None where the run has no times yet.
+  function callTimeOptions() {
+    const run = currentRun() || {}, T = run.times || {};
+    const atQ = QPCR.flatMap(ph => ph.qs).find(q => q.id === 'atPatient'), at = atQ && ed && ed.quick ? quickMinsAt(atQ) : null;
+    const start = (at && at.hm) || T.onSceneTime || null; if (!start || hmMin(start) === null) return [];
+    const endKey = ['callClosedTime', 'callCompletedTime', 'transferPatientTime', 'atDestinationTime', 'departSceneTime'].find(k => T[k] && hmMin(T[k]) !== null);
+    const st = hmMin(start); const out = [];
+    if (!endKey) { for (const d of [0, 2, 5, 10, 15]) out.push(minHm(st + d)); return out; }
+    let e = hmMin(T[endKey]); if (e < st) e += 1440;
+    const n = Math.min(6, e - st + 1); for (let i = 0; i < n; i++) { const v = minHm(st + (n === 1 ? 0 : (e - st) * i / (n - 1))); if (!out.includes(v)) out.push(v); }
+    return out;
+  }
   // a clock time as typed, made 24-hour HH:MM: "1323", "13:23", "923"; null when it is not a time
   const hm24 = (v) => { const d = String(v || '').replace(/\D/g, ''); if (d.length < 3 || d.length > 4) return null; const h = Number(d.slice(0, -2)), m = Number(d.slice(-2)); return h < 24 && m < 60 ? `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}` : null; };
   const hhmm = (t) => { if (!t) return ''; const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -3929,6 +3942,15 @@
   const qText = (q) => q.entry ? (ITEM_NAMES[catalog.items[q.entry]] || catalog.items[q.entry]) : typeof q.q === 'function' ? q.q(ed.quick.ans) : q.q;
   const quickPhaseOf = (q) => QPCR.findIndex(ph => ph.qs.includes(q));
   // the entries an entry question holds: a vital, assessment or treatment belongs to the stretch it was entered in; a history, an allergy... to the call
+  // is an entry still wanted here: ESO asks for one assessment on the run, wherever it was done, and for two sets of vitals; so an
+  // assessment in either stretch frees the other, and a stretch with no vitals is only wanted while no stretch has two
+  function quickEntryNeeded(q) {
+    if (!q.need) return false;
+    const kind = catalog.items[q.entry]; const has = (it) => it.root === q.entry && !quickEmpty(it);
+    if (kind === 'assessment') return !ed.items.some(has);
+    if (kind === 'vital') return !QPCR.some((ph, pi) => ed.items.filter(it => has(it) && it.ph === pi).length >= 2);
+    return true;
+  }
   const quickEntries = (q) => { const listed = LISTED.includes(catalog.items[q.entry]), pi = quickPhaseOf(q); return ed.items.map((it, i) => ({ it, i })).filter(x => x.it.root === q.entry && (listed || x.it.ph === pi)); };
   // the value ESO holds for a choice named the way ESO names it; null when this ESO has no such choice
   function quickValue(f, name) {
@@ -4037,7 +4059,7 @@
     const qk = ed.quick;
     return QPCR.map((ph, pi) => {
       if (!quickShown(ph)) return '';
-      const qs = quickQs(pi).filter(q => !q.text && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need)); const done = qs.filter(q => quickAnswered(q)).length;
+      const qs = quickQs(pi).filter(q => !q.text && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need)); const done = qs.filter(q => quickAnswered(q) || (q.entry && !quickEntryNeeded(q))).length;
       return `<button data-step="${pi}" class="${qk.step === pi ? 'on' : ''}">${esc(ph.n)}${qs.length ? `<span class="cnt" style="background:${done === qs.length ? '#86efac' : '#fbbf24'}">${done}/${qs.length}</span>` : ''}</button>`;
     }).join('');
   }
@@ -4320,7 +4342,8 @@
     // a time is 24-hour everywhere on this form, as ESO shows it (the browser's own time box follows the tablet's AM/PM setting)
     if (f.t === 'datetime' || f.t === 'time') {
       const cur = esoToInput(val, f.t); const d = f.t === 'datetime' ? cur.slice(0, 10) : '', hm = (f.t === 'datetime' ? cur.slice(11, 16) : cur.slice(0, 5));
-      return `<div class="dt24" data-dt24="${f.t}" style="display:flex;gap:8px;align-items:center;justify-content:flex-end"><input type="hidden" data-in value="${esc(cur)}">${f.t === 'datetime' ? `<input type="date" data-dtdate value="${esc(d)}" style="width:auto">` : ''}<input type="text" data-dttime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time: 13:23" value="${esc(hm)}" style="width:92px;flex:0 0 92px;text-align:center"></div>`;
+      const taps = f.i ? [] : callTimeOptions();
+      return `${taps.length ? `<div class="qa" style="margin-bottom:8px" data-dttaps>${taps.map(o => `<button type="button" class="bub ${hm === o ? 'on' : ''}" data-dtset="${o}" style="padding:8px 14px;min-height:40px">${o}</button>`).join('')}</div>` : ''}<div class="dt24" data-dt24="${f.t}" style="display:flex;gap:8px;align-items:center;justify-content:${f.i ? 'flex-end' : 'flex-start'}"><input type="hidden" data-in value="${esc(cur)}">${f.t === 'datetime' ? `<input type="date" data-dtdate value="${esc(d)}" style="width:auto">` : ''}<input type="text" data-dttime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time: 13:23" value="${esc(hm)}" style="width:92px;flex:0 0 92px;text-align:center"></div>`;
     }
     if (isNumeric(f)) {
       const lim = quickLimit(f);
@@ -4588,17 +4611,18 @@
   // and a button to add one, which offers a copy of an earlier one and the stretch's likely times.
   function quickEntryCard(q, answered, next) {
     const root = q.entry, kind = catalog.items[root], listed = LISTED.includes(kind);
-    const cls = `qq entry${listed ? '' : ' half'}${next ? ' next' : ''}${q.need && !answered ? ' need' : ''}`;
+    const wanted = quickEntryNeeded(q) && !answered;
+    const cls = `qq entry${listed ? '' : ' half'}${next ? ' next' : ''}${wanted ? ' need' : ''}`;
     const title = `<div class="qt">${esc(qText(q))}${listed ? ' <span class="muted" style="font-weight:400">(all that apply)</span>' : ''}</div>`;
     if (listed) {
       const kf = memberFields(root).find(x => x.rel === ITEM_KEY[kind]); if (!kf) return '';
       const kb = quickBubbles(kf, listOf(kf.l), null);
       const chosen = ed.items.filter(it => it.root === root && it.fields[kf.rel]).map(it => listOf(kf.l).find(e => String(e.id) === String(it.fields[kf.rel].v))).filter(Boolean);
-      return `<div class="${cls}" data-q="${esc(q.id)}" data-entry="${esc(root)}"${q.need && !answered ? ' title="ESO wants this on the run"' : ''}>${title}<div class="qa" data-listpick="${esc(root)}">${[...new Set(kb.list.concat(chosen))].map(e => quickBub(kf, e, quickListHas(root, e.id), 'data-listid')).join('')}${kb.all ? '' : `<button type="button" class="bub more" data-morelist="${esc(root)}">More…</button>`}</div></div>`;
+      return `<div class="${cls}" data-q="${esc(q.id)}" data-entry="${esc(root)}"${wanted ? ' title="ESO wants this on the run"' : ''}>${title}<div class="qa" data-listpick="${esc(root)}">${[...new Set(kb.list.concat(chosen))].map(e => quickBub(kf, e, quickListHas(root, e.id), 'data-listid')).join('')}${kb.all ? '' : `<button type="button" class="bub more" data-morelist="${esc(root)}">More…</button>`}</div></div>`;
     }
     const its = quickEntries(q);
     const chips = its.map(({ it, i }) => { const lacks = !it.sent && it.kind === 'vital' && vitalNeeds(it).length; return `<button class="chip ${it.sent ? 'sent' : lacks ? 'need' : ''}" data-openitem="${i}"${lacks ? ' title="ESO expects more in this vital: open it, what is missing is outlined in red"' : ''}>${esc(quickName(it))}${it.at ? ' · ' + esc(hhmm(it.at)) : ''}${it.sent ? ' · sent' : ''}</button>`; }).join('');
-    return `<div class="${cls}" data-q="${esc(q.id)}" data-entry="${esc(root)}"${q.need && !answered ? ' title="ESO wants this on the run"' : ''}>${title}${chips ? `<div class="chips">${chips}</div>` : ''}<button type="button" class="addent" data-qadd="${esc(root)}">＋ ${esc(quickAddLabel(kind, its.length > 0, q.need))}</button></div>`;
+    return `<div class="${cls}" data-q="${esc(q.id)}" data-entry="${esc(root)}"${wanted ? ' title="ESO wants this on the run"' : ''}>${title}${chips ? `<div class="chips">${chips}</div>` : ''}<button type="button" class="addent" data-qadd="${esc(root)}">＋ ${esc(quickAddLabel(kind, its.length > 0, q.need))}</button></div>`;
   }
   function quickContent() {
     const qk = ed.quick, ph = QPCR[qk.step];
@@ -4840,6 +4864,13 @@
         hid.dispatchEvent(new Event('change', { bubbles: true }));
       };
       tEl.addEventListener('change', (e) => { e.stopPropagation(); put(); }); if (dEl) dEl.addEventListener('change', (e) => { e.stopPropagation(); put(); });
+      // a likely time tapped: the day is the scene's
+      const taps = box.previousElementSibling && box.previousElementSibling.hasAttribute('data-dttaps') ? box.previousElementSibling : null;
+      if (taps) taps.querySelectorAll('[data-dtset]').forEach(b => b.addEventListener('click', () => {
+        tEl.value = b.dataset.dtset;
+        const dm = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(((currentRun() || {}).dates || {}).onSceneDate || ''); if (dEl && dm && !dEl.value) dEl.value = `${dm[3]}-${dm[1]}-${dm[2]}`;
+        put(); setTimeout(() => { if (ed && ed.quick) renderEditor(); }, 0);
+      }));
     });
     W.querySelectorAll('[data-qact]').forEach(b => b.addEventListener('click', async () => {
       const act = b.dataset.qact;

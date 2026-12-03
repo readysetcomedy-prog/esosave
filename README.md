@@ -239,8 +239,7 @@ to bad signal or a hung page.
   signed in already picked. The narrative page's own questions sit in the stretch they belong
   to: on scene the chief complaint, where on the body and which body system (both filled from
   the main problem when it tells them), when it started (so long before the call, written as an
-  estimated onset time, or one of ESO's reasons for none; the last known well follows it and is
-  asked apart only for a problem like a stroke), barriers and alcohol or drugs (one "no" sets
+  estimated onset time and the last known well alike, or one of ESO's reasons for none), barriers and alcohol or drugs (one "no" sets
   None Noted and None Reported), how the patient got to the stretcher and to the ambulance; on
   the way, how the patient rode; at the destination, how they got out of the ambulance and how
   they are by then. No injury also says Medical and not work related, and the kind of call says

@@ -132,6 +132,16 @@ ESO's CAD Import button; `layoutQpcr` keeps a Quick PCR button above it. `more: 
 (the secondary complaint). Colours (`wireQuick`): `.done` green, `.need` red (ESO wants it),
 `.todo` yellow, on `.qq` cards and `.qcard .tf` rows. ESO shows Level Of Service with No
 Transport too (seen 2026-12-03), so it is no longer under the transport rule in `SHOW_WHEN`.
+The owner's rulings of 2026-12-03 (second round): the onset is the last known well, one question
+(`onset` writes both; there is no `lkw`); work related is never assumed (asked on the review);
+the response urgency follows the kind of call (911, emergency transfer, mutual aid: Immediate; the
+other transfers: Non-Immediate); an entry ESO wants is judged across the run (`quickEntryNeeded`:
+one assessment anywhere frees the other stretch; vitals are wanted in a stretch until one stretch
+has two); a time of something done during the call offers likely times across the call
+(`callTimeOptions`, in the `dt24` box). Seen in his capture of that day: ESO took the time at the
+patient, the crew roles and the provided care level as written; it refused Level Of Service
+(Basic Life Support, HTTP 400 "OTHER") on a refusal run, where it had taken the same value on a
+transport, and took Advanced Life Support from its own button afterwards: not understood yet.
 The alerts (`alerts`, `ALERTS`, `alertPick`; the owner's design, from the chart he built
 elsewhere): each alert opens its own `field` questions (`hasAlert`). A stroke is picked by region
 because the regions' protocols differ (3 and 6: FAST, then LAMS when `fastPositive`; 4: FAST-ED;
