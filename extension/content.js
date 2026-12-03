@@ -395,7 +395,10 @@
     .tplwin .notebox { background: #dbeafe; border: 1px solid #60a5fa; color: #1e3a8a; border-radius: 10px; padding: 10px 12px; margin: 8px 0; }
     .tplwin .qq { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin: 10px 0; }
     .tplwin .qgrid { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0; } .tplwin .qgrid .qq { flex: 1 1 100%; margin: 0; box-sizing: border-box; min-width: 0; } .tplwin .qgrid .qq.half { flex: 1 1 calc(50% - 5px); min-width: 280px; }
-    .tplwin .qq.next { border-color: #1d4ed8; box-shadow: 0 0 0 2px rgba(29,78,216,.18); }
+    .tplwin .qq.next { box-shadow: 0 0 0 3px rgba(29,78,216,.22); }
+    .tplwin .qq.done { border: 2px solid #16a34a; } .tplwin .qq.todo { border: 2px solid #eab308; } .tplwin .qq.need { border-width: 2px; }
+    .tplwin .qcard .tf.done { box-shadow: inset 5px 0 0 #16a34a; padding-left: 12px; } .tplwin .qcard .tf.todo { box-shadow: inset 5px 0 0 #eab308; padding-left: 12px; }
+    .tplwin .crewrow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 6px 0; } .tplwin .crewrow > b { min-width: 170px; }
     .tplwin .qq .qt { font-size: 18px; font-weight: 700; margin: 0 0 10px; color: #0f172a; }
     .tplwin .qq .qa { display: flex; flex-wrap: wrap; gap: 8px; }
     .tplwin .bub { border: 1px solid #cbd5e1; background: #fff; color: #1e293b; border-radius: 24px; padding: 12px 20px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; min-height: 48px; }
@@ -3071,7 +3074,7 @@
   const SHOW_WHEN = [
     { when: 'incident.response.runTypeId', test: /mutual aid/i, show: /^incident\.response\.mutualAidID$/, why: 'the run type is Mutual Aid' },
     { when: 'incident.response.priorityId', test: null, show: /^incident\.response\.responseMode/, why: 'a Response Mode to Scene is chosen' },
-    { when: 'incident.disposition.transportDispositionItemID', test: /transport by/i, show: /^incident\.disposition\.(transportMode|transportMethodID|transportDueToItemIDs|divertedFrom|levelOfServiceId|transferredTo)/, why: 'the Transport Disposition is a transport' },
+    { when: 'incident.disposition.transportDispositionItemID', test: /transport by/i, show: /^incident\.disposition\.(transportMode|transportMethodID|transportDueToItemIDs|divertedFrom|transferredTo)/, why: 'the Transport Disposition is a transport' }, // not the Level Of Service: ESO shows it with No Transport too (seen 2026-12-03)
     { when: 'incident.disposition.patientEvaluationCareDispositionItemID', test: /refus/i, show: /^incident\.disposition\.refusalReleaseItemIDs$/, why: 'the Patient Evaluation/Care Disposition is a refusal' },
     { when: 'narrative.injuries.injuredId', test: /^(yes|unknown)/i, show: /^narrative\.injuries\.(?!injuredId$)/, why: 'Possible Patient Injury is Yes or Unknown' },
   ];
@@ -3665,6 +3668,9 @@
   // an entry question: a kind of entry (vitals, an assessment, treatments, history...) asked in the flow of a stretch. `need`: ESO
   // wants one, so the card is outlined until there is one and counts toward the tab; otherwise it is there to add to
   const E = (id, entry, need) => ({ id, entry, need });
+  const MINS = [['1', '1'], ['2', '2'], ['3', '3'], ['5', '5'], ['10', '10']]; // a time asked as minutes after the one before it
+  // the scene tab's questions are a patient's: a call canceled before there was one keeps only what is marked `always`
+  const withPatient = (qs) => qs.map(q => { if (q.always) return q; const sh = q.show; return { ...q, show: (a) => qPatient(a) && (!sh || sh(a)) }; });
   const SIGNS_ROOT = 'narrative.supportingSignsAndSymptomsEnhanced.signsAndSymptomsEnhanced', PROTOCOLS_ROOT = 'narrative.clinicalImpression.protocolsUsed.items';
   // how long before the call it started: ESO wants a time, so the answer is that long before the call was dispatched, marked estimated;
   // or one of ESO's own reasons there is no time
@@ -3686,8 +3692,7 @@
   const QPCR = [
     { n: 'Dispatched → On Scene', times: [['Dispatched', /^dispatchedTime$/], ['On scene', /^onSceneTime$/]], qs: [
       { id: 'type', q: 'What kind of call is this?', opts: [['911', '911 call'], ['eift', 'Emergency transfer'], ['h2h', 'Hospital to hospital'], ['h2n', 'Hospital to nursing home or home'], ['n2h', 'Nursing home or home to hospital'], ['aid', 'Mutual aid']],
-        set: (v) => ({ 911: [['RUNTYPEID', /^911 Response/i], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)'], ['BILLINGRESPONSEURGENCYID', 'Immediate']], eift: [['RUNTYPEID', /^Emergency Interfacility/i]], h2h: [['RUNTYPEID', 'Hospital-to-Hospital Transfer']], h2n: [['RUNTYPEID', 'Hospital to Non-Hospital Facility Transfer']], n2h: [['RUNTYPEID', 'Non-Hospital Facility to Hospital Transfer']], aid: [['RUNTYPEID', 'Emergency Response (Mutual Aid)'], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)'], ['BILLINGRESPONSEURGENCYID', 'Immediate']] })[v] },
-      { id: 'end', q: 'How did the call end?', opts: [['transported', 'Patient transported'], ['refused', 'Patient refused'], ['cancelWay', 'Canceled on the way'], ['cancelScene', 'Canceled on scene']], set: (v) => DISP[v] },
+        set: (v) => ({ 911: [['RUNTYPEID', /^(Emergency Response \(Primary Response Area\)|911 Response)/i], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)'], ['BILLINGRESPONSEURGENCYID', 'Immediate']], eift: [['RUNTYPEID', /^Emergency Interfacility/i]], h2h: [['RUNTYPEID', 'Hospital-to-Hospital Transfer']], h2n: [['RUNTYPEID', 'Hospital to Non-Hospital Facility Transfer']], n2h: [['RUNTYPEID', 'Non-Hospital Facility to Hospital Transfer']], aid: [['RUNTYPEID', 'Emergency Response (Mutual Aid)'], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)'], ['BILLINGRESPONSEURGENCYID', 'Immediate']] })[v] },
       { id: 'aidWay', q: 'Did you give the mutual aid, or receive it?', opts: [['given', 'Gave it'], ['received', 'Received it']], show: (a) => a.type === 'aid', set: (v) => [['MUTUALAIDID', v === 'given' ? 'Mutual Aid Given' : 'Mutual Aid Received']] },
       { id: 'sched', q: 'Was this transfer scheduled ahead of time?', opts: YN, show: qTransfer, set: (v) => [['RESPONSEMODESCHEDULED', v === 'yes' ? 'Yes (Scheduled)' : 'No (Unscheduled)'], ['BILLINGRESPONSEURGENCYID', v === 'yes' ? 'Non-Immediate' : 'Immediate']] },
       { id: 'emd', q: 'What was it dispatched as?', field: 'EMDCOMPLAINTID', show: (a) => a.type === '911' || a.type === 'aid',
@@ -3696,9 +3701,12 @@
         set: (v) => [['PRIORITYID', { yes: 'Emergent', no: 'Non-Emergent', up: 'Non-Emergent Upgraded to Emergent', down: 'Emergent Downgraded to Non-Emergent' }[v]],
           ['RESPONSEMODELIGHTSANDSIRENSUSE', { yes: 'Lights and Sirens', no: 'No Lights or Sirens', up: 'Initial No Lights or Sirens, Upgraded to Lights and Sirens', down: 'Initial Lights and Sirens, Downgraded to No Lights or Sirens' }[v]],
           ['RESPONSEMODEINTERSECTIONNAVIGATION', 'With Normal Light Patterns'], ['RESPONSEMODESPEED', 'Speed-Normal Traffic'], ['EMDPERFORMEDID', 'No']] },
+      // who did what: the crew on the run, each with the roles ESO wants (the quick buttons' own roles)
+      { id: 'crew', q: 'Who did what on this call?', crew: true, need: true },
     ] },
-    { n: 'On Scene → Transport', show: qPatient, times: [['On scene', /^onSceneTime$/], ['Left scene', /^departSceneTime$/]],
- qs: [
+    { n: 'On Scene → Transport', times: [['On scene', /^onSceneTime$/], ['Left scene', /^departSceneTime$/]], qs: withPatient([
+      // the time at the patient, asked the way it is remembered: so many minutes after arriving
+      { id: 'atPatient', q: 'Minutes from on scene to patient contact', mins: ['onSceneTime', 'atPatientTime'], opts: MINS, says: 'At patient' },
       { id: 'age', q: 'Adult or child?', opts: [['adult', 'Adult'], ['child', 'Child']] },
       // with adult or child: no injury takes the injury findings and scores off the assessment and the vitals
       // no injury is a medical call and not a work injury: neither is asked then
@@ -3709,7 +3717,8 @@
       { id: 'withChild', q: 'Who is with the child?', opts: [['parent', 'Parent'], ['guardian', 'Guardian'], ['caregiver', 'Caregiver or school'], ['alone', 'No one']], show: (a) => a.age === 'child' },
       { id: 'impression', q: 'What is the main problem?', field: 'PRIMARYIMPRESSIONID',
         top: ['Chest Pain / Discomfort', 'Shortness of breath', 'Abdominal Pain', 'Altered Mental Status', 'Generalized Weakness', 'Syncope / Fainting', 'Injury', 'Stroke', 'No Complaints or Injury/Illness Noted'] },
-      { id: 'complaint', q: 'What does the patient say is wrong?', field: 'CHIEFCOMPLAINT' },
+      { id: 'complaint', q: 'What does the patient say is wrong? (Chief Complaint)', field: 'CHIEFCOMPLAINT', more: ['secondary', 'Add Secondary Complaint'] },
+      { id: 'complaint2', q: 'Secondary complaint', field: 'SECONDARYCOMPLAINT', show: (a) => a.secondary === 'yes' },
       // where it is and the body system: filled from the main problem when that tells it, and only asked otherwise
       { id: 'location', q: 'Where on the body?', field: 'CHIEFCOMPLAINTANATOMICLOCATIONID' },
       { id: 'system', q: 'Which body system?', field: 'CHIEFCOMPLAINTORGANSYSTEMID' },
@@ -3726,17 +3735,20 @@
       { id: 'factors', q: 'Any barriers to care, or signs of alcohol or drugs?', opts: YN, set: (v) => v === 'no' ? [['BARRIERSTOCAREIDS', 'None Noted'], ['ALCOHOLDRUGUSAGEIDS', 'None Reported']] : [] },
       { id: 'barriers', q: 'Barriers to care', field: 'BARRIERSTOCAREIDS', show: (a) => a.factors === 'yes' },
       { id: 'alcohol', q: 'Alcohol or drugs', field: 'ALCOHOLDRUGUSAGEIDS', show: (a) => a.factors === 'yes' },
-      { id: 'refused', q: (a) => a.age === 'child' ? 'What did the parent or guardian refuse?' : 'What did they refuse?', field: 'REFUSALRELEASEITEMIDS', show: (a) => a.end === 'refused' },
-      // the level of care is the crew's: asked only when ESO has not said who is on the run
-      { id: 'level', q: 'ALS or BLS care?', opts: [['als', 'ALS'], ['bls', 'BLS']], show: (a) => a.end === 'transported', auto: (a, run) => ({ ALS: 'als', BLS: 'bls' })[crewLevel(run)],
-        set: (v) => v === 'als' ? [['LEVELOFSERVICEID', 'Advanced Life Support'], ['PROVIDEDCARELEVELID', 'ALS - Paramedic']] : [['LEVELOFSERVICEID', 'Basic Life Support'], ['PROVIDEDCARELEVELID', 'BLS - All Levels']] },
-      { id: 'necessity', q: 'Why can\'t the patient go by car or wheelchair van?', many: true, show: (a) => qTransfer(a) && a.end === 'transported',
-        opts: [['bed', 'Bed-confined'], ['upright', 'Cannot sit upright'], ['o2', 'Needs oxygen'], ['monitor', 'Needs monitoring'], ['safety', 'Danger to self or others'], ['iso', 'Isolation precautions'], ['other', 'Other']] },
-      { id: 'pcs', q: 'Do you have a signed PCS?', opts: YN, show: (a) => qTransfer(a) && a.end === 'transported', set: (v) => [[{ a: /physiciansCertificationStatement$/i }, v === 'yes']] },
       // moving the patient: to the stretcher and into the ambulance happen here; the ride and the hand-off are on the next two tabs
       { id: 'toStretcher', q: 'How did they get to the stretcher?', field: 'HOWPATIENTWASMOVEDTOSTRETCHERIDS', show: qTransport },
       { id: 'toAmbulance', q: 'How did they get to the ambulance?', field: 'PATIENTMOVEDFROMSCENETOAMBULANCEMETHODIDS', show: qTransport },
-    ] },
+      // how it ended is asked here, where the medic knows it (the form is filled as the call goes, a tab at a time), not at dispatch
+      { id: 'end', q: 'How did the call end?', always: true, opts: [['transported', 'Patient transported'], ['refused', 'Patient refused'], ['cancelWay', 'Canceled on the way'], ['cancelScene', 'Canceled on scene']], set: (v) => DISP[v] },
+      // the level of the care given, which is what is billed and what ESO's two fields ask (the unit's own level is ESO's, from the
+      // unit): offered already picked from the crew's licenses, the medic's to change when an ALS crew ran a BLS call
+      { id: 'level', q: 'What level of care did the patient get?', opts: [['bls', 'BLS'], ['als', 'ALS'], ['cc', 'Critical Care']], pre: (a, run) => ({ ALS: 'als', BLS: 'bls' })[crewLevel(run)],
+        set: (v) => ({ als: [['LEVELOFSERVICEID', 'Advanced Life Support'], ['PROVIDEDCARELEVELID', 'ALS - Paramedic']], bls: [['LEVELOFSERVICEID', 'Basic Life Support'], ['PROVIDEDCARELEVELID', 'BLS - All Levels']], cc: [['LEVELOFSERVICEID', 'Critical Care'], ['PROVIDEDCARELEVELID', 'ALS - Paramedic']] })[v] },
+      { id: 'refused', q: (a) => a.age === 'child' ? 'What did the parent or guardian refuse?' : 'What did they refuse?', field: 'REFUSALRELEASEITEMIDS', show: (a) => a.end === 'refused' },
+      { id: 'necessity', q: 'Why can\'t the patient go by car or wheelchair van?', many: true, show: (a) => qTransfer(a) && a.end === 'transported',
+        opts: [['bed', 'Bed-confined'], ['upright', 'Cannot sit upright'], ['o2', 'Needs oxygen'], ['monitor', 'Needs monitoring'], ['safety', 'Danger to self or others'], ['iso', 'Isolation precautions'], ['other', 'Other']] },
+      { id: 'pcs', q: 'Do you have a signed PCS?', opts: YN, show: (a) => qTransfer(a) && a.end === 'transported', set: (v) => [[{ a: /physiciansCertificationStatement$/i }, v === 'yes']] },
+    ]) },
     { n: 'Transport → Destination', show: qTransport, times: [['Left scene', /^departSceneTime$/], ['At destination', /^atDestinationTime$/]], qs: [
       { id: 'lights2', q: 'Lights and sirens to the destination?', opts: YN,
         set: (v) => [['TRANSPORTMODEID', v === 'yes' ? 'Emergent (Immediate Response)' : 'Non-Emergent'], ['TRANSPORTMODELIGHTSANDSIRENSUSE', v === 'yes' ? 'Lights and Sirens' : 'No Lights or Sirens'], ['TRANSPORTMETHODID', 'Ground-Ambulance']] },
@@ -3746,13 +3758,15 @@
       E('t:vital', 'vitals.vitalSigns', true), E('t:assess', 'assessments.assessmentsV2', false), E('t:treat', 'flowchartTreatments.treatments', false),
     ] },
     { n: 'Destination → Ten Eight', show: qTransport, times: [['At destination', /^atDestinationTime$/], ['Ten eight', /^(inService|backInService|available|unitAvailable|callClosed|cleared)\w*Time$/i]], qs: [
+      { id: 'xfer', q: 'Minutes from arriving to handing the patient over', mins: ['atDestinationTime', 'transferPatientTime'], opts: MINS, says: 'Transfer of patient' },
       { id: 'fromAmbulance', q: 'How did they get out of the ambulance?', field: 'PATIENTMOVEDFROMAMBULANCETODESTINATIONMETHODIDS' },
       { id: 'condition', q: 'How is the patient now, next to when you got to them?', field: 'PATIENTCONDITIONATDESTINATIONID' },
-      { id: 'acuity2', q: 'How sick is the patient at hand-off?', field: 'FINALPATIENTACUITYID' },
       { id: 'handoff', q: 'Who took over care?', many: true, opts: [['rn', 'Nurse'], ['md', 'Doctor'], ['staff', 'Facility staff'], ['family', 'Family'], ['crew', 'Another crew']] },
       E('d:vital', 'vitals.vitalSigns', false), E('d:assess', 'assessments.assessmentsV2', false), E('d:treat', 'flowchartTreatments.treatments', false),
     ] },
     { n: 'Review & Send', review: true, qs: [
+      // on the review, so it is asked whatever tabs the call had (a refusal has no destination)
+      { id: 'acuity2', q: 'How sick is the patient at the end?', field: 'FINALPATIENTACUITYID', show: qPatient },
       { id: 'delays', q: 'Any delays on this call?', opts: YN, set: (v) => v === 'no' ? DELAYS.map(([, re]) => [{ a: re }, NODELAY]) : [] },
       ...DELAYS.map(([name, re], i) => ({ id: 'delay' + i, q: `${name} delays`, field: { a: re }, show: (a) => a.delays === 'yes' })),
       { id: 'note', q: 'Anything else the narrative should say?', text: true },
@@ -3833,8 +3847,19 @@
   // an answer: what the last answer to this question set is taken back, the fields that follow from the new one are set
   function quickAnswer(q, v) {
     const qk = ed.quick;
+    // a call marked canceled loses the patient's questions; a slip of the finger must not lose the answers: they are kept aside
+    // and come back if the ending is changed to one with a patient
+    const before = q.id === 'end' ? { ans: { ...qk.ans }, fields: { ...ed.fields } } : null;
     if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) delete qk.ans[q.id]; else qk.ans[q.id] = v;
     quickSettle();
+    if (before) {
+      if (!qPatient(qk.ans) && qPatient(before.ans)) qk.aside = before;
+      else if (qPatient(qk.ans) && qk.aside) {
+        for (const [k, x] of Object.entries(qk.aside.ans)) if (k !== 'end' && !(k in qk.ans)) qk.ans[k] = x;
+        for (const [a, f] of Object.entries(qk.aside.fields)) if (!(a in ed.fields)) ed.fields[a] = f;
+        qk.aside = null; quickSettle();
+      }
+    }
   }
   // what the answers fill, worked out afresh from all of them in the order they are asked: one answer can depend on another
   // (the last known well follows the onset), and where two fill the same field the later question's is kept
@@ -3871,10 +3896,14 @@
   }
   function quickAutos() {
     for (const { ph, q } of quickAll()) { if (!q.auto || !quickShown(ph, q)) continue; const v = quickAuto(q); if (v !== undefined && ed.quick.ans[q.id] !== v) quickAnswer(q, v); }
+    // a likely answer, shown already picked and the medic's to change: only where nothing is answered yet
+    for (const { ph, q } of quickAll()) { if (!q.pre || !quickShown(ph, q) || ed.quick.ans[q.id] !== undefined) continue; let v; try { v = q.pre(ed.quick.ans, currentRun()); } catch (e) { v = undefined; } if (v !== undefined) quickAnswer(q, v); }
   }
   const quickLabel = (q, v) => (Array.isArray(v) ? v : [v]).map(x => (q.opts.find(o => o[0] === x) || [x, x])[1]).join(', ');
   // has it been answered, and with what, in words
   function quickAnswered(q) {
+    if (q.crew) { const cs = quickCrew(); return cs.length && cs.every(c => c.roles.length) ? cs.map(c => `${c.name}: ${c.roles.map(id => (CREW_ROLES.find(r => String(r[2]) === String(id)) || [id])[0]).join(', ')}`).join('; ') : ''; }
+    if (q.mins) { const v = ed.quick.ans[q.id]; return v === undefined ? '' : `${v} min${quickMinsTime(q) ? ` (${q.says} ${quickMinsTime(q)})` : ''}`; }
     if (q.entry) { const listed = LISTED.includes(catalog.items[q.entry]); return quickEntries(q).filter(x => !quickEmpty(x.it)).map(x => listed ? itemTitle(x.it) : quickSummary(x.it)).join(listed ? ', ' : '; '); }
     if (q.field) { const f = quickField(q.field); const cur = f && ed.fields[f.a]; if (!cur) return ''; return f.l ? (Array.isArray(cur.v) ? cur.v : [cur.v]).map(x => nameOf(f.l, x)).join(', ') : cur.t === 'boolean' ? (cur.v === true || cur.v === 'true' ? 'Yes' : 'No') : String(cur.v); }
     const v = ed.quick.ans[q.id]; if (v === undefined) return '';
@@ -3910,7 +3939,7 @@
     const qk = ed.quick;
     return QPCR.map((ph, pi) => {
       if (!quickShown(ph)) return '';
-      const qs = quickQs(pi).filter(q => !q.text && q.id !== 'narrative' && (!q.entry || q.need)); const done = qs.filter(q => quickAnswered(q)).length;
+      const qs = quickQs(pi).filter(q => !q.text && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need)); const done = qs.filter(q => quickAnswered(q)).length;
       return `<button data-step="${pi}" class="${qk.step === pi ? 'on' : ''}">${esc(ph.n)}${qs.length ? `<span class="cnt" style="background:${done === qs.length ? '#86efac' : '#fbbf24'}">${done}/${qs.length}</span>` : ''}</button>`;
     }).join('');
   }
@@ -3921,11 +3950,43 @@
     const at = (re) => { const k = Object.keys(times).find(x => re.test(x) && times[x]); return k ? times[k] : ''; };
     return `<div class="qtimes" data-qtimes>${ph.times.map(([label, re], i) => `${i ? '<span class="arrow">→</span>' : ''}<div><small>${esc(label)}</small><b class="${at(re) ? '' : 'none'}">${esc(at(re) || '--:--')}</b></div>`).join('')}</div>`;
   }
+  // ---- the call's own: a time so many minutes after another, and what each crew member did. These are not template fields (ESO's
+  // field list for templates leaves the call's own out; `catalog.own` has their names), so they are worked out as the form is sent.
+  const ownTimes = () => (catalog && catalog.own && catalog.own.times) || {};
+  const mdyOf = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
+  function quickMinsAt(q) {
+    const v = ed.quick.ans[q.id]; const run = currentRun() || {}; const base = (run.times || {})[q.mins[0]];
+    if (v === undefined || !base || hmMin(base) === null) return null;
+    let m = hmMin(base) + Number(v); const dm = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec((run.dates || {})[q.mins[0].replace(/Time$/, 'Date')] || '');
+    const day = dm ? new Date(Number(dm[3]), Number(dm[1]) - 1, Number(dm[2])) : null;
+    if (m >= 1440) { m -= 1440; if (day) day.setDate(day.getDate() + 1); }
+    return { hm: minHm(m), day };
+  }
+  const quickMinsTime = (q) => { const t = quickMinsAt(q); return t ? t.hm : ''; };
+  // the crew of the run with what each did: the roles already on the run, and those picked here
+  function quickCrew() { const picked = (ed.quick.roles || {}); return runCrew().map(c => ({ ...c, onRun: c.roles, roles: [...new Set(c.roles.concat((picked[c.itemId] || []).map(String)))] })); }
+  function quickOwnFields() {
+    const out = {}, own = (catalog && catalog.own) || {};
+    for (const { ph, q } of quickAll()) {
+      if (!q.mins || !quickShown(ph, q)) continue;
+      const at = quickMinsAt(q), T = ownTimes()[q.mins[1]], D = ownTimes()[q.mins[1].replace(/Time$/, 'Date')];
+      if (!at || !T) continue;
+      // ESO keeps a call time as a clock time on 01/01/1890, its day in the date field beside it
+      out[T.a] = { r: T.r, t: T.t, v: T.t === 'datetime' && at.day ? `${mdyOf(at.day)} ${at.hm}:00` : `01/01/1890 ${at.hm}:00` };
+      if (D && at.day) out[D.a] = { r: D.r, t: D.t, v: `${mdyOf(at.day)} 00:00:00` };
+    }
+    if (own.roles) for (const c of quickCrew()) { const add = c.roles.filter(id => !c.onRun.includes(id)); if (add.length) out[`incident.crew.['${c.itemId}'].roleIds`] = { r: own.roles.r, t: 'multiselect', v: add.map(id => (/^\d+$/.test(id) ? Number(id) : id)) }; }
+    return out;
+  }
+  // a minutes answer that cannot be a time yet, in words for the review
+  const quickOwnMiss = () => quickAll().filter(({ ph, q }) => q.mins && quickShown(ph, q) && ed.quick.ans[q.id] !== undefined && (!quickMinsAt(q) || !ownTimes()[q.mins[1]])).map(({ q }) => `${q.says} time: ${ownTimes()[q.mins[1]] ? 'the time it is counted from is not on the run yet (CAD times)' : 'this ESO\'s field for it has not been seen yet'}`);
   // what Send writes: the answered fields ESO shows for these answers, and the entries not sent yet
   function quickBody() {
     const fields = {}; for (const [a, f] of Object.entries(ed.fields)) if (fieldShown(a, ed.fields)) fields[a] = f;
     const items = ed.items.filter(it => !it.sent && !quickEmpty(it) && !utoSet(ed.fields, it.root)).map(it => { const { _open, _cat, sent, ph, ...rest } = it; return rest; });
-    return onlyOffered({ v: 1, fields, items });
+    const body = onlyOffered({ v: 1, fields, items });
+    Object.assign(body.fields, quickOwnFields());
+    return body;
   }
   function quickFrame(content, tabs, modal) {
     const qk = ed.quick, ph = QPCR[qk.step];
@@ -4090,7 +4151,7 @@
   // the crew of the open run by name: ESO's crew row carries the person's id, the agency's own list of people has the name
   function runCrew() {
     const people = (facilityTypes && facilityTypes.crew) || [];
-    return (((currentRun() || {}).crew) || []).map((c, n) => { const p = c.pid ? people.find(x => String(x.id) === String(c.pid)) : null; return { itemId: c.itemId, pid: c.pid || null, name: c.name || (p && p.name) || `Crew member ${n + 1}` }; });
+    return (((currentRun() || {}).crew) || []).map((c, n) => { const p = c.pid ? people.find(x => String(x.id) === String(c.pid)) : null; return { itemId: c.itemId, pid: c.pid || null, name: c.name || (p && p.name) || `Crew member ${n + 1}`, roles: (c.roles || []).map(String) }; });
   }
   const quickTopNames = (f) => {
     if (TREAT_ABBR.test(f.a)) return TREAT_TOPS[/measure|doseUnit/i.test(f.a) ? 'measure' : 'route'];
@@ -4242,6 +4303,7 @@
   function quickOrdinary(it) {
     const ms = memberFields(it.root); const m = (rel) => ms.find(x => x.rel === rel);
     setByName(it, m('pulse.pulseRhythmId'), 'Regular'); setByName(it, m('pulse.pulseStrengthId'), 'Strong');
+    setByName(it, m('respiration.respirationRhythmId'), 'Regular'); setByName(it, m('respiration.respirationQualityId'), 'Normal');
     setByName(it, m('painScaleTypeId'), 'Numeric'); if (m('painScale')) it.fields.painScale = { r: m('painScale').r, t: m('painScale').t, v: '0' };
     setByName(it, m('avpuId'), 'Alert'); quickGcs15(it); setByName(it, m('glasgowComaScale.glasgowComaQualifierIds'), 'Normal for Patient');
     delete it.fields.painScalePertinentNegativeId;
@@ -4415,16 +4477,27 @@
     let next = true;
     for (const q of quickQs(qk.step)) {
       const answered = !!quickAnswered(q);
-      const ask = !q.text && q.id !== 'narrative' && (!q.entry || q.need);
+      const ask = !q.text && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need);
       // a question with two or three short answers takes half the width: two of them side by side, less to scroll
-      const few = q.entry ? false : q.opts ? (!q.many && q.opts.length <= 3 && q.opts.reduce((n, o) => n + o[1].length, 0) <= 30) : (() => { const f = q.field && quickField(q.field); if (!f) return false; if (f.t === 'boolean') return true; const es = f.l ? listOf(f.l) : []; return es.length > 0 && es.length <= 3 && es.reduce((n, e) => n + String(e.n).trim().length, 0) <= 30; })();
+      const few = q.entry || q.crew || q.mins ? false : q.opts ? (!q.many && q.opts.length <= 3 && q.opts.reduce((n, o) => n + o[1].length, 0) <= 30) : (() => { const f = q.field && quickField(q.field); if (!f) return false; if (f.t === 'boolean') return true; const es = f.l ? listOf(f.l) : []; return es.length > 0 && es.length <= 3 && es.reduce((n, e) => n + String(e.n).trim().length, 0) <= 30; })();
       const cls = `qq${few ? ' half' : ''}${!answered && next && ask ? ' next' : ''}`; if (!answered && ask) next = false;
       if (q.entry) { html += quickEntryCard(q, answered, !answered && cls.includes(' next')); continue; }
+      if (q.crew) {
+        const cs = quickCrew();
+        html += `<div class="${cls}${answered ? '' : ' need'}" data-q="${esc(q.id)}"${answered ? '' : ' title="ESO wants a role for everyone on the run"'}><div class="qt">${esc(qText(q))}</div>${cs.length ? cs.map(c => `<div class="crewrow" data-crew="${esc(c.itemId)}"><b>${esc(c.name)}</b><div class="qa">${CREW_ROLES.map(([short, full, id]) => { const on = c.roles.includes(String(id)), run = c.onRun.includes(String(id)); return `<button type="button" class="bub ${on ? 'on' : ''}" data-role="${id}"${run ? ' data-onrun title="' + esc(full) + ': on the run already. Take it off in ESO."' : ` title="${esc(full)}"`} style="padding:8px 14px;min-height:40px">${esc(short)}</button>`; }).join('')}</div></div>`).join('') : '<div class="muted">The crew is not on the run yet. Add them in ESO (or import CAD), then come back.</div>'}</div>`;
+        continue;
+      }
+      if (q.mins) {
+        const v = qk.ans[q.id], other = v !== undefined && !q.opts.some(o => o[0] === String(v));
+        html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}${quickMinsTime(q) ? ` <span class="muted" style="font-weight:400" data-minstime>${esc(q.says)} ${esc(quickMinsTime(q))}</span>` : ''}</div><div class="qa" style="align-items:center">${q.opts.map(([val, label]) => `<button type="button" class="bub ${String(v) === val ? 'on' : ''}" data-qv="${esc(val)}">${esc(label)}</button>`).join('')}<input type="text" data-qmins inputmode="numeric" maxlength="3" placeholder="other" value="${other ? esc(v) : ''}" style="width:86px;font:inherit;font-size:16px;font-weight:700;padding:11px 10px;border:1px solid #cbd5e1;border-radius:24px;text-align:center"></div></div>`;
+        continue;
+      }
       if (q.text) { html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div><textarea data-qtext placeholder="${esc(QPCR_NUDGE)}">${esc(qk.ans[q.id] || '')}</textarea></div>`; continue; }
       if (q.field) {
         const f = quickField(q.field), cur = ed.fields[f.a];
         const hint = q.id === 'narrative' ? '<div class="muted" style="margin-bottom:8px">Written by hand for now. Once the AI writer is connected it will be written here from your answers, for you to read and correct.</div>' : '';
-        html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div>${hint}<div class="tf ${cur ? 'on' : ''}" data-key="${esc(f.a)}" style="display:block;border:0;padding:0"><input type="checkbox" data-sel ${cur ? 'checked' : ''} style="display:none">${quickInputFor(f, cur ? cur.v : null, f.a, q.top)}</div></div>`;
+        const more = q.more && qk.ans[q.more[0]] !== 'yes' ? `<button type="button" class="tb sec" data-qmore-q="${esc(q.more[0])}" style="margin-top:8px">＋ ${esc(q.more[1])}</button>` : '';
+        html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div>${hint}<div class="tf ${cur ? 'on' : ''}" data-key="${esc(f.a)}" style="display:block;border:0;padding:0"><input type="checkbox" data-sel ${cur ? 'checked' : ''} style="display:none">${quickInputFor(f, cur ? cur.v : null, f.a, q.top)}</div>${more}</div>`;
         continue;
       }
       const v = qk.ans[q.id]; const on = (x) => (Array.isArray(v) ? v : [v]).includes(x);
@@ -4437,6 +4510,7 @@
       html += `<h2>What you answered</h2><div class="qq" data-qfacts>${facts.length ? facts.map((x, i) => `${i && facts[i - 1].phase === x.phase ? '' : `<div class="muted" style="font-weight:700;margin-top:${i ? 10 : 0}px">${esc(x.phase)}</div>`}<div class="fact"><b>${esc(x.q)}</b><span>${esc(x.a)}</span></div>`).join('') : '<div class="muted">Nothing answered yet.</div>'}</div>
         <h2>Ready to send</h2><div data-qsummary>${nf} field${nf === 1 ? '' : 's'}${ni ? ` and ${ni} entr${ni === 1 ? 'y' : 'ies'} (vitals, treatments, history…)` : ''} to write onto ${esc(qk.incident || 'the open run')}${sent ? `; ${sent} entr${sent === 1 ? 'y' : 'ies'} already sent` : ''}.</div>
         ${quickWants().length ? `<div class="qq" data-qwants style="border-color:#dc2626"><div class="qt" style="font-size:16px">ESO still wants (${quickWants().length})</div>${quickWants().map(m => `<div class="fact"><span>${esc(m)}</span></div>`).join('')}<div class="muted" style="margin-top:6px">From ESO's own validation of the run as it is now, less what this form is about to send.</div></div>` : ''}
+        ${quickOwnMiss().length ? `<div class="muted" data-ownmiss style="color:#b45309;margin-top:6px">Not sent yet: ${esc(quickOwnMiss().join('; '))}.</div>` : ''}
         ${miss.length ? `<div class="muted" style="color:#b45309;margin-top:6px">Not set, because this ESO has no such choice: ${esc(miss.join('; '))}. Set ${miss.length === 1 ? 'it' : 'them'} in ESO.</div>` : ''}
         <div class="muted" style="margin:6px 0 10px">What is already on the run for these fields is replaced. With no signal it is held and goes when signal is back. The form stays here afterwards, so you can add to it and send again.</div>
         <button class="tb pri" data-qact="send" style="margin-top:8px;font-size:18px;padding:16px 28px" ${nf || ni ? '' : 'disabled'}>Send to ESO</button>`;
@@ -4450,7 +4524,7 @@
     if (!ed || !ed.quick) return Promise.resolve();
     const qk = ed.quick;
     const items = ed.items.map(it => { const { _open, _cat, ...rest } = it; return rest; });
-    return sset({ ['qpcr:' + qk.recordId]: { v: 3, ans: qk.ans, set: qk.set, miss: qk.miss, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
+    return sset({ ['qpcr:' + qk.recordId]: { v: 3, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
   }
   // a new entry under the open tab, its window opened
   function quickNewItem(root, from) {
@@ -4531,6 +4605,14 @@
       renderEditor();
     }));
     W.querySelectorAll('[data-qtext]').forEach(t => t.addEventListener('change', () => { quickAnswer(qOf(t), t.value.trim()); }));
+    W.querySelectorAll('[data-qmins]').forEach(t => t.addEventListener('change', () => { const n = t.value.replace(/\D/g, ''); quickAnswer(qOf(t), n === '' ? null : String(Number(n))); renderEditor(); }));
+    W.querySelectorAll('[data-qmore-q]').forEach(b => b.addEventListener('click', () => { qk.ans[b.dataset.qmoreQ] = 'yes'; renderEditor(); }));
+    W.querySelectorAll('.crewrow [data-role]').forEach(b => b.addEventListener('click', () => {
+      if (b.hasAttribute('data-onrun')) return; // on the run already: ESO's to take off
+      const id = b.closest('.crewrow').dataset.crew, role = b.dataset.role; qk.roles = qk.roles || {};
+      const cur = (qk.roles[id] || []).map(String); qk.roles[id] = cur.includes(role) ? cur.filter(x => x !== role) : cur.concat([role]);
+      renderEditor();
+    }));
     // entries: a button adds one (offering a copy of one already entered), a chip opens one, ✕ closes
     W.querySelectorAll('[data-qadd]').forEach(b => b.addEventListener('click', () => {
       const root = b.dataset.qadd, kind = catalog.items[root];
@@ -4587,6 +4669,16 @@
     const val = qk.val || {};
     W.querySelectorAll('.body .qq[data-q]').forEach(el => { const q = qOf(el); if (quickAnswered(q)) return; const hit = quickRefs(q).map(r => val[r]).find(x => x && x.err && !x.row); if (hit) { el.classList.add('need'); el.title = hit.msg; } });
     W.querySelectorAll('.qcard .tf[data-key]').forEach(row => { const d = fieldDef(row.dataset.key); if (!d || d.get()) return; const x = val[d.f.r]; if (x && x.err) { row.classList.add('need'); row.title = x.msg; } });
+    // done is green, wanted by ESO and not done is red, the rest not done yet is yellow: at a glance, on the page and in an entry's window
+    W.querySelectorAll('.body .qq[data-q]').forEach(el => { const q = qOf(el); const done = !!quickAnswered(q); el.classList.toggle('done', done); if (done) el.classList.remove('need'); else if (!el.classList.contains('need')) el.classList.add('todo'); });
+    W.querySelectorAll('.qcard .tf[data-key]').forEach(row => {
+      const d = fieldDef(row.dataset.key); if (!d) return;
+      const it = row.dataset.key.includes('|') ? ed.items[Number(row.dataset.key.split('|')[0])] : null;
+      // a measurement marked unable to obtain is done too
+      const covered = !!it && it.kind === 'vital' && memberFields(it.root).some(p => isPN(p) && it.fields[p.rel] && pnSpec(p) && pnSpec(p)[2].test(d.f.rel || ''));
+      const done = !!d.get() || covered;
+      row.classList.toggle('done', done); if (done) row.classList.remove('need'); else if (!row.classList.contains('need') && d.f.t !== 'pertinentNegative') row.classList.add('todo');
+    });
     W.querySelectorAll('[data-copyitem]').forEach(b => b.addEventListener('click', () => { const src = ed.items[Number(b.dataset.copyitem)]; if (src) quickNewItem(src.root, src); renderEditor(); }));
     W.querySelectorAll('[data-newitem]').forEach(b => b.addEventListener('click', () => { quickNewItem(qk.modal.choose); renderEditor(); }));
     W.querySelectorAll('[data-openitem]').forEach(b => b.addEventListener('click', () => { qk.modal = { item: Number(b.dataset.openitem) }; renderEditor(); }));
@@ -4643,7 +4735,7 @@
     const key = 'qpcr:' + run.recordId; let d = (await sget(key))[key] || {};
     if (d.v !== 3) d = {}; // a draft from an earlier shape of the form does not carry over
     ensureTplWin();
-    ed = { quick: { recordId: run.recordId, incident: run.incidentNumber || '', step: 0, pick: false, modal: null, ans: d.ans || {}, set: d.set || {}, miss: d.miss || {} },
+    ed = { quick: { recordId: run.recordId, incident: run.incidentNumber || '', step: 0, pick: false, modal: null, ans: d.ans || {}, set: d.set || {}, miss: d.miss || {}, roles: d.roles && typeof d.roles === 'object' ? d.roles : {} },
       id: null, name: '', desc: '', share: 'private', people: [], page: 'incident', q: '', from: null, offered: null, note: '',
       fields: onlyOffered({ fields: d.fields || {} }).fields, items: Array.isArray(d.items) ? d.items : [] };
     const step = Number(d.step) || 0; ed.quick.step = QPCR[step] && quickShown(QPCR[step]) ? step : 0;

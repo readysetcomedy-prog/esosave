@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.52';
+  const VERSION = '0.15.53';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -980,7 +980,15 @@
       });
     }
     // the assessment sections' names, for the assessment item
-    S.catalog = { version, at: Date.now(), fields, lists: out, items: CATALOG_ITEMS };
+    // the call's own fields a template never carries but the Quick PCR writes for the open run: each call time (ESO keeps the clock
+    // time and its day apart) and a crew member's roles, by ESO's own names for them
+    const callOwn = { times: {}, roles: null };
+    for (const [a, c] of Object.entries(fc)) {
+      if (!c || !c.fieldRef || !c.dataType) continue;
+      const m = /^incident\.incidentTimes\.(\w+(?:Time|Date))$/.exec(a); if (m) callOwn.times[m[1]] = { a, r: c.fieldRef, t: c.dataType };
+      if (a === 'incident.crew.roleIds') callOwn.roles = { r: c.fieldRef, t: c.dataType };
+    }
+    S.catalog = { version, at: Date.now(), fields, lists: out, items: CATALOG_ITEMS, own: callOwn };
     post('catalog', S.catalog);
   }
   // ------------------------------------------------------------------ fax / email after lock
@@ -1973,7 +1981,7 @@
       restoredFrom: run.restoredFrom, counts, pages, log: run.log.slice(-60), times: run.times || null, dates: run.dates || null,
       sends: (run.sends || []).map(x => ({ kind: x.kind, status: x.status, destinationName: x.destinationName, ts: x.ts })), emailedAt: run.emailedAt || null,
       lists: run.lists || null, owner: run.owner || null, crewIds: (run.crew || []).map(c => c && c.personnelId).filter(Boolean),
-      crew: (run.crew || []).filter(c => c && c.itemId).map(c => ({ itemId: c.itemId, pid: c.personnelId || null, name: `${c.lastName || ''}, ${c.firstName || ''}`.replace(/^, |, $/g, '').trim() })), // ESO sends a crew row without the name: the card names the person by pid
+      crew: (run.crew || []).filter(c => c && c.itemId).map(c => ({ itemId: c.itemId, pid: c.personnelId || null, roles: Array.isArray(c.roleIds) ? c.roleIds : [], name: `${c.lastName || ''}, ${c.firstName || ''}`.replace(/^, |, $/g, '').trim() })), // ESO sends a crew row without the name: the card names the person by pid
       crewCerts: (run.crew || []).filter(c => c && c.personnelId).map(c => ({ id: c.personnelId, cert: c.certification || null })),
       hasViews: Object.keys(run.views).length, hasCrew: !!(run.crew && run.crew.length),
       attachments: (run.attachments || []).map(a => ({ itemId: a.itemId, name: a.name, description: a.description })),

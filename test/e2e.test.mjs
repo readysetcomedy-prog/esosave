@@ -2933,7 +2933,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // the tabs stay in view (outside what scrolls), with the stretch's two times beside them
   assert.ok(await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; return !r.querySelector('.tplwin .body .pages') && !!r.querySelector('.tplwin .qhead .pages'); }), 'tabs are not in the scrolling part');
   await waitFor(async () => /Dispatched14:02.*On scene14:11/.test(await tw('[data-qtimes]')), { label: 'the stretch\'s times' });
-  assert.deepEqual(await asked(), ['type', 'end', 'lights'], 'only what is always asked, until the answers call for more');
+  assert.deepEqual(await asked(), ['type', 'lights', 'crew'], 'only what is always asked, until the answers call for more; how the call ended is not asked at dispatch');
   // what ESO's own validation wants is outlined in red until it is answered
   await waitFor(() => twHas('.qq[data-q="lights"].need'), { label: 'the response mode is required by ESO' });
   // a transfer: its own question appears; a 911 call asks what it was dispatched as instead
@@ -2947,13 +2947,13 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.ok(!(await twHas('.qq[data-q="lights"].need')), 'answered: no longer outlined');
   assert.equal((await draft()).fields['incident.response.emdPerformedID'].v, 341);
   assert.ok((await draft()).miss.lights.length, 'a choice this ESO lacks is noted, not guessed');
-  // how it ended is one question: canceled drops the later stretches, a refusal the transport
-  await bub('end', 'Canceled on the way');
-  await waitFor(async () => (await tabs()).length === 2, { label: 'tabs dropped' });
-  await bub('end', 'Patient refused');
-  await waitFor(async () => (await tabs()).length === 3, { label: 'no transport tabs on a refusal' });
-  await bub('end', 'Patient transported');
-  await waitFor(async () => (await tabs()).length === 5, { label: 'tabs back' });
+  // done is green, wanted by ESO and not done red, the rest not done yet yellow
+  assert.ok(await twHas('.qq[data-q="type"].done') && await twHas('.qq[data-q="lights"].done') && !(await twHas('.qq[data-q="type"].todo')));
+  // who did what: the crew of the run by name, a role a tap (ESO wants one for everyone)
+  assert.ok(await twHas('.qq[data-q="crew"].need'));
+  assert.match(await tw('.qq[data-q="crew"] .crewrow b'), /^TEST, MEDIC$/);
+  await twClickText('.qq[data-q="crew"] .crewrow [data-role]', 'Lead Trans');
+  await waitFor(async () => (await twHas('.qq[data-q="crew"].done')) && JSON.stringify(Object.values((await draft())?.roles || {})) === '[["14108"]]', { label: 'a role, kept in the draft' });
   // ESO's own CAD Import from the form: the form steps aside for ESO's dialog and comes back
   await twClick('[data-qact=cad]');
   await waitFor(() => app(() => !!document.querySelector('eso-modal')), { label: 'ESO\'s CAD dialog' });
@@ -2963,10 +2963,31 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // on scene: adult or child and injury pick the path; the level of care is the crew's, not asked
   await twClick('.stepnav [data-qnav="1"]');
   await waitFor(() => twHas('.qq[data-q="age"]'), { label: 'on scene' });
-  assert.deepEqual((await asked()).slice(0, 2), ['age', 'injured'], 'injury sits with adult or child');
-  assert.ok(!(await twHas('.qq[data-q="level"]')), 'what the crew on the run already says is not asked');
+  assert.deepEqual((await asked()).slice(0, 3), ['atPatient', 'age', 'injured'], 'the time at the patient first; injury sits with adult or child');
+  // the time at the patient, as it is remembered: minutes after arriving
+  await bub('atPatient', '2');
+  await waitFor(async () => /At patient 14:13/.test((await tw('.qq[data-q="atPatient"] [data-minstime]')) || ''), { label: 'two minutes after on scene' });
+  // how the call ended is asked at the foot of this tab, where it is known; the level of care under it, already picked from the crew's licenses
+  assert.deepEqual((await asked()).slice(-2), ['end', 'level']);
+  assert.ok(await twHas('.qq[data-q="end"].todo'));
+  assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="level"] .bub.on').textContent), 'BLS');
+  assert.equal((await draft()).fields['incident.disposition.levelOfServiceId'].v, 7812);
+  // canceled drops the later stretches and the patient's questions, a refusal the transport; a slip does not lose what was answered
+  await bub('age', 'Adult');
+  await bub('end', 'Canceled on the way');
+  await waitFor(async () => (await tabs()).length === 3 && (await asked()).join() === 'end', { label: 'canceled: only how it ended is left on this tab' });
+  await bub('end', 'Patient refused');
+  await waitFor(async () => (await tabs()).length === 3 && (await asked()).includes('age') && !(await asked()).includes('toStretcher'), { label: 'no transport tabs on a refusal, and the patient\'s questions are back' });
+  assert.equal((await draft()).ans.age, 'adult', 'the answers a cancel took off are back');
+  await bub('end', 'Patient transported');
+  await waitFor(async () => (await tabs()).length === 5, { label: 'tabs back' });
   await bub('age', 'Child');
   await waitFor(() => twHas('.qq[data-q="withChild"]'), { label: 'a child\'s question' });
+  // a second complaint, only when there is one
+  assert.match(await tw('.qq[data-q="complaint"] .qt'), /\(Chief Complaint\)/);
+  await twClick('.qq[data-q="complaint"] [data-qmore-q="secondary"]');
+  await waitFor(() => twHas('.qq[data-q="complaint2"]'), { label: 'the secondary complaint' });
+  await twType(rowSel('narrative.patientComplaint.secondaryComplaint') + ' [data-in]', 'Nausea');
   await bub('age', 'Adult');
   await waitFor(async () => !(await twHas('.qq[data-q="withChild"]')), { label: 'not asked of an adult' });
   await bub('injured', 'No');
@@ -3012,8 +3033,10 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   const punch = (rel, keys) => shEval(([s, ks]) => { for (const k of ks) document.getElementById('esosave-host').shadowRoot.querySelector(`.tplwin .qcard ${s} [data-np="${k}"]`).click(); }, [rowSel('0|' + rel), keys]);
   const fields0 = async () => (await draft())?.items?.[0]?.fields || {};
   assert.equal(await shEval((s) => { const row = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qcard ' + s); return new Set(Array.from(row.querySelectorAll('[data-np], [data-in]')).map(b => Math.round(b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2))).size; }, rowSel('0|pulse.pulseRate')), 1, 'the digits are one row, beside their box');
+  assert.ok(await twHas('.qcard ' + rowSel('0|pulse.pulseRate') + '.todo'), 'not entered yet: yellow');
   await punch('pulse.pulseRate', ['9', '2', '7']);
   assert.equal(await val('.qcard ' + rowSel('0|pulse.pulseRate') + ' [data-in]'), '92', 'a third digit would pass ESO\'s 500: not entered');
+  await waitFor(() => twHas('.qcard ' + rowSel('0|pulse.pulseRate') + '.done'), { label: 'entered: green' });
   await punch('painScale', ['1', '1']);
   assert.equal(await val('.qcard ' + rowSel('0|painScale') + ' [data-in]'), '1', 'pain stops at 10');
   // square one for the blood pressure: its boxes and one small UTO button; no method, no reasons
@@ -3162,7 +3185,9 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('[data-step="3"]');
   await waitFor(() => twHas('.qq[data-q="handoff"]'), { label: 'destination' });
   // out of the ambulance, and how the patient is by then: asked here
-  assert.deepEqual((await asked()).slice(0, 2), ['fromAmbulance', 'condition']);
+  assert.deepEqual((await asked()).slice(0, 3), ['xfer', 'fromAmbulance', 'condition']);
+  await shEval(() => { const i = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="xfer"] [data-qmins]'); i.value = '15'; i.dispatchEvent(new Event('change', { bubbles: true })); });
+  await waitFor(async () => (await draft())?.ans?.xfer === '15', { label: 'a number of minutes that is not one of the bubbles' });
   await bub('fromAmbulance', 'Stretcher');
   await bub('condition', 'Improved');
   assert.deepEqual([await addLabel('d:vital'), await addLabel('d:assess'), await addLabel('d:treat')], ['＋ Add a vital to this time period', '＋ Add an assessment to this time period', '＋ Add a treatment to this time period'], 'all three are there to add on the last stretch, none of them wanted');
@@ -3185,6 +3210,9 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // review: one question for delays, the nudge in the boxes, what ESO still wants, the facts kept for the narrative
   await twClick('[data-step="4"]');
   await waitFor(() => twHas('[data-qfacts]'), { label: 'review' });
+  // the final acuity is asked here, whatever tabs the call had; a time that cannot be worked out yet is said, not guessed
+  await pick('narrative.patientComplaint.finalPatientAcuityId', 'Lower Acuity (Green)');
+  assert.match(await tw('[data-ownmiss]'), /Transfer of patient time: the time it is counted from is not on the run yet/);
   await bub('delays', 'No');
   await waitFor(async () => JSON.stringify((await draft())?.fields?.['incident.additionalFactors.sceneDelays']?.v) === '[372]', { label: 'no delays anywhere, from one answer' });
   assert.match(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="note"] textarea').placeholder), /more detail you put here/);
@@ -3193,7 +3221,8 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twType(rowSel('narrative.narrative.narrativeText') + ' [data-in]', 'Quick narrative for {incident}.');
   const d1 = await waitFor(async () => { const d = await draft(); return d && d.ans.note === 'Family rode along.' && d.fields['narrative.narrative.narrativeText'] ? d : null; }, { label: 'draft kept' });
   assert.ok(d1.facts.some(f => f.q === 'How did the call end?' && f.a === 'Patient transported'));
-  assert.ok(d1.facts.some(f => f.q === 'ALS or BLS care?'), 'what was known without asking is a fact too');
+  assert.ok(d1.facts.some(f => f.q === 'What level of care did the patient get?' && f.a === 'BLS'), 'what was offered already picked is a fact too');
+  assert.ok(d1.facts.some(f => f.q === 'Who did what on this call?' && f.a === 'TEST, MEDIC: Lead Trans'));
   assert.ok(d1.facts.some(f => f.phase === 'On Scene → Transport' && f.a === 'Hypertension, COPD'));
   assert.ok(d1.facts.some(f => f.phase === 'Destination → Ten Eight' && /14:40 · Rate 88/.test(f.a)), 'entries are facts, under their stretch');
   // closed and reopened: nothing on ESO yet, and the answers are still there
@@ -3209,6 +3238,12 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   const rec = await T.record(id);
   assert.equal(rec.tree.incident.response.runTypeId, 326);
   assert.equal(rec.tree.incident.response.priorityId, 331);
+  // the call's own: the time at the patient (ESO keeps the clock time and its day apart) and the role, written for this run
+  assert.equal(rec.tree.incident.incidentTimes.atPatientTime, '01/01/1890 14:13:00'); assert.equal(rec.tree.incident.incidentTimes.atPatientDate, '09/15/2026 00:00:00');
+  assert.ok(!rec.tree.incident.incidentTimes.transferPatientTime, 'no time is made up for the hand-over');
+  assert.deepEqual((Object.values(rec.tree.incident.crew || {})[0]?.roleIds || []).map(Number), [14108]);
+  assert.equal(rec.tree.incident.disposition.levelOfServiceId, 7812); assert.equal(rec.tree.narrative.clinicalImpression.providedCareLevelId, 7822);
+  assert.equal(rec.tree.narrative.patientComplaint.secondaryComplaint, 'Nausea'); assert.equal(rec.tree.narrative.patientComplaint.finalPatientAcuityId, 7803);
   assert.equal(rec.tree.narrative.clinicalImpression.primaryImpressionId, 500);
   assert.deepEqual(Object.values(rec.tree.patient.patientMedicalHistories).map(h => h.itemId).sort(), [1337168, 1337172], 'each history picked is an entry');
   assert.deepEqual(Object.values(rec.tree.narrative.supportingSignsAndSymptomsEnhanced.signsAndSymptomsEnhanced).map(x => [x.primaryId, x.signId, x.isPrimary]), [[711, 791, true]], 'the sign, under its category, as the primary one');

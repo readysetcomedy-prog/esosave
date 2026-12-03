@@ -108,7 +108,24 @@ call" into an estimated time (`quickCallTime`: the dispatched time) or one of ES
 `quickFieldPicked` fills, once and only where empty, what the main problem tells
 (`IMPRESSION_PRE`). `quickPrune` clears questions the path no longer
 reaches. `auto(ans, run)` answers a question from what is already known (it is then not shown,
-`quickAutos`). An entry question (`E(id, root, need)`, `q.entry`) asks for a kind of entry in the flow of its
+`quickAutos`). The owner's rule of 2026-12-03: the form is filled during the call, a tab at a
+time, so a question sits where its answer is known (`end` at the foot of the scene tab, never at
+dispatch; the scene tab is always shown and its questions are a patient's, `withPatient`, `always`).
+`pre(ans, run)` offers an answer already picked (the level of care from `crewLevel`), unlike
+`auto`, which is not shown. `quickAnswer` keeps the answers a cancel prunes aside (`qk.aside`)
+and puts them back when the ending is changed to one with a patient. A `mins` question is a call
+time asked as minutes after another (`[fromTime, toTime]`); a `crew` question is the run's crew
+with `CREW_ROLES` as bubbles (`qk.roles`, in the draft). Both are the call's own, which the
+template catalog leaves out: `learnCatalog` keeps their names in `catalog.own` (`times`: each
+`incident.incidentTimes.*Time` / `*Date`; `roles`: `incident.crew.roleIds`), and
+`quickOwnFields` adds them to the body as the form is sent (a time as ESO keeps it: the clock time
+on 01/01/1890, its day in the date field; roles as multiselect adds at
+`incident.crew.['<itemId>'].roleIds`, only those not on the run). Neither has been confirmed
+against a real send. `more: [key, label]` on a question draws a button that opens a follow-up
+(the secondary complaint). Colours (`wireQuick`): `.done` green, `.need` red (ESO wants it),
+`.todo` yellow, on `.qq` cards and `.qcard .tf` rows. ESO shows Level Of Service with No
+Transport too (seen 2026-12-03), so it is no longer under the transport rule in `SHOW_WHEN`.
+An entry question (`E(id, root, need)`, `q.entry`) asks for a kind of entry in the flow of its
 phase (the owner's rule: in the flow, not buttons above it, so none is forgotten):
 `quickEntryCard` draws a list (`LISTED`) as bubbles on the page, and a vital, assessment or
 treatment as its chips and one add button (`quickAddLabel`, the owner's wording: "Add a vital",

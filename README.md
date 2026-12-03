@@ -203,7 +203,20 @@ to bad signal or a hung page.
   to add ("Add a treatment to this time period"; at the destination a vital, an assessment and a
   treatment are all three to add). Once there is one the button reads "Add another vital during
   this period". A list is picked right on the page. A time is 24-hour everywhere on the form, as
-  ESO shows it, typed with or without the colon. Each vital, assessment or treatment opens in its own window,
+  ESO shows it, typed with or without the colon. The form is meant to be filled as the call
+  goes, a tab at a time, so nothing is asked before it can be known: how the call ended is
+  asked at the foot of the scene tab (a cancel leaves only that question there, and a slip of
+  the finger does not lose the answers), with the level of care under it, already picked from
+  the crew's licenses and the medic's to change (it fills ESO's Level Of Service and Local
+  Protocol Provided Care Level); the final acuity is on the review. Dispatched has the crew of
+  the run by name with the roles as bubbles (the quick buttons' own; a role already on the run
+  is taken off in ESO). The time at the patient is asked as minutes from on scene (1, 2, 3, 5,
+  10 or a number), and the hand-over as minutes from arriving at the destination: each is
+  written as that call time once the time it counts from is on the run. Under the chief
+  complaint, Add Secondary Complaint opens a second box. What is done is outlined green, what
+  ESO wants and is not done red, the rest not done yet yellow, on the page and in an entry's
+  window. Ordinary in a vital also sets a regular rhythm and normal quality for the
+  respirations. Each vital, assessment or treatment opens in its own window,
   closed with ✕, and shows in its card as one line; a new vital or treatment offers to copy one
   already entered; each carries the time it was entered (changeable), which is the time it is
   written with. In an entry's window everything is tapped: a list of twelve or fewer is all
