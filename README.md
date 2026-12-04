@@ -330,6 +330,20 @@ to bad signal or a hung page.
   outlined red until done, unless **I am not using the AI generator** is ticked, which puts
   them away without losing what was picked. Only the AI narrative's own boxes carry the hint
   that more detail makes a better narrative and that grammar and spelling need not be perfect.
+  **What must be answered is red, not yellow**, whatever ESO's own validation says of it yet, so
+  it is not passed over: who requested the unit and whether it was the first on scene, always;
+  on the scene tab, once anything about the patient is answered, everything else on it but a
+  treatment (the alerts are answered by None of these); then everything on the Patient tab;
+  once the call ended in a transport, everything on the two tabs after it but an assessment and
+  a treatment, and the review's acuity, condition, work related, necessity and delays. Vitals
+  are wanted on every stretch until the run has two sets. How the patient got to the stretcher
+  and to the ambulance are asked under how the call ended, once it was a transport.
+  **Patient contact not made**, at the top of the scene tab, takes the patient's questions
+  and tabs away in one tap (tapped again, they and their answers come back): how the call ended
+  is then asked from the endings with no patient (canceled on the way or on scene, no patient
+  found, no patient contact), and the review asks what happened on scene from a list of its
+  own. The day of an injury is a tap (today, yesterday) or the date of birth's rows for another
+  day.
   The allergies start with No known allergies and the common ones (penicillin, sulfa, codeine,
   morphine, aspirin, latex...); like the history and the home medications, what is picked most
   takes their places.

@@ -2905,6 +2905,7 @@ test('Make a Template: a run\'s chart becomes a template of one\'s own with a de
   assert.ok(!again.body.fields['narrative.narrative.narrativeText'], 'what was taken out stayed out');
   assert.equal(again.body.items.length, 2, 'the entries were not added twice');
   assert.equal(again.body.desc, 'Stable adult found sitting; not for trauma.');
+  await waitFor(() => twHas('[data-act=close]'), { label: 'the window, after the save' });
   await twClick('[data-act=close]');
 });
 
@@ -2968,10 +2969,14 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // on scene: adult or child and injury pick the path; the level of care is the crew's, not asked
   await twClick('.stepnav [data-qnav="1"]');
   await waitFor(() => twHas('.qq[data-q="age"]'), { label: 'on scene' });
+  // what must be answered is red, not yellow: who requested the unit and whether it was first on scene always; on this tab, once
+  // anything about the patient is answered, everything else but a treatment
+  assert.ok(!(await twHas('.qq[data-q="age"].need')) && !(await twHas('.qq[data-q="alerts"].need')), 'nothing about the patient yet: not red');
   assert.deepEqual((await asked()).slice(0, 3), ['atPatient', 'age', 'injured'], 'the time at the patient first; injury sits with adult or child');
   // the time at the patient, as it is remembered: minutes after arriving
   assert.match(await tw('.qq[data-q="atPatient"] .qt'), /fills in the At Patient time, no later than Left scene 14:29/);
   await bub('atPatient', '2');
+  await waitFor(async () => (await twHas('.qq[data-q="age"].need')) && (await twHas('.qq[data-q="alerts"].need')) && (await twHas('.qq[data-q="end"].need')) && !(await twHas('.qq[data-q="s:treat"].need')), { label: 'one answer about the patient: the rest of the tab is red, a treatment is not' });
   const minsTime = () => val('.qq[data-q="atPatient"] [data-qminstime]');
   await waitFor(async () => (await minsTime()) === '14:13', { label: 'two minutes after on scene, shown as the time it makes' });
   // the time itself can be typed; one after leaving the scene is not taken
@@ -2984,7 +2989,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => (await minsTime()) === '14:13', { label: 'back to two minutes' });
   // how the call ended is asked at the foot of this tab, where it is known; the level of care under it, already picked from the crew's licenses
   assert.deepEqual((await asked()).slice(-1), ['end']); assert.ok(!(await asked()).includes('level'), 'the level is not asked: the ending says it');
-  assert.ok(await twHas('.qq[data-q="end"].todo'));
+  assert.ok(await twHas('.qq[data-q="end"].need'), 'with a patient, how it ended must be answered');
   assert.deepEqual(await bubs('end'), ['Transported ALS', 'Transported BLS', 'Patient refused', 'Canceled on the way', 'Canceled on scene']);
   await bub('end', 'Transported ALS');
   await waitFor(async () => (await draft())?.fields?.['incident.disposition.levelOfServiceId']?.v === 7811 && (await draft())?.fields?.['narrative.clinicalImpression.providedCareLevelId']?.v === 7821, { label: 'transported ALS: the level of service and of the care given' });
@@ -3001,6 +3006,25 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await bub('end', 'Transported BLS');
   await waitFor(async () => (await draft())?.fields?.['incident.disposition.levelOfServiceId']?.v === 7812, { label: 'transported BLS' });
   await waitFor(async () => (await tabs()).length === 6, { label: 'tabs back' });
+  // the stretcher and the ambulance are asked under the ending, once it was a transport
+  assert.deepEqual((await asked()).slice((await asked()).indexOf('end'), (await asked()).indexOf('end') + 3), ['end', 'toStretcher', 'toAmbulance']);
+  // no patient was reached: one tap at the top; only how it ended is left, from the endings with no patient, and the review asks
+  // what happened on scene from a list of its own; tapped again, the patient's answers are back
+  await twClick('[data-q="noContact"] [data-qflag]');
+  await waitFor(async () => (await tabs()).length === 3 && (await asked()).join() === 'end', { label: 'patient contact not made: the patient\'s tabs and questions are gone' });
+  assert.deepEqual(await bubs('end'), ['Canceled on the way', 'Canceled on scene', 'No patient found', 'No patient contact']);
+  await bub('end', 'No patient found');
+  await twClick('[data-step="5"]');
+  await waitFor(async () => (await asked()).includes('nar:nopt'), { label: 'the review, with no patient' });
+  assert.ok(!(await asked()).some(x => ['acuity2', 'condition', 'work', 'necessity', 'nar:scene', 'nar:ride', 'nar:drop'].includes(x)) && (await asked()).includes('nar:toScene'));
+  await twClick('.qq[data-q="nar:nopt"] [data-plopen]');
+  assert.equal(await tw('.qq[data-q="nar:nopt"] [data-plk="notFound"] .kw'), 'No patient found');
+  await twClick('.qq[data-q="nar:nopt"] [data-pldone]');
+  await twClick('[data-step="1"]');
+  await twClick('[data-q="noContact"] [data-qflag]');
+  await waitFor(async () => (await tabs()).length === 6 && (await asked()).includes('age') && (await draft())?.ans?.age === 'adult' && !(await draft()).ans.end, { label: 'taken back: the patient\'s answers are back, the ending is asked again' });
+  await bub('end', 'Transported BLS');
+  await waitFor(async () => (await draft())?.fields?.['incident.disposition.levelOfServiceId']?.v === 7812, { label: 'transported BLS again' });
   await pick('narrative.patientComplaint.initialPatientAcuityId', 'Emergent (Yellow)');
   await bub('age', 'Child');
   await waitFor(() => twHas('.qq[data-q="withChild"]'), { label: 'a child\'s question' });
@@ -3279,6 +3303,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('[data-step="2"]');
   await waitFor(() => twHas('.qq[data-q="dob"]'), { label: 'the Patient tab' });
   assert.equal(await twHas('[data-qtimes]'), false, 'not a stretch of the call: no times beside the tabs');
+  assert.ok(await twHas('.qq[data-q="pFirst"].need') && await twHas('.qq[data-q="sex"].need') && await twHas('.qq[data-q="race"].need'), 'a patient was seen: everything about who they are must be answered');
   await twType('.qq[data-q="pFirst"] [data-qline]', 'JANE'); await twType('.qq[data-q="pLast"] [data-qline]', 'DOE');
   const dobTap = (sel) => twClick('.qq[data-q="dob"] ' + sel);
   await dobTap('[data-dobm="3"]'); await dobTap('[data-dobpad="d"] [data-dobk="1"]'); await dobTap('[data-dobpad="d"] [data-dobk="4"]');
@@ -3313,6 +3338,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await app(() => { history.replaceState(null, '', location.pathname + location.search); });
   await T.page.evaluate(() => window.__qa('.quick .allnone.qpcr')[0].click());
   await waitFor(() => twHas('.qq[data-q="position"]'), { label: 'the form is back where it was' });
+  assert.ok(await twHas('.qq[data-q="position"].need') && await twHas('.qq[data-q="lights2"].need') && !(await twHas('.qq[data-q="t:assess"].need')) && !(await twHas('.qq[data-q="t:treat"].need')), 'a transport: its tab must be answered, but for an assessment and a treatment');
   await bub('position', 'Fowlers');
   // on the way another set of vitals is wanted; an assessment or a treatment is there to add
   assert.deepEqual([await addLabel('t:vital'), await addLabel('t:assess'), await addLabel('t:treat')], ['＋ Add a vital', '＋ Add an assessment to this time period', '＋ Add a treatment to this time period']);
@@ -3325,8 +3351,9 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await shEval(() => { const i = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="xfer"] [data-qmins]'); i.value = '15'; i.dispatchEvent(new Event('change', { bubbles: true })); });
   await waitFor(async () => (await draft())?.ans?.xfer === '15', { label: 'a number of minutes that is not one of the bubbles' });
   await bub('fromAmbulance', 'Stretcher');
-  assert.deepEqual([await addLabel('d:vital'), await addLabel('d:assess'), await addLabel('d:treat')], ['＋ Add a vital to this time period', '＋ Add an assessment to this time period', '＋ Add a treatment to this time period'], 'all three are there to add on the last stretch, none of them wanted');
-  assert.ok(!(await twHas('.body .chip')) && !(await twHas('.qq.entry.need')), 'the scene\'s entries are not listed here');
+  assert.deepEqual([await addLabel('d:vital'), await addLabel('d:assess'), await addLabel('d:treat')], ['＋ Add a vital', '＋ Add an assessment to this time period', '＋ Add a treatment to this time period'], 'all three are there to add on the last stretch');
+  assert.ok(!(await twHas('.body .chip')) && (await twHas('.qq[data-q="d:vital"].need')) && !(await twHas('.qq[data-q="d:assess"].need')), 'the scene\'s entries are not listed here; the run has one set of vitals, so another is wanted here too');
+  assert.ok(await twHas('.qq[data-q="handoff"].need') && !(await twHas('.qq[data-q="xfer"].need')), 'the rest of this tab must be answered; what is answered is not red');
   await twClick('[data-qadd="vitals.vitalSigns"]');
   await waitFor(() => twHas('.qmodal [data-copyitem]'), { label: 'asked whether to copy' });
   assert.match(await tw('.qmodal .qcard'), /Copy one you already did\?[\s\S]*Vital 1\s*14:20/);
@@ -3360,6 +3387,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await pick('narrative.patientComplaint.finalPatientAcuityId', 'Lower Acuity (Green)');
   await waitFor(async () => (await cond()) === 7401 && (await twHas('.qq[data-q="condition"].done')), { label: 'yellow then green: improved' });
   assert.match(await tw('[data-ownmiss]'), /Transfer of patient time: the time it is counted from is not on the run yet/);
+  assert.ok(await twHas('.qq[data-q="work"].need') && await twHas('.qq[data-q="delays"].need') && await twHas('.qq[data-q="necessity"].need'), 'a transport: work related, the delays and the necessity must be answered');
   await pick('billing.workRelated.isInjuryWorkRelatedId', 'No');
   await bub('delays', 'No');
   await waitFor(async () => JSON.stringify((await draft())?.fields?.['incident.additionalFactors.sceneDelays']?.v) === '[372]', { label: 'no delays anywhere, from one answer' });

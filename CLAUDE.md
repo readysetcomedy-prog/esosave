@@ -206,6 +206,17 @@ unit (owned as `qk.set.duration`), and a typed box of the form now settles too.
 Allergies start with No known allergies and `ALLERGY_TOPS` (RegExps: ESO's 1145 names have not
 been seen; a capture now lists the names of a list of up to 1500). History, allergies and home
 medications already rank by use like every list (`quickPicked` on a list pick).
+The owner's rulings of 2026-12-04 (fourth round). `quickMust` is what must be answered whatever
+ESO's validation says (drawn `need` like it): `reqBy` and `firstUnit` always; the scene tab and
+the Patient tab once `sceneStarted()`; the transport and destination tabs and five of the
+review's questions once `qWent`. Entries keep `quickEntryNeeded` (vitals: until the run has two
+sets, wherever taken; `d:vital` is a `need` entry now). `noContact` is a `flag:` question (one
+tap, not counted): with it `qPatient` is false and `end` offers `NO_PATIENT` only (`noFound`,
+`noContact` are ESO's No Patient Found / No Patient Contact unit dispositions); it shares the
+ending's keep-aside of the patient's answers. `nar:nopt` (`NARR.noPatient`, ours) stands in for
+`nar:scene`. `toStretcher`/`toAmbulance` follow `end`, shown by `qWent`. A `dob` question with
+`days` and `dateField` (the injury's day; ESO keeps no time for it) offers the day of the call
+and the day before, and is written by `quickSettle`.
 The alerts (`alerts`, `ALERTS`, `alertPick`; the owner's design, from the chart he built
 elsewhere): each alert opens its own `field` questions (`hasAlert`). A stroke is picked by region
 because the regions' protocols differ (3 and 6: FAST, then LAMS when `fastPositive`; 4: FAST-ED;
