@@ -425,6 +425,10 @@
     .tplwin .qcard .tf.num > .fl { flex: 0 1 170px; min-width: 90px; } .tplwin .qcard .tf.num > div:last-child { flex: 1 1 auto; }
     .tplwin .npad { display: flex; gap: 4px; flex-wrap: nowrap; margin: 0; } .tplwin .npad button { border: 1px solid #cbd5e1; background: #fff; border-radius: 8px; flex: 0 0 36px; width: 36px; padding: 0; height: 40px; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; } .tplwin .npad button.fn { background: #e2e8f0; } .tplwin .npad button.npick { background: #1d4ed8; border-color: #1d4ed8; color: #fff; } .tplwin .npad .mon { display: flex; flex-direction: column; align-items: center; gap: 2px; } .tplwin .npad .mon small { font-size: 12px; font-weight: 700; color: #475569; }
     .tplwin .when { display: flex; flex-direction: column; gap: 8px; flex: 1 1 100%; } .tplwin .wrow { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; } .tplwin .wl { font-weight: 700; flex: 1 1 100%; } .tplwin .wl .wnote { font-weight: 400; margin-left: 6px; } .tplwin .wopts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .tplwin .wopts .bub { padding: 8px 12px; min-width: 44px; min-height: 40px; } .tplwin .wnote { font-size: 13px; }
+    .tplwin .bub.phr { text-align: left; border-radius: 14px; font-weight: 500; line-height: 1.3; } .tplwin .bub .kw { color: #1d4ed8; font-weight: 800; font-size: 1.12em; } .tplwin .bub.on .kw { color: #fff; }
+    .tplwin .aihead { flex: 1 1 100%; box-sizing: border-box; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 12px; padding: 12px 16px; font-weight: 600; } .tplwin .aihead label { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-weight: 700; cursor: pointer; } .tplwin .aihead input { width: 24px; height: 24px; }
+    .tplwin .qcard .tf { border: 1.5px solid #94a3b8; border-radius: 10px; padding: 8px 10px; margin: 6px 0; } /* each thing in its own box: a bubble is never taken for its neighbour's */
+    .tplwin .qq .nrow { justify-content: flex-start; }
     .tplwin .gcs { display: flex; gap: 6px; flex-wrap: wrap; } .tplwin .gcs button { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; border-radius: 12px; padding: 6px 10px; min-width: 74px; font: inherit; cursor: pointer; } .tplwin .gcs button small { font-size: 11px; font-weight: 600; color: #64748b; } .tplwin .gcs button b { font-size: 20px; }
     .tplwin .gcs button.on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; } .tplwin .gcs button.on small { color: #dbeafe; }
     .tplwin .vg { border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; margin: 10px 0; } .tplwin .vg > h4 { margin: 0; padding: 8px 12px; background: #f1f5f9; border-radius: 10px 10px 0 0; font-size: 15px; color: #334155; } .tplwin .vg > div { padding: 4px 12px 8px; }
@@ -3302,7 +3306,7 @@
     }
     if (f.l && (f.t === 'singleselect' || f.t === 'pertinentNegative')) return `<div class="pick"><input type="text" data-pick placeholder="Search or scroll…"><div class="picklist" hidden></div><div class="chosen">${val !== '' ? esc(nameOf(f.l, val)) : ''}</div>${noneBtn}</div>`;
     if (f.l && f.t === 'multiselect') { const arr = Array.isArray(val) ? val : (val === '' ? [] : [val]); return `<div class="pick"><input type="text" data-pick data-multi placeholder="Search or scroll…"><div class="picklist" hidden></div><div class="chosen">${arr.map(x => `<span>${esc(nameOf(f.l, x))} <a data-unpick="${esc(x)}" style="cursor:pointer">✕</a></span>`).join('')}</div>${noneBtn}</div>`; }
-    if (f.t === 'string' && /narrative|comment|note|description|statement/i.test(f.n + f.a)) return `<textarea data-in rows="3"${ed && ed.quick ? ` placeholder="${esc(QPCR_NUDGE)}"` : ''}>${esc(val)}</textarea>`;
+    if (f.t === 'string' && /narrative|comment|note|description|statement/i.test(f.n + f.a)) return `<textarea data-in rows="3">${esc(val)}</textarea>`; // no hint here: the "more detail" hint is for the AI narrative's own boxes only
     return `<input type="text" data-in ${/number|integer|phone|ssn/.test(f.t) ? 'inputmode="decimal"' : ''} value="${esc(val)}">`;
   }
   function esoToInput(v, t) {
@@ -3780,6 +3784,48 @@
     const cur = ed.fields[f.a]; const pre = cur && IMPRESSION_PRE[String(nameOf(f.l, cur.v)).trim().toLowerCase()]; if (!pre) return;
     for (const [ref, name] of [['CHIEFCOMPLAINTANATOMICLOCATIONID', pre[0]], ['CHIEFCOMPLAINTORGANSYSTEMID', pre[1]]]) { const t = quickField(ref); if (!t || ed.fields[t.a]) continue; const v = quickValue(t, name); if (v !== null) ed.fields[t.a] = { r: t.r, t: t.t, v, ...(t.l ? { l: t.l } : {}) }; }
   }
+  // ---- lists of things to tap, each a short sentence with its key words marked (**so**): drawn larger and blue, so the one that
+  // fits is found at a glance (the owner's design, from his own PCR software, 2026-12-04). Each is [key, sentence]; the answer keeps
+  // the keys, so a sentence can be reworded. 'none' stands alone.
+  // Why an ambulance was needed. For a 911 call: what Medicare counts as an emergency needing an ambulance. For a transfer: what
+  // Medicare's rule for a non-emergency (42 CFR 410.40: bed-confined in all three ways, or a condition that needs an ambulance
+  // whatever the bed) and Illinois' certification (HFS 2270: stretcher with medical supervision, equipment, drugs or oxygen) ask.
+  // The wording is ours: neither form's own check boxes were read.
+  const NECESSITY = {
+    e911: [['emerg', '**Emergency**: a sudden illness or injury that needed care right away.'], ['monitor', 'Needed **monitoring** by a trained crew on the way (heart monitor, repeat vitals).'], ['oxygen', 'Needed **oxygen** or help with the airway.'],
+      ['iv', 'Needed an **IV** or a **medication** on the way.'], ['stretcher', '**Could not walk or sit up** safely: had to be moved by **stretcher**.'], ['ams', '**Altered mental status** or **unconscious**: could not safely go any other way.'],
+      ['chest', '**Chest pain** or a possible **heart** problem.'], ['breath', '**Trouble breathing**.'], ['stroke', 'Signs of a **stroke** or a **seizure**.'], ['bleed', '**Bleeding** that had to be controlled.'],
+      ['immob', 'Possible **fracture** or spinal injury: needed **immobilization**.'], ['pain', 'Severe **pain**: needed positioning or pain control.'], ['shock', 'Signs of **shock** or unstable vital signs.'],
+      ['psych', '**Danger to self or others**: needed supervision or **restraint**.'], ['bed', '**Bed-confined** before and after the transport.']],
+    transfer: [['bed', '**Bed-confined**: cannot get up without help, cannot walk, and cannot sit in a chair or wheelchair.'], ['upright', 'Cannot **sit upright** or stay safely in a wheelchair (contractures, weakness, poor trunk control).'],
+      ['oxygen', 'Needs **oxygen** given and adjusted by the crew.'], ['monitor', 'Needs **heart monitoring** or close watching of vital signs on the way.'], ['iv', 'Needs an **IV** running or a **medication** given on the way.'],
+      ['airway', 'Needs **airway** care: suctioning, a ventilator or a tracheostomy.'], ['psych', 'Needs **restraints**, or is a **danger to self or others** (flight risk, psychiatric hold).'], ['iso', 'Needs **isolation** precautions.'],
+      ['ortho', 'Unhealed **fracture** or an orthopedic device: must be moved and positioned by a trained crew.'], ['wound', '**Wounds** (pressure sores on the back or buttocks) that prevent sitting.'], ['pain', 'Severe **pain** with movement: needs special positioning.'],
+      ['size', '**Size or weight** needs extra crew or equipment.'], ['ams', '**Confused or sedated**: cannot follow directions, needs trained supervision.'], ['higher', 'Going for a **higher level of care**, or a service the sending facility does not have.']],
+  };
+  // What happened in each part of the call, for the AI narrative. `ride` and `drop` are the owner's own sentences, read from a picture
+  // of his software (the top of `ride` was off the picture, so it is not all of his). `toScene` and `scene` are OURS, written in the
+  // same way until his are in hand: replace them with his.
+  const NOTHING = ['none', 'Nothing noteworthy happened in this timeframe.'];
+  const NARR = {
+    toScene: [NOTHING, ['nodelay', 'Responded **without delay**.'], ['weather', 'Response **delayed** by **weather**.'], ['traffic', 'Response **delayed** by **traffic**.'], ['train', 'Response **delayed** by a **train**.'], ['distance', '**Long distance** to the scene.'],
+      ['update', '**Updated information** from dispatch on the way.'], ['staged', '**Staged** until the scene was safe.'], ['locate', 'Trouble **finding the address**.'], ['police', '**Law enforcement** on scene on arrival.'], ['fire', '**Fire department** or first responders on scene on arrival.']],
+    scene: [NOTHING, ['safe', '**Scene safe** on arrival.'], ['sitting', 'Patient found **sitting**.'], ['bed', 'Patient found **in bed**.'], ['floor', 'Patient found **on the floor**.'], ['walking', 'Patient found **up and walking**.'], ['alert', 'Patient **alert and oriented**.'], ['confused', 'Patient **confused**.'],
+      ['family', '**Family** on scene gave the history.'], ['staff', '**Staff** on scene gave report.'], ['consent', 'Patient **consented** to treatment and transport.'], ['coop', 'Patient **cooperative** with care.'], ['lift', '**Lift assist** from additional personnel.'],
+      ['access', '**Extended scene time**: hard to reach or move the patient.'], ['belong', 'Patient **belongings** taken along.']],
+    ride: [NOTHING, ['slept', 'Patient **slept intermittently** en route.'], ['anxious', 'Patient remained **anxious** en route.'], ['anxious2', 'Patient became more **anxious** en route.'], ['agitated', 'Patient became more **agitated** en route.'], ['combative', 'Patient became **combative** en route.'],
+      ['reassure', 'Patient required verbal **reassurance** en route.'], ['observe', 'Patient required **close observation** en route.'], ['vomit', 'Patient **vomited** en route.'], ['urine', 'Patient had urinary **incontinence** en route.'], ['bowel', 'Patient had bowel **incontinence** en route.'],
+      ['pain', 'Patient continued to complain of **pain** en route.'], ['lesspain', 'Patient reported decreased **pain** en route.'], ['noneeds', 'Patient denied additional needs en route.'], ['trafficdelay', '**Traffic** caused minor transport delay.'], ['route', 'Transport route adjusted due to traffic.'],
+      ['destchange', '**Destination changed** while en route.'], ['divert', '**Diverted** to closer appropriate facility.'], ['nocomp', '**No complications** occurred during transport.']],
+    drop: [NOTHING, ['rn', 'Report given to receiving **RN**.'], ['md', 'Report given to receiving **physician**.'], ['staffrep', 'Report given to receiving **staff**.'], ['bed', 'Patient transferred to **hospital bed**.'], ['edstretcher', 'Patient transferred to **ED stretcher**.'],
+      ['triage', 'Patient transferred to **triage chair**.'], ['noincident', 'Patient transferred **without incident**.'], ['assumed', 'Receiving **staff assumed care** on arrival.'], ['questions', 'Care transferred with all **questions answered**.'], ['calllight', 'Patient left with **call light** within reach.'],
+      ['comfort', 'Patient left in **position of comfort**.'], ['rails', 'Patient left with **side rails up**.'], ['belong', 'Patient **belongings** left with patient.'], ['paper', '**Paperwork** left with receiving **staff**.'], ['nodelay', '**No delay** at receiving facility.'],
+      ['brief', '**Brief delay** at receiving facility.'], ['bedassign', '**Delayed bed assignment** at receiving facility.'], ['staffdelay', 'Delay in transfer due to **staff availability**.'], ['signature', '**Signature obtained** from receiving **staff**.'], ['returned', 'Crew **returned to service** without delay.']],
+  };
+  const AI_NUDGE = QPCR_NUDGE + ' Grammar and spelling do not need to be perfect.';
+  const kwHtml = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b class="kw">$1</b>');
+  const kwPlain = (t) => String(t).replace(/\*\*/g, '');
+  const aiOn = (a) => !a.aiOff;
   const QPCR = [
     { n: 'Dispatched → On Scene', times: [['Dispatched', /^dispatchedTime$/], ['On scene', /^onSceneTime$/]], qs: [
       { id: 'type', q: 'What kind of call is this?', opts: [['911', '911 call'], ['eift', 'Emergency transfer'], ['h2h', 'Hospital to hospital'], ['h2n', 'Hospital to nursing home or home'], ['n2h', 'Nursing home or home to hospital'], ['aid', 'Mutual aid']],
@@ -3811,6 +3857,8 @@
       { id: 'impression', q: 'What is the main problem?', field: 'PRIMARYIMPRESSIONID',
         top: ['Chest Pain / Discomfort', 'Shortness of breath', 'Abdominal Pain', 'Altered Mental Status', 'Generalized Weakness', 'Syncope / Fainting', 'Injury', 'Stroke', 'No Complaints or Injury/Illness Noted'] },
       { id: 'complaint', q: 'What does the patient say is wrong? (Chief Complaint)', field: 'CHIEFCOMPLAINT', more: ['secondary', 'Add Secondary Complaint'] },
+      // ESO wants how long once there is a complaint: the number on the pad, its unit right under it
+      { id: 'duration', q: 'How long has it been going on?', field: 'CHIEFCOMPLAINTDURATION', under: 'CHIEFTIMEUNITSOFCOMPLAINTDURATION', top: ['Minutes', 'Hours', 'Days'] },
       { id: 'complaint2', q: 'Secondary complaint', field: 'SECONDARYCOMPLAINT', show: (a) => a.secondary === 'yes' },
       // where it is and the body system: filled from the main problem when that tells it, and only asked otherwise
       { id: 'location', q: 'Where on the body?', field: 'CHIEFCOMPLAINTANATOMICLOCATIONID' },
@@ -3860,6 +3908,7 @@
       { id: 'factors', q: 'Any barriers to care, or signs of alcohol or drugs?', opts: YN, set: (v) => v === 'no' ? [['BARRIERSTOCAREIDS', 'None Noted'], ['ALCOHOLDRUGUSAGEIDS', 'None Reported']] : [] },
       { id: 'barriers', q: 'Barriers to care', field: 'BARRIERSTOCAREIDS', show: (a) => a.factors === 'yes' },
       { id: 'alcohol', q: 'Alcohol or drugs', field: 'ALCOHOLDRUGUSAGEIDS', show: (a) => a.factors === 'yes' },
+      { id: 'pregnant', q: 'Pregnant?', field: 'ISPREGNANCYID', top: ['No', 'Yes, Weeks Unknown', 'Possible, Unconfirmed'], max: 3 },
       // moving the patient: to the stretcher and into the ambulance happen here; the ride and the hand-off are on the next two tabs
       { id: 'toStretcher', q: 'How did they get to the stretcher?', field: 'HOWPATIENTWASMOVEDTOSTRETCHERIDS', show: qTransport },
       { id: 'toAmbulance', q: 'How did they get to the ambulance?', field: 'PATIENTMOVEDFROMSCENETOAMBULANCEMETHODIDS', show: qTransport },
@@ -3869,8 +3918,6 @@
       { id: 'end', q: 'How did the call end?', always: true, opts: [['als', 'Transported ALS'], ['bls', 'Transported BLS'], ['refused', 'Patient refused'], ['cancelWay', 'Canceled on the way'], ['cancelScene', 'Canceled on scene']],
         set: (v) => v === 'als' ? DISP.transported.concat([['LEVELOFSERVICEID', 'Advanced Life Support'], ['PROVIDEDCARELEVELID', 'ALS - Paramedic']]) : v === 'bls' ? DISP.transported.concat([['LEVELOFSERVICEID', 'Basic Life Support'], ['PROVIDEDCARELEVELID', 'BLS - All Levels']]) : DISP[v] },
       { id: 'refused', q: (a) => a.age === 'child' ? 'What did the parent or guardian refuse?' : 'What did they refuse?', field: 'REFUSALRELEASEITEMIDS', show: (a) => a.end === 'refused' },
-      { id: 'necessity', q: 'Why can\'t the patient go by car or wheelchair van?', many: true, show: (a) => qTransfer(a) && qWent(a),
-        opts: [['bed', 'Bed-confined'], ['upright', 'Cannot sit upright'], ['o2', 'Needs oxygen'], ['monitor', 'Needs monitoring'], ['safety', 'Danger to self or others'], ['iso', 'Isolation precautions'], ['other', 'Other']] },
       { id: 'pcs', q: 'Do you have a signed PCS?', opts: YN, show: (a) => qTransfer(a) && qWent(a), set: (v) => [[{ a: /physiciansCertificationStatement$/i }, v === 'yes']] },
     ]) },
     // The patient: who they are and their measures (the owner's design, 2026-12-03). The name and the date of birth are the call's
@@ -3909,8 +3956,17 @@
       // under the final acuity, because the two acuities may already tell it (`quickCondition`)
       { id: 'condition', q: 'How is the patient now, next to when you got to them?', field: 'PATIENTCONDITIONATDESTINATIONID', show: qTransport },
       { id: 'work', q: 'Was this work related?', field: 'BILLINGISINJURYWORKRELATEDID', show: qPatient },
+      // why an ambulance: one list for a 911 call, another for a transfer; opened to pick from, closed again to keep the page short
+      { id: 'necessity', q: 'Ambulance necessity', pl: (a) => qTransfer(a) ? NECESSITY.transfer : NECESSITY.e911, box: 'Another reason, in your words', show: qWent },
       { id: 'delays', q: 'Any delays on this call?', opts: YN, set: (v) => v === 'no' ? DELAYS.map(([, re]) => [{ a: re }, NODELAY]) : [] },
       ...DELAYS.map(([name, re], i) => ({ id: 'delay' + i, q: `${name} delays`, field: { a: re }, show: (a) => a.delays === 'yes' })),
+      // For the AI narrative (the writer itself comes later): what happened in each part of the call. Wanted for every part the call
+      // had, unless the medic says the AI writer is not being used.
+      { id: 'aiOff', q: 'For the AI narrative: pick what happened in each part of the call. Each part is needed to use the AI narrative writer.', check: 'I am not using the AI generator' },
+      { id: 'nar:toScene', q: 'AI narrative: on the way to the scene', pl: () => NARR.toScene, ai: true, need: true, keep: true, box: 'Describe any notable events…', show: aiOn },
+      { id: 'nar:scene', q: 'AI narrative: on scene', pl: () => NARR.scene, ai: true, need: true, keep: true, box: 'Describe any notable events…', show: (a) => aiOn(a) && qPatient(a) },
+      { id: 'nar:ride', q: 'AI narrative: during transport', pl: () => NARR.ride, ai: true, need: true, keep: true, box: 'Describe any notable events…', show: (a) => aiOn(a) && qTransport(a) },
+      { id: 'nar:drop', q: 'AI narrative: at drop-off', pl: () => NARR.drop, ai: true, need: true, keep: true, box: 'Describe any notable events…', show: (a) => aiOn(a) && qTransport(a) },
       { id: 'note', q: 'Anything else the narrative should say?', text: true },
       { id: 'narrative', q: 'Narrative', field: 'NARRATIVETEXT' },
     ] },
@@ -4083,9 +4139,9 @@
       let changed = false;
       const owned = new Set(Object.values(qk.set).flat());
       for (const { ph, q } of quickAll()) {
-        if (quickShown(ph, q)) continue;
+        if (quickShown(ph, q) || q.keep) continue; // `keep`: what was picked for the AI narrative is not lost when its questions are put away
         if (q.id in qk.ans || qk.set[q.id]) { for (const a of (qk.set[q.id] || [])) delete ed.fields[a]; delete qk.ans[q.id]; delete qk.set[q.id]; delete qk.miss[q.id]; changed = true; }
-        if (q.field) { const f = quickField(q.field); if (f && ed.fields[f.a] && !owned.has(f.a)) { delete ed.fields[f.a]; changed = true; } }
+        for (const spec of [q.field, q.under].filter(Boolean)) { const f = quickField(spec); if (f && ed.fields[f.a] && !owned.has(f.a)) { delete ed.fields[f.a]; changed = true; } }
       }
       if (!changed) break;
     }
@@ -4099,6 +4155,9 @@
   // has it been answered, and with what, in words
   function quickAnswered(q) {
     if (q.dob) return dobDone(ed.quick.ans[q.id]);
+    if (q.check) return ed.quick.ans[q.id] ? 'Yes' : '';
+    if (q.pl) { const a = ed.quick.ans[q.id] || {}, list = q.pl(ed.quick.ans); return list.filter(([k]) => (a.p || []).includes(k)).map(([, t]) => kwPlain(t)).concat(a.t ? [a.t] : []).join(' '); }
+    if (q.under) { const f = quickField(q.field), u = quickField(q.under), c = f && ed.fields[f.a], cu = u && ed.fields[u.a]; return c && c.v !== '' && c.v !== null && c.v !== undefined && (!u || cu) ? `${c.v}${u ? ' ' + String(nameOf(u.l, cu.v)).trim() : ''}` : ''; }
     if (q.when) { const v = ed.quick.ans[q.id]; return v ? hhmm(v) : ''; }
     if (q.line) return String(ed.quick.ans[q.id] || '');
     if (q.weight) { const v = ed.quick.ans[q.id]; return v ? `${v} ${ed.quick.ans.weightUnit === 'kg' ? 'kg' : 'lb'}` : ''; }
@@ -4140,7 +4199,7 @@
     const qk = ed.quick;
     return QPCR.map((ph, pi) => {
       if (!quickShown(ph)) return '';
-      const qs = quickQs(pi).filter(q => !q.text && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need)); const done = qs.filter(q => quickAnswered(q) || (q.entry && !quickEntryNeeded(q))).length;
+      const qs = quickQs(pi).filter(q => !q.text && !q.check && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need)); const done = qs.filter(q => quickAnswered(q) || (q.entry && !quickEntryNeeded(q))).length;
       return `<button data-step="${pi}" class="${qk.step === pi ? 'on' : ''}">${esc(ph.n)}${qs.length ? `<span class="cnt" style="background:${done === qs.length ? '#86efac' : '#fbbf24'}">${done}/${qs.length}</span>` : ''}</button>`;
     }).join('');
   }
@@ -4729,9 +4788,9 @@
     let next = true;
     for (const q of quickQs(qk.step)) {
       const answered = !!quickAnswered(q);
-      const ask = !q.text && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need);
+      const ask = !q.text && !q.check && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need);
       // a question with two or three short answers takes half the width: two of them side by side, less to scroll
-      const few = q.line ? true : q.entry || q.crew || q.mins || q.dob || q.weight || q.height || q.when ? false : q.opts ? (!q.many && q.opts.length <= 3 && q.opts.reduce((n, o) => n + o[1].length, 0) <= 30) : (() => { const f = q.field && quickField(q.field); if (!f) return false; if (f.t === 'boolean') return true; const es = f.l ? listOf(f.l) : []; return es.length > 0 && es.length <= 3 && es.reduce((n, e) => n + String(e.n).trim().length, 0) <= 30; })();
+      const few = q.line ? true : q.entry || q.crew || q.mins || q.dob || q.weight || q.height || q.when || q.pl || q.check || q.under ? false : q.opts ? (!q.many && q.opts.length <= 3 && q.opts.reduce((n, o) => n + o[1].length, 0) <= 30) : (() => { const f = q.field && quickField(q.field); if (!f) return false; if (f.t === 'boolean') return true; const es = f.l ? listOf(f.l) : []; return es.length > 0 && es.length <= 3 && es.reduce((n, e) => n + String(e.n).trim().length, 0) <= 30; })();
       const cls = `qq${few ? ' half' : ''}${!answered && next && ask ? ' next' : ''}`; if (!answered && ask) next = false;
       if (q.entry) { html += quickEntryCard(q, answered, !answered && cls.includes(' next')); continue; }
       if (q.line) { html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div><input type="text" data-qline autocomplete="off" autocapitalize="characters" value="${esc(qk.ans[q.id] || '')}" style="width:100%;box-sizing:border-box;font:inherit;font-size:18px;font-weight:700;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px"></div>`; continue; }
@@ -4771,12 +4830,22 @@
           ${note ? `<div class="minsnote" data-minsnote>${esc(note)}</div>` : !minsBase(q) && v !== undefined && !isTime ? `<div class="muted" style="margin-top:8px">The time it is counted from is not on the run yet: the time is filled in once it is.</div>` : ''}</div>`;
         continue;
       }
-      if (q.text) { html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div><textarea data-qtext placeholder="${esc(QPCR_NUDGE)}">${esc(qk.ans[q.id] || '')}</textarea></div>`; continue; }
+      if (q.text) { html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div><textarea data-qtext placeholder="${esc(AI_NUDGE)}">${esc(qk.ans[q.id] || '')}</textarea></div>`; continue; }
+      if (q.check) { html += `<div class="aihead" data-q="${esc(q.id)}"><div>${esc(qText(q))}</div><label><input type="checkbox" data-qcheck ${qk.ans[q.id] ? 'checked' : ''}> ${esc(q.check)}</label></div>`; continue; }
+      if (q.pl) {
+        // a list of sentences: closed it shows what was picked; opened, every sentence to tap (and a box for what none of them says)
+        const list = q.pl(qk.ans), a = qk.ans[q.id] || {}, picked = a.p || [], open = qk.plOpen === q.id;
+        const chip = ([k, label]) => `<button type="button" class="bub phr ${picked.includes(k) ? 'on' : ''}" data-plk="${esc(k)}">${kwHtml(label)}</button>`;
+        html += `<div class="${cls}${q.need && !answered ? ' need' : ''}" data-q="${esc(q.id)}"${q.need && !answered ? ' title="Needed to use the AI narrative writer"' : ''}><div class="qt">${esc(qText(q))}${open ? ' <span class="muted" style="font-weight:400">(all that apply)</span>' : ''}</div>${open
+          ? `<div class="qa">${list.map(chip).join('')}</div>${q.box ? `<textarea data-pltext placeholder="${esc(q.ai ? AI_NUDGE : q.box)}" style="margin-top:10px">${esc(a.t || '')}</textarea>` : ''}<button type="button" class="tb pri" data-pldone style="margin-top:10px">Done</button>`
+          : `${picked.length ? `<div class="qa">${list.filter(([k]) => picked.includes(k)).map(chip).join('')}</div>` : ''}${a.t ? `<div style="margin:8px 0 0">${esc(a.t)}</div>` : ''}<button type="button" class="tb sec" data-plopen style="margin-top:${picked.length || a.t ? 10 : 0}px">${answered ? 'Change…' : 'Choose…'}</button>`}</div>`;
+        continue;
+      }
       if (q.field) {
         const f = quickField(q.field), cur = ed.fields[f.a];
         const hint = q.id === 'narrative' ? '<div class="muted" style="margin-bottom:8px">Written by hand for now. Once the AI writer is connected it will be written here from your answers, for you to read and correct.</div>' : '';
         const more = q.more && qk.ans[q.more[0]] !== 'yes' ? `<button type="button" class="tb sec" data-qmore-q="${esc(q.more[0])}" style="margin-top:8px">＋ ${esc(q.more[1])}</button>` : '';
-        html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div>${hint}<div class="tf ${cur ? 'on' : ''}" data-key="${esc(f.a)}" style="display:block;border:0;padding:0"><input type="checkbox" data-sel ${cur ? 'checked' : ''} style="display:none">${quickInputFor(f, cur ? cur.v : null, f.a, q.top, q.max)}</div>${more}</div>`;
+        html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div>${hint}<div class="tf ${cur ? 'on' : ''}" data-key="${esc(f.a)}" style="display:block;border:0;padding:0"><input type="checkbox" data-sel ${cur ? 'checked' : ''} style="display:none">${q.under ? quickInputFor(f, cur ? cur.v : null, f.a) : quickInputFor(f, cur ? cur.v : null, f.a, q.top, q.max)}</div>${(() => { const u = q.under && quickField(q.under); if (!u) return ''; const cu = ed.fields[u.a]; return `<div class="tf ${cu ? 'on' : ''}" data-key="${esc(u.a)}" style="display:block;border:0;padding:0;margin-top:10px"><input type="checkbox" data-sel ${cu ? 'checked' : ''} style="display:none">${quickInputFor(u, cu ? cu.v : null, u.a, q.top, q.max)}</div>`; })()}${more}</div>`;
         continue;
       }
       const v = qk.ans[q.id]; const on = (x) => (Array.isArray(v) ? v : [v]).includes(x);
@@ -4785,9 +4854,8 @@
     if (html) html = `<div class="qgrid">${html}</div>`;
     if (ph.review) {
       const b = quickBody(); const nf = Object.keys(b.fields).length, ni = b.items.length, sent = ed.items.filter(it => it.sent).length;
-      const facts = quickFacts(); const miss = Object.values(qk.miss).flat();
-      html += `<h2>What you answered</h2><div class="qq" data-qfacts>${facts.length ? facts.map((x, i) => `${i && facts[i - 1].phase === x.phase ? '' : `<div class="muted" style="font-weight:700;margin-top:${i ? 10 : 0}px">${esc(x.phase)}</div>`}<div class="fact"><b>${esc(x.q)}</b><span>${esc(x.a)}</span></div>`).join('') : '<div class="muted">Nothing answered yet.</div>'}</div>
-        <h2>Ready to send</h2><div data-qsummary>${nf} field${nf === 1 ? '' : 's'}${ni ? ` and ${ni} entr${ni === 1 ? 'y' : 'ies'} (vitals, treatments, history…)` : ''} to write onto ${esc(qk.incident || 'the open run')}${sent ? `; ${sent} entr${sent === 1 ? 'y' : 'ies'} already sent` : ''}.</div>
+      const miss = Object.values(qk.miss).flat();
+      html += `<h2>Ready to send</h2><div data-qsummary>${nf} field${nf === 1 ? '' : 's'}${ni ? ` and ${ni} entr${ni === 1 ? 'y' : 'ies'} (vitals, treatments, history…)` : ''} to write onto ${esc(qk.incident || 'the open run')}${sent ? `; ${sent} entr${sent === 1 ? 'y' : 'ies'} already sent` : ''}.</div>
         ${quickWants().length ? `<div class="qq" data-qwants style="border-color:#dc2626"><div class="qt" style="font-size:16px">ESO still wants (${quickWants().length})</div>${quickWants().map(m => `<div class="fact"><span>${esc(m)}</span></div>`).join('')}<div class="muted" style="margin-top:6px">From ESO's own validation of the run as it is now, less what this form is about to send.</div></div>` : ''}
         ${quickOwnMiss().length ? `<div class="muted" data-ownmiss style="color:#b45309;margin-top:6px">Not sent yet: ${esc(quickOwnMiss().join('; '))}.</div>` : ''}
         ${miss.length ? `<div class="muted" style="color:#b45309;margin-top:6px">Not set, because this ESO has no such choice: ${esc(miss.join('; '))}. Set ${miss.length === 1 ? 'it' : 'them'} in ESO.</div>` : ''}
@@ -4806,10 +4874,14 @@
     return sset({ ['qpcr:' + qk.recordId]: { v: 5, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
   }
   // a new entry under the open tab, its window opened
+  const VITAL_READ = /^(bloodPressure\.(bloodPressureSystolic|bloodPressureDiastolic|shockIndex)|pulse\.pulseRate|respiration\.respirationRate|etCO2SPO2CO\.(spO2|etCO2\w*|co|coDecimal)|glucoseAndTemp\.(glucose|temperature[FC])|revisedTraumaScore\.\w+)$/;
   function quickNewItem(root, from) {
     const qk = ed.quick, kind = catalog.items[root]; const A = AX();
     const it = from ? (() => { const { sent, src, _open, _cat, alert, ...rest } = JSON.parse(JSON.stringify(from)); return rest; })()
       : { root, kind, r: rootRef(root), t: rootType(kind), fields: {}, findings: kind === 'assessment' && A ? A.top.map(id => ({ loc: id, id: 'No_Abnormalities' })) : [] };
+    // a vital copied from another keeps how it was taken and what was observed, never the numbers read off the patient: they
+    // are almost always different, and an old one left in would be glanced over. A pain of 0 stays; any other is asked again.
+    if (from && kind === 'vital') for (const k of Object.keys(it.fields)) if (VITAL_READ.test(k) || (k === 'painScale' && Number(it.fields[k].v) > 0)) delete it.fields[k];
     ed.items.push({ ...it, ph: qk.step, at: TIMED.includes(kind) ? quickDefaultAt(qk.step) : Date.now() });
     qk.modal = { item: ed.items.length - 1 };
   }
@@ -4822,7 +4894,7 @@
     qk.modal = null; return true;
   }
   // the run-level fields ESO's validation names (ref -> its message), and the entry fields it has named on a row
-  const quickRefs = (q) => { if (q.own) return [OWN_PATIENT[q.own].r]; if (q.weight) return ['PATIENTWEIGHT', 'PATIENTWEIGHTKG']; if (q.field) { const f = quickField(q.field); return f ? [f.r] : []; } if (!q.set || !q.opts) return []; try { return (q.set(q.opts[0][0], ed.quick.ans) || []).map(([spec]) => quickField(spec)).filter(Boolean).map(f => f.r); } catch (e) { return []; } };
+  const quickRefs = (q) => { if (q.own) return [OWN_PATIENT[q.own].r]; if (q.weight) return ['PATIENTWEIGHT', 'PATIENTWEIGHTKG']; if (q.field) { const f = quickField(q.field), u = q.under && quickField(q.under); return (f ? [f.r] : []).concat(u ? [u.r] : []); } if (!q.set || !q.opts) return []; try { return (q.set(q.opts[0][0], ed.quick.ans) || []).map(([spec]) => quickField(spec)).filter(Boolean).map(f => f.r); } catch (e) { return []; } };
   function quickWants() {
     const val = ed.quick.val || {}; const have = new Set(Object.values(ed.fields).map(f => f.r));
     return [...new Set(Object.entries(val).filter(([ref, x]) => x.err && !x.row && !have.has(ref)).map(([, x]) => x.msg).filter(Boolean))].slice(0, 20);
@@ -4842,7 +4914,9 @@
     W.querySelectorAll('.body .qq[data-q]').forEach(el => {
       const x = quickAll().find(y => y.q.id === el.dataset.q); if (!x) return;
       const typed = typedIn(el);
-      set(el, typed.length ? typed.some(i => i.value.trim() !== '') : !!quickAnswered(x.q));
+      const some = typed.some(i => i.value.trim() !== ''), u = x.q.under && quickField(x.q.under);
+      // a list of sentences is done by a pick or by what is typed; a number with its unit only when it has both
+      set(el, x.q.pl ? some || !!quickAnswered(x.q) : x.q.under ? some && (!u || !!ed.fields[u.a]) : typed.length ? some : !!quickAnswered(x.q));
     });
     W.querySelectorAll('.qcard .tf[data-key]').forEach(row => {
       const d = fieldDef(row.dataset.key); if (!d) return;
@@ -4874,7 +4948,7 @@
     const goto = (i) => { qk.step = i; qk.pick = false; qk.modal = null; qk.more = null; renderEditor(); tplWin.querySelector('.body').scrollTop = 0; };
     W.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => goto(Number(b.dataset.step))));
     W.querySelectorAll('[data-qnav]').forEach(b => b.addEventListener('click', () => { if (b.dataset.qnav !== '') goto(Number(b.dataset.qnav)); }));
-    const qOf = (el) => { const id = el.closest('.qq').dataset.q; return quickAll().find(x => x.q.id === id).q; };
+    const qOf = (el) => { const id = el.closest('[data-q]').dataset.q; return quickAll().find(x => x.q.id === id).q; };
     // a bubble: one answer (the same bubble again takes it back), or all that apply
     W.querySelectorAll('[data-qv]').forEach(b => b.addEventListener('click', () => {
       const q = qOf(b), val = b.dataset.qv, cur = qk.ans[q.id];
@@ -4982,6 +5056,13 @@
       const hm = hm24(t.value); if (t.value.trim() && !hm) { t.value = hhmm(it.at); return; } // not a time: what was there stays
       it.at = hm ? stampFor(hm, it.ph) : null; { const r = whenRowOf(whenRows(), it.at); if (r && r.L !== null) it.ph = r.pi; } renderEditor(); // an entry belongs to the part of the call its time is in
     }));
+    // a list of sentences: opened, picked from, closed (an AI part closed opens the next one not done yet)
+    W.querySelectorAll('[data-plopen]').forEach(b => b.addEventListener('click', () => { qk.plOpen = qOf(b).id; renderEditor(); }));
+    W.querySelectorAll('[data-pldone]').forEach(b => b.addEventListener('click', () => { const q = qOf(b), nxt = q.ai ? quickQs(qk.step).find(x => x.ai && x !== q && !quickAnswered(x)) : null; qk.plOpen = nxt ? nxt.id : null; renderEditor(); }));
+    const plPut = (q, fn) => { const a = { p: [], ...(qk.ans[q.id] || {}) }; fn(a); if (!a.t) delete a.t; quickAnswer(q, a.p.length || a.t ? a : null); };
+    W.querySelectorAll('[data-plk]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.plk; plPut(qOf(b), a => { a.p = a.p.includes(k) ? a.p.filter(x => x !== k) : k === 'none' ? ['none'] : a.p.filter(x => x !== 'none').concat([k]); }); renderEditor(); }));
+    W.querySelectorAll('[data-pltext]').forEach(t => t.addEventListener('change', () => plPut(qOf(t), a => { a.t = t.value.trim(); })));
+    W.querySelectorAll('[data-qcheck]').forEach(c => c.addEventListener('change', () => { quickAnswer(qOf(c), c.checked ? true : null); renderEditor(); }));
     // when something was done: minutes into a part of the call, or the clock time; the lit choice tapped again takes it back out
     W.querySelectorAll('.when').forEach(box => {
       const rows = whenRows(), rowOf = (el) => { const w = el.closest('[data-wrow]'); return w ? rows.find(r => r.k === w.dataset.wrow) : null; };

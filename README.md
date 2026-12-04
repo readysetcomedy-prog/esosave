@@ -240,7 +240,10 @@ to bad signal or a hung page.
   erased. Ordinary in a vital also sets a regular rhythm and normal quality for the
   respirations. Each vital, assessment or treatment opens in its own window,
   closed with ✕, and shows in its card as one line; a new vital or treatment offers to copy one
-  already entered; each carries the time it was entered (changeable), which is the time it is
+  already entered (a copied vital keeps how it was taken and what was seen, never a number read
+  off the patient: pressure, pulse, respirations, SpO2, EtCO2, CO, glucose and temperature are
+  entered afresh, and so is a pain above 0); each row of an entry sits in its own outlined box,
+  so a bubble is never taken for its neighbour's; each carries the time it was entered (changeable), which is the time it is
   written with. In an entry's window everything is tapped: a list of twelve or fewer is all
   bubbles; a longer one shows about two rows of the likely ones (what this tablet's medics have
   picked most, then the quick buttons' own choices) and **More**, which opens every choice in
@@ -311,7 +314,21 @@ to bad signal or a hung page.
   form again (it is always there on the Incident tab, as one more way in). The form follows
   ESO's times as they change. What ESO's own validation of the
   run requires and the form has not answered is outlined in red, as ESO outlines it, and listed
-  on the review. Text boxes say that more detail makes a better narrative. On a wide screen the
+  on the review. The review is what is left to do (there is no list of what was answered; the
+  answers are still kept as facts for the narrative). **Ambulance necessity** is there for a
+  transported patient: opened, it is a list of sentences to tap, all that apply, one list for a
+  911 call and one for a transfer, written from what Medicare and Illinois' certification ask
+  for, each with its key words larger and in blue so the one that fits is seen at a glance;
+  closed again it shows only what was picked. **For the AI narrative** (the writer itself is
+  not built yet) the review asks what happened in each part of the call the same way (on the
+  way to the scene, on scene, during transport, at drop-off, each with "Nothing noteworthy
+  happened in this timeframe" and a box for what no sentence says); each part is wanted,
+  outlined red until done, unless **I am not using the AI generator** is ticked, which puts
+  them away without losing what was picked. Only the AI narrative's own boxes carry the hint
+  that more detail makes a better narrative and that grammar and spelling need not be perfect.
+  After the chief complaint the scene tab asks how long it has been going on (the number on the
+  pad, its unit right under it), and after the barriers to care whether the patient is
+  pregnant. On a wide screen the
   form sits in one centred column. A choice this agency's ESO does not have is not set and is
   named on the review. Everything is a draft kept on this device and comes back when the form is
   reopened; nothing is on ESO until **Send to ESO**, which writes each tab the way a template

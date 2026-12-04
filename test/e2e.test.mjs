@@ -3070,7 +3070,17 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // no alert after all: what the alert put on the form goes with it
   await bub('alerts', 'None of these');
   await waitFor(async () => { const d = await draft(); return !d.items.some(it => it.alert) && !Object.keys(d.fields).some(a => /specialtyForms\.(fast|lams|fasted)\./.test(a)); }, { label: 'the alert\'s entry and its scale are gone' });
+  // how long it has been going on: asked once there is a complaint, the number on the pad and its unit right under it, in one card
+  await shEval(() => { for (const k of ['3', '0']) document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="duration"] [data-np="' + k + '"]').click(); });
+  assert.deepEqual(await bubs('duration'), ['Minutes', 'Hours', 'Days', 'Seconds', 'Weeks', 'Months', 'Years']);
+  assert.ok(!(await twHas('.qq[data-q="duration"].done')), 'a number with no unit is not done');
+  assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="complaint"] textarea').placeholder), '', 'the "more detail" hint is for the AI narrative\'s boxes only');
+  await bub('duration', 'Minutes');
+  await waitFor(async () => { const f = (await draft())?.fields || {}; return String(f['narrative.patientComplaint.chiefComplaintDuration']?.v) === '30' && f['narrative.patientComplaint.chiefTimeUnitsOfComplaintDuration']?.v === 7081 && (await twHas('.qq[data-q="duration"].done')); }, { label: 'thirty minutes' });
   await bub('factors', 'No');
+  // pregnancy, after the barriers: the likely answers, the rest behind More
+  assert.deepEqual(await bubs('pregnant'), ['No', 'Yes, Weeks Unknown', 'Possible, Unconfirmed', 'More…']);
+  await bub('pregnant', 'No');
   await waitFor(async () => { const f = (await draft())?.fields || {}; return JSON.stringify(f['narrative.otherFactors.barriersToCareIds']?.v) === '[7703]' && JSON.stringify(f['narrative.otherFactors.alcoholDrugUsageIds']?.v) === '[7713]'; }, { label: 'none noted, none reported, from one answer' });
   // moving the patient: to the stretcher and to the ambulance belong to this stretch; the bubbles carry the short names the crews know
   assert.deepEqual(await bubs('toStretcher'), ['Ambulated w/ assist', 'No assist', 'Lifted', 'Draw-sheet', 'Hoyer', 'Backboard', 'Stand & pivot', 'More…']);
@@ -3296,7 +3306,9 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.ok(!/Rate 92/.test(await tw('.qmodal .qcard')), 'by its number, not everything in it');
   await twClick('.qmodal [data-copyitem]');
   await waitFor(() => twHas('.qmodal .qcard[data-item="6"]'), { label: 'the copy, open to change' });
-  assert.equal(await val('.qcard ' + rowSel('6|pulse.pulseRate') + ' [data-in]'), '92');
+  // a copy keeps how it was taken and what was seen, never a number read off the patient: those are entered afresh
+  assert.equal(await val('.qcard ' + rowSel('6|pulse.pulseRate') + ' [data-in]'), '', 'the pulse rate is not carried over');
+  assert.equal((await draft()).items[6].fields.respirationPertinentNegativeId?.v, 9312, 'what is not a reading stays');
   assert.notEqual(await val('.qcard [data-itemtime]'), '', 'an open stretch: the time is now');
   await twType('.qcard ' + rowSel('6|pulse.pulseRate') + ' [data-in]', '88');
   // a time is typed in 24 hours, with or without the colon
@@ -3307,7 +3319,8 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await bub('handoff', 'Nurse');
   // review: one question for delays, the nudge in the boxes, what ESO still wants, the facts kept for the narrative
   await twClick('[data-step="5"]');
-  await waitFor(() => twHas('[data-qfacts]'), { label: 'review' });
+  await waitFor(() => twHas('.qq[data-q="delays"]'), { label: 'review' });
+  assert.ok(!/What you answered/.test(await tw('.body')), 'the review is what is left to do: no list of what was answered');
   // the final acuity is asked here, whatever tabs the call had; a time that cannot be worked out yet is said, not guessed
   // how the patient is by the end sits under it: the same acuity twice tells nothing, a lower one says Improved, and the medic's own pick stays
   const cond = async () => (await draft())?.fields?.['narrative.patientTransport.patientConditionAtDestinationId']?.v;
@@ -3325,12 +3338,36 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => JSON.stringify((await draft())?.fields?.['incident.additionalFactors.sceneDelays']?.v) === '[372]', { label: 'no delays anywhere, from one answer' });
   assert.match(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="note"] textarea').placeholder), /more detail you put here/);
   assert.ok(!(await twHas('[data-qwants]')), 'the one thing ESO wanted is on the form now');
+  // why an ambulance: closed until it is opened; a 911 call's own list, each sentence with its key words marked
+  const nq = (sel) => '.qq[data-q="necessity"] ' + sel;
+  assert.ok(!(await twHas(nq('[data-plk]'))), 'closed to start');
+  await twClick(nq('[data-plopen]'));
+  assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qq[data-q="necessity"] [data-plk]').length), 15);
+  assert.equal(await tw(nq('[data-plk="emerg"] .kw')), 'Emergency');
+  await twClick(nq('[data-plk="emerg"]')); await twClick(nq('[data-plk="stretcher"]')); await twClick(nq('[data-pldone]'));
+  await waitFor(async () => JSON.stringify((await draft())?.ans?.necessity?.p) === '["emerg","stretcher"]' && (await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qq[data-q="necessity"] [data-plk]').length)) === 2, { label: 'closed again, showing what was picked' });
+  // for the AI narrative: what happened in each part of the call, wanted unless the medic says the AI writer is not used
+  const aq = (id, sel) => `.qq[data-q="nar:${id}"] ` + sel;
+  assert.deepEqual((await asked()).filter(x => /^nar:/.test(x)), ['nar:toScene', 'nar:scene', 'nar:ride', 'nar:drop']);
+  assert.ok(await twHas('.qq[data-q="nar:scene"].need'));
+  await twClick(aq('toScene', '[data-plopen]'));
+  assert.match(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="nar:toScene"] textarea').placeholder), /more detail you put here.*Grammar and spelling do not need to be perfect/);
+  await twClick(aq('toScene', '[data-plk="weather"]')); await twClick(aq('toScene', '[data-plk="none"]'));
+  await waitFor(async () => JSON.stringify((await draft())?.ans?.['nar:toScene']?.p) === '["none"]', { label: 'nothing noteworthy stands alone' });
+  await twClick(aq('toScene', '[data-pldone]'));
+  await waitFor(async () => (await twHas(aq('scene', '[data-pldone]'))) && (await twHas('.qq[data-q="nar:toScene"].done')), { label: 'done, and the next part opens' });
+  await twClick(aq('scene', '[data-plk="family"]'));
+  await twClick('[data-q="aiOff"] [data-qcheck]');
+  await waitFor(async () => !(await asked()).some(x => /^nar:/.test(x)), { label: 'not using the AI writer: its parts are put away' });
+  await twClick('[data-q="aiOff"] [data-qcheck]');
+  await waitFor(async () => (await twHas(aq('scene', '[data-plk="family"].on'))), { label: 'and back, with what was picked' });
   await twType('.qq[data-q="note"] [data-qtext]', 'Family rode along.');
   await twType(rowSel('narrative.narrative.narrativeText') + ' [data-in]', 'Quick narrative for {incident}.');
   const d1 = await waitFor(async () => { const d = await draft(); return d && d.ans.note === 'Family rode along.' && d.fields['narrative.narrative.narrativeText'] ? d : null; }, { label: 'draft kept' });
   assert.ok(d1.facts.some(f => f.q === 'How did the call end?' && f.a === 'Transported BLS'));
   assert.ok(!d1.facts.some(f => /JANE|DOE|1952/.test(f.a)) && d1.facts.some(f => f.q === 'Weight' && f.a === '180 lb'), 'who the patient is stays out of the facts kept for the narrative');
   assert.ok(d1.facts.some(f => f.q === 'Who did what on this call?' && f.a === 'TEST, MEDIC: Lead Trans'));
+  assert.ok(d1.facts.some(f => f.q === 'Ambulance necessity' && /^Emergency: a sudden illness .* moved by stretcher\.$/.test(f.a)) && d1.facts.some(f => f.q === 'AI narrative: on scene' && f.a === 'Family on scene gave the history.'), 'the sentences picked are facts for the narrative, in plain words');
   assert.ok(d1.facts.some(f => f.phase === 'On Scene → Transport' && f.a === 'Hypertension, COPD'));
   assert.ok(d1.facts.some(f => f.phase === 'Destination → Ten Eight' && /14:40 · Rate 88/.test(f.a)), 'entries are facts, under their stretch');
   // closed and reopened: nothing on ESO yet, and the answers are still there
