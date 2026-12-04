@@ -217,6 +217,37 @@ ending's keep-aside of the patient's answers. `nar:nopt` (`NARR.noPatient`, ours
 `nar:scene`. `toStretcher`/`toAmbulance` follow `end`, shown by `qWent`. A `dob` question with
 `days` and `dateField` (the injury's day; ESO keeps no time for it) offers the day of the call
 and the day before, and is written by `quickSettle`.
+Seen on real ESO, 2026-12-04 (his captures of a send): ESO refuses Transport Method, Transport
+Mode, its lights and sirens use and Level Of Service on a run with no disposition yet (HTTP 400
+"OTHER"), and its own field order puts them ahead of the four disposition fields: `templateOps`
+now ranks those four first (`FIRST`). This is also why Level Of Service was refused on the
+refusal run. ESO works out for itself, and refuses to be given, the weight in kilograms
+(`weightKg`; pounds are taken), the height's feet and inches (`heightFtComponent`,
+`heightInComponent`; total inches and centimetres are taken) and the LAMS stroke score: none is
+written any more. The mock ESO answers the same way.
+The owner's rulings of that evening: a `when:` question (the stroke exam with `whenField`, the
+STEMI alert) always shows every part of the call (`whenRows(true)`); its answer is `{ k, m }`
+(minutes into a part) or `{ at }` (a clock time), `whenMs` makes the moment once the part's start
+is on the run, `quickSettle` writes the field then, `quickWhenSync` moves the alert's entry, and
+both run again when the call's times change. Entries (vitals, assessments, treatments) still
+offer only the parts whose start is known. The arrest is a `clock:` question (`{ d, t }`, the day
+of the call unless the day before; `clockField`). `quickFieldPicked` adds the trauma alert when
+Medical/Trauma is picked as a trauma on an injured patient. `histFrom` is
+`patient.medicalHistoryObtainedFrom`. `quickProtocolAges` writes each protocol's
+`ageCategoryId` (Adult Only / Pediatric Only; General is never used). The symptoms-resolved
+answer is written to FAST and to LAMS (`qk.set.lamsResolved`).
+The patient's address (0.15.65): `addr`, `apt` (`optional`: never a must), `zip` (a `zip:`
+question, `ans.zip`, `ans.place`). ESO's places for a zip come from `GET /placesSearch?zip=`
+(the page world's `places` action, `quickPlaces`); a zip can lie in several counties (62401 has
+four places), so only a single place is taken unasked and the facesheet's `placeLookup` no
+longer takes the first of several. The place is written as the app writes it
+(`patient.contact.address.placeId`, scope none, after the patient tab; `fillTemplate`'s `place`),
+with the street, zip, city and state as own fields. Picks are counted under `*|ZIP:<zip>`.
+ESO's Unable to obtain for the patient's own fields: `uto:` on a question names the field
+(`utoDef`: the catalog's, or `catalog.own.uto` for the names and the address, which a template
+never carries), `ans['uto:<id>']` is the reason, written by `quickOwnFields`. ESO has none for
+the date of birth, gender, height, ethnicity or advance directives. Not seen accepted by real
+ESO yet.
 The alerts (`alerts`, `ALERTS`, `alertPick`; the owner's design, from the chart he built
 elsewhere): each alert opens its own `field` questions (`hasAlert`). A stroke is picked by region
 because the regions' protocols differ (3 and 6: FAST, then LAMS when `fastPositive`; 4: FAST-ED;

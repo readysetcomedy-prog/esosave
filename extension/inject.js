@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.63';
+  const VERSION = '0.15.65';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -991,11 +991,16 @@
     // the assessment sections' names, for the assessment item
     // the call's own fields a template never carries but the Quick PCR writes for the open run: each call time (ESO keeps the clock
     // time and its day apart) and a crew member's roles, by ESO's own names for them
-    const callOwn = { times: {}, roles: null };
+    const callOwn = { times: {}, roles: null, uto: {} };
+    const UTO_OWN = /^patient\.(demographics\.patient(FirstName|LastName)PertinentNegativeId|contact\.patientAddressPertinentNegativeId)$/;
     for (const [a, c] of Object.entries(fc)) {
       if (!c || !c.fieldRef || !c.dataType) continue;
       const m = /^incident\.incidentTimes\.(\w+(?:Time|Date))$/.exec(a); if (m) callOwn.times[m[1]] = { a, r: c.fieldRef, t: c.dataType };
       if (a === 'incident.crew.roleIds') callOwn.roles = { r: c.fieldRef, t: c.dataType };
+      if (UTO_OWN.test(a)) {
+        callOwn.uto[c.fieldRef] = { a, r: c.fieldRef, t: c.dataType, l: c.listRef || null };
+        const l = c.listRef && lists[c.listRef]; if (l && Array.isArray(l.values) && !out[c.listRef]) out[c.listRef] = l.values.filter(x => x && x.itemId != null).map(x => ({ id: x.itemId, n: x.itemName || String(x.itemId) }));
+      }
     }
     S.catalog = { version, at: Date.now(), fields, lists: out, items: CATALOG_ITEMS, own: callOwn };
     post('catalog', S.catalog);
@@ -1573,7 +1578,14 @@
     const res = await rawRequest({ method: 'GET', url: apiUrl('/placesSearch?' + q), headers: headersFor(false), timeout: 15000 });
     if (outcome(res) !== 'ok') return null;
     const j = tryJSON(res.text); const list = j && Array.isArray(j.data) ? j.data : [];
-    return list.find(p => p && String(p.zip) === String(zip)) || (list.length === 1 ? list[0] : null);
+    // a zip that lies in more than one county is not guessed at: the place is left for the medic
+    const same = list.filter(p => p && String(p.zip) === String(zip));
+    return same.length === 1 ? same[0] : (list.length === 1 ? list[0] : null);
+  }
+  async function placeList(zip) {
+    const res = await rawRequest({ method: 'GET', url: apiUrl('/placesSearch?zip=' + encodeURIComponent(zip || '')), headers: headersFor(false), timeout: 15000 });
+    if (outcome(res) !== 'ok') return null;
+    const j = tryJSON(res.text); return j && Array.isArray(j.data) ? j.data.filter(p => p && String(p.zip) === String(zip)) : [];
   }
   async function saveOps(run, scope, ops, what, kind) {
     if (!ops.length) return { ok: true, skipped: true };
@@ -1740,7 +1752,10 @@
     }
     // a field that only shows once another is answered (a refusal reason after the disposition) must follow it, as it would from the screen: plain edits first, in ESO's own field order, then the multi-pick adds
     const order = new Map(((S.catalog && S.catalog.fields) || []).map((f, i) => [f.a, i]));
-    const rank = (op) => (op.verb === 'ADD' ? 1e6 : 0) + (order.has(op.address.replace(/\.\['[^']*'\]$/, '')) ? order.get(op.address.replace(/\.\['[^']*'\]$/, '')) : 5e5);
+    // how the call ended goes first of all: ESO refuses the transport's fields and the level of service on a run with no
+    // disposition yet, and its own field order has them ahead of it (seen 2026-12-04)
+    const FIRST = /^incident\.disposition\.(unitDispositionItemID|patientEvaluationCareDispositionItemID|crewDispositionItemID|transportDispositionItemID)$/;
+    const rank = (op) => (FIRST.test(op.address) ? -1e6 : 0) + (op.verb === 'ADD' ? 1e6 : 0) + (order.has(op.address.replace(/\.\['[^']*'\]$/, '')) ? order.get(op.address.replace(/\.\['[^']*'\]$/, '')) : 5e5);
     for (const sc of Object.keys(byScope)) byScope[sc].sort((x, y) => rank(x) - rank(y));
     for (const it of (withItems === false ? [] : (body.items || []))) {
       if (!it || !it.root || !it.r) continue;
@@ -1797,6 +1812,11 @@
       post('event', { name: 'templateProgress', recordId: a.recordId, done, total, scope: sc, held });
     }
     if (a.tplId) { run.tplFilled = run.tplFilled || {}; run.tplFilled[a.tplId] = Date.now(); persist(run); }
+    if (a.place) {
+      const r = await saveOps(run, 'none', [{ verb: 'EDIT', address: 'patient.contact.address.placeId', fieldRef: 'PATIENTPLACEID', value: a.place, dataType: 'string', isComplexType: true }], 'place', 'template');
+      if (!r.ok) { refused.push({ scope: 'patient', name: 'County (the place of the address)', address: 'patient.contact.address.placeId', error: r.error }); log(run, `Template "${a.tplName || ''}": ESO would not take the place of the patient's address: ${r.error}.`, 'warn'); }
+      else if (r.held) held = true;
+    }
     log(run, `Template "${a.tplName || ''}": filled ${total - refused.length} fields across ${scopes.length} tab${scopes.length === 1 ? '' : 's'}${refused.length ? `; ${refused.length} refused by ESO and left out` : ''}${held ? '; held until ESO answers' : ''}.`, refused.length || held ? 'warn' : 'good');
     post('event', { name: 'templateFilled', recordId: a.recordId, ok: true, held, total: total - refused.length, scopes, refused });
   }
@@ -2093,6 +2113,7 @@
         else if (a.name === 'attachUpload') { uploadScan(a); }
         else if (a.name === 'cadInUse') { cadInUse(a); }
         else if (a.name === 'runModels') { runModels(a); }
+        else if (a.name === 'places') { placeList(a.zip).then(list => post('event', { name: 'places', id: a.id, list }), () => post('event', { name: 'places', id: a.id, list: null })); }
         else if (a.name === 'valIssues') { post('event', { name: 'valIssues', id: a.id, issues: VAL.issues && VAL.recordId === a.recordId ? VAL.issues.filter(i => i && i.fieldRef).map(i => ({ ref: String(i.fieldRef).toUpperCase(), err: i.severityId === 1, msg: `${i.label || ((S.catalog && S.catalog.fields.find(f => f.r === String(i.fieldRef).toUpperCase())) || {}).n || String(i.address || i.fieldRef).split('.').pop()}: ${String(i.summary || i.description || '')}`, row: Array.isArray(i.ids) && i.ids.length > 0 })) : null }); }
         else if (a.name === 'capture') { post('event', { name: 'capture', id: a.id, state: captureState() }); }
         else if (a.name === 'fillFacesheet') { fillFacesheet(a); }

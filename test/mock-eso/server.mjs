@@ -118,6 +118,11 @@ export function createMockEso() {
         mappings.push({ baseAddress: op.address.slice(0, op.address.lastIndexOf('.[')), originalKey: last.key, newKey });
         op.address = op.address.replace(`['${last.key}']`, `['${newKey}']`);
       }
+      // as real ESO answered on 2026-12-04: the transport's fields and the level of service are refused on a run with no disposition
+      // yet; the weight in kilograms, the height's feet and inches and the LAMS score are ESO's own to work out
+      const dsp = rec.tree.incident && rec.tree.incident.disposition;
+      if (/^incident\.disposition\.(transportMethodID|transportModeID|transportModeLightsAndSirensUseId|levelOfServiceId)$/.test(op.address) && !(dsp && dsp.unitDispositionItemID != null)) return [400, { errorCode: 'OTHER', correlationId: randomUUID().replace(/-/g, '') }];
+      if (/^(patient\.demographics\.(weightKg|heightFtComponent|heightInComponent)|forms\.specialtyForms\.lams\.strokeScore)$/.test(op.address)) return [400, { errorCode: 'OTHER', correlationId: randomUUID().replace(/-/g, '') }];
       applyToTree(rec.tree, op);
       rec.ops.push(op);
     }
@@ -225,11 +230,26 @@ export function createMockEso() {
     'narrative.patientComplaint.initialPatientAcuityId': F('INITIALPATIENTACUITYID', 'singleselect', 'Initial Patient Acuity', 'SL.INITIALPATIENTACUITY'),
     'incident.response.requestedByItemID': F('REQUESTEDBYITEMID', 'singleselect', 'Requested By', 'SL.REQUESTEDBY'),
     'incident.response.isFirstUnitOnSceneID': F('ISFIRSTUNITONSCENE', 'singleselect', 'First EMS Unit on Scene', 'SL.FIRSTUNITONSCENE'),
+    // in ESO's own order: the transport's fields and the level of service come before how the call ended, which they depend on
+    'incident.disposition.transportMethodID': F('TRANSPORTMETHODID', 'singleselect', 'Transport Method', 'SL.TRANSPORTMETHOD'),
+    'incident.disposition.transportModeID': F('TRANSPORTMODEID', 'singleselect', 'Transport Mode', 'SL.TRANSPORTMODE'),
+    'incident.disposition.transportModeLightsAndSirensUseId': F('TRANSPORTMODELIGHTSANDSIRENSUSE', 'singleselect', 'Transport Mode Lights & Sirens Use', 'SL.TRANSPORTRESPONSEMODE_LIGHTSSIRENSUSE'),
     'incident.disposition.levelOfServiceId': F('LEVELOFSERVICEID', 'singleselect', 'Level Of Service', 'SL.LEVELOFSERVICE'),
+    'incident.disposition.unitDispositionItemID': F('UNITDISPOSITIONITEMID', 'singleselect', 'Unit Disposition', 'SL.UNITDISPOSITION'),
+    'incident.disposition.patientEvaluationCareDispositionItemID': F('PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'singleselect', 'Patient Evaluation and/or Care Disposition', 'SL.PATIENTEVALUATIONCAREDISPOSITION'),
+    'incident.disposition.crewDispositionItemID': F('CREWDISPOSITIONITEMID', 'singleselect', 'Crew Disposition', 'SL.CREWDISPOSITION'),
+    'incident.disposition.transportDispositionItemID': F('TRANSPORTDISPOSITIONITEMID', 'singleselect', 'Transport Disposition', 'SL.TRANSPORTDISPOSITION'),
     'narrative.clinicalImpression.providedCareLevelId': F('PROVIDEDCARELEVELID', 'singleselect', 'Local Protocol Provided Care Level', 'SL.PROVIDEDCARELEVEL'),
     'incident.scene.manualAddress.locationName': F('SCENELOCATIONNAME', 'string', 'Location Name'),
     'patient.demographics.lastName': F('PATIENTLASTNAME', 'string', 'Last Name'),
     'patient.demographics.sexId': F('PATIENTSEXID', 'singleselect', 'Sex', 'SL.SEX'),
+    // ESO's Unable to obtain for the patient's own fields, each with its reasons
+    'patient.demographics.patientFirstNamePertinentNegativeId': F('PATIENTFIRSTNAMEPERTINENTNEGATIVEID', 'pertinentNegative', 'First Name', 'SL.PERTINENTNEGATIVEFORPATIENTDEMOGRAPHICSWITHUNRESPONSIVE'),
+    'patient.demographics.patientLastNamePertinentNegativeId': F('PATIENTLASTNAMEPERTINENTNEGATIVEID', 'pertinentNegative', 'Last Name', 'SL.PERTINENTNEGATIVEFORPATIENTDEMOGRAPHICSWITHUNRESPONSIVE'),
+    'patient.demographics.patientSexPertinentNegativeId': F('PATIENTSEXPERTINENTNEGATIVEID', 'pertinentNegative', 'Sex', 'SL.PERTINENTNEGATIVEFORPATIENTDEMOGRAPHICS'),
+    'patient.demographics.patientWeightPertinentNegativeId': F('PATIENTWEIGHTPERTINENTNEGATIVEID', 'pertinentNegative', 'Weight', 'SL.PERTINENTNEGATIVEFORPATIENTDEMOGRAPHICS'),
+    'patient.demographics.patientRacePertinentNegativeId': F('PATIENTRACEPERTINENTNEGATIVEID', 'pertinentNegative', 'Race', 'SL.PERTINENTNEGATIVEFORPATIENTDEMOGRAPHICSWITHUNRESPONSIVE'),
+    'patient.contact.patientAddressPertinentNegativeId': F('PATIENTADDRESSPERTINENTNEGATIVEID', 'pertinentNegative', 'Address', 'SL.PERTINENTNEGATIVEFORPATIENTDEMOGRAPHICS'),
     'patient.demographics.genderId': F('PATIENTGENDERID', 'singleselect', 'Gender', 'SL.GENDER'),
     'patient.contact.advanceDirectivesMultiIds': F('PATIENTADVANCEDIRECTIVESMULTIIDS', 'multiselect', 'Advance Directives', 'SL.ADVANCEDIRECTIVE'), // with the contact details, as on real ESO
     'patient.contact.phoneNumber': F('PATIENTPHONENUMBER', 'string', 'Phone'),
@@ -307,6 +327,7 @@ export function createMockEso() {
     'narrative.patientComplaint.chiefComplaintAnatomicLocationId': F('CHIEFCOMPLAINTANATOMICLOCATIONID', 'singleselect', 'Anatomic Location', 'SL.CHIEFCOMPLAINTANATOMICLOCATION'),
     'narrative.clinicalImpression.chiefComplaintOrganSystemId': F('CHIEFCOMPLAINTORGANSYSTEMID', 'singleselect', 'Chief Complaint System', 'SL.CHIEFCOMPLAINTORGANSYSTEM'),
     'narrative.clinicalImpression.medicalTraumaId': F('MEDICALTRAUMAID', 'singleselect', 'Medical/Trauma', 'SL.MEDICALTRAUMA'),
+    'narrative.injuries.injuryDate': F('INJURYDATE', 'date', 'Date of Injury'),
     'narrative.patientComplaint.isComplaintOnsetTimeEstimated': F('ISCOMPLAINTONSETTIMEESTIMATED', 'boolean', 'Estimated'),
     'narrative.narrativeTimes.isLastKnownWellEstimated': F('ISLASTKNOWNWELLESTIMATED', 'boolean', 'Estimated'),
     'narrative.narrativeTimes.onsetTimePertinentNegativeID': F('ONSETTIMEPERTINENTNEGATIVEID', 'pertinentNegative', 'UTO', 'SL.PERTINENTNEGATIVEFORTIMES'),
@@ -317,6 +338,8 @@ export function createMockEso() {
     'narrative.patientTransport.patientConditionAtDestinationId': F('PATIENTCONDITIONATDESTINATIONID', 'singleselect', 'Condition of Patient at Destination', 'SL.CONDITIONATDESTINATION'),
     'narrative.clinicalImpression.protocolsUsed.items': F('PROTOCOLSUSED', 'collectionWithData', 'Protocols Used'),
     'narrative.clinicalImpression.protocolsUsed.items.protocolsUsedId': F('PROTOCOLSUSEDPROTOCOLSUSEDID', 'singleselect', 'Protocols Used', 'SL.PROTOCOLSUSED'),
+    'narrative.clinicalImpression.protocolsUsed.items.ageCategoryId': F('PROTOCOLSUSEDAGECATEGORYID', 'singleselect', 'Age Category', 'SL.PROTOCOLAGECATEGORY'),
+    'patient.medicalHistoryObtainedFrom': F('PATIENTMEDICALHISTORYFROM', 'multiselect', 'Medical History Obtained From', 'SL.PATIENTMEDICALHISTORYFROM'),
     // the stroke scales as ESO's forms hold them (captured 2026-12-03), and the arrest's time on the narrative
     'forms.specialtyForms.fast.timePerformedDateTime': F('FASTTIMEPERFORMEDDATETIME', 'datetime', 'Time Performed'),
     'forms.specialtyForms.fast.facialDroopIds': F('FASTFACIALDROOP', 'multiselect', 'Facial Droop', 'SL.FAST_SIDE'),
@@ -329,6 +352,8 @@ export function createMockEso() {
     'forms.specialtyForms.lams.gripStrengthLeftId': F('LAMSGRIPSTRENGTHLEFTID', 'singleselect', 'Grip Strength - Left', 'SL.LAMS_GRIP'),
     'forms.specialtyForms.lams.gripStrengthRightId': F('LAMSGRIPSTRENGTHRIGHTID', 'singleselect', 'Grip Strength - Right', 'SL.LAMS_GRIP'),
     'forms.specialtyForms.lams.strokeScore': F('LAMSSTROKESCORE', 'integer', 'Stroke Score'),
+    'forms.specialtyForms.lams.strokeSymptomsResolvedId': F('LAMSSTROKESYMPTOMSRESOLVEDID', 'singleselect', 'Stroke Symptoms Resolved', 'SL.STROKESYMPTOMSRESOLVED'),
+    'forms.specialtyForms.fast.strokeSymptomsResolvedId': F('FASTSTROKESYMPTOMSRESOLVED', 'singleselect', 'Stroke Symptoms Resolved', 'SL.STROKESYMPTOMSRESOLVED'),
     'forms.specialtyForms.fasted.timePerformedDateTime': F('FASTEDTIMEPERFORMEDDATETIME', 'datetime', 'Time Performed'),
     'forms.specialtyForms.fasted.facialDroopId': F('FASTEDFACIALDROOPID', 'singleselect', 'Facial Droop', 'SL.FAST_SPEECH'),
     'narrative.narrativeTimes.cardiacArrestTime': F('CARDIACARRESTTIME', 'datetime', 'Cardiac Arrest Time'),
@@ -389,6 +414,18 @@ export function createMockEso() {
     'SL.MOVEDFROMAMBULANCE': V(['Assisted/Walk', 'Backboard', 'Chair', 'Carried', 'Isolette', 'Pediatric Transport Device', 'Stairchair', 'Stretcher', 'Wheelchair', 'Other (Not Listed)'].map((n, i) => [7276 + i, n])),
     'SL.POSITIONDURINGTRANSPORT': V(['Ambulance Integrated Car Seat', 'Car Seat', 'Fowlers (Semi-Upright Sitting)', 'Lateral Left', 'Lateral Right', 'Neonatal Ambulance Restraint Device', 'Patient’s Car Seat', 'Pediatric Ambulance Restraint Device', 'Prone', 'Semi-Fowlers', 'Sitting', 'Supine', 'Trendelenburg', 'Other (Not Listed)'].map((n, i) => [7300 + i, n])),
     'SL.CONDITIONATDESTINATION': V([[7401, 'Improved'], [7402, 'Unchanged '], [7403, 'Worse']]),
+    'SL.STROKESYMPTOMSRESOLVED': V([[9841, 'No'], [9842, 'Yes, prior to EMS arrival'], [9843, 'Yes, during EMS care']]),
+    'SL.TRANSPORTMETHOD': V([[10353, 'Ground-Ambulance'], [10352, 'Air Medical-Rotor Craft'], [10355, 'Ground-Bariatric']]),
+    'SL.TRANSPORTMODE': V([[11850, 'Emergent (Immediate Response)'], [11851, 'Emergent Downgraded to Non-Emergent'], [11852, 'Non-Emergent'], [11853, 'Non-Emergent Upgraded to Emergent']]),
+    'SL.TRANSPORTRESPONSEMODE_LIGHTSSIRENSUSE': V([[14813, 'Lights and Sirens'], [14814, 'Lights and No Sirens'], [14815, 'No Lights or Sirens']]),
+    'SL.UNITDISPOSITION': V([[14402, 'Patient Contact Made'], [14403, 'Canceled on Scene'], [14404, 'Canceled Prior to Arrival at Scene'], [14405, 'No Patient Contact'], [14406, 'No Patient Found']]),
+    'SL.PATIENTEVALUATIONCAREDISPOSITION': V([[14410, 'Patient Evaluated and Care Provided'], [14411, 'Patient Evaluated and Refused Care'], [14412, 'Patient Evaluated, No Care Required'], [14413, 'Patient Refused Evaluation and Care']]),
+    'SL.CREWDISPOSITION': V([[14415, 'Initiated and Continued Primary Care'], [14417, 'Provided Care Supporting Primary EMS Crew'], [14420, 'Back in Service, No Care or Support Services Required'], [14421, 'Back in Service, Care or Support Services Refused']]),
+    'SL.TRANSPORTDISPOSITION': V([[14435, 'Transport by This EMS Unit (This Crew Only)'], [14436, 'Transport by This EMS Unit, with a Member of Another Crew'], [14439, 'Patient Refused Transport'], [14441, 'No Transport']]),
+    'SL.PERTINENTNEGATIVEFORPATIENTDEMOGRAPHICS': V([[9851, 'Patient Refused'], [9852, 'Other Reason']]),
+    'SL.PERTINENTNEGATIVEFORPATIENTDEMOGRAPHICSWITHUNRESPONSIVE': V([[9861, 'Patient Refused'], [9862, 'Patient Unresponsive'], [9863, 'Other Reason']]),
+    'SL.PROTOCOLAGECATEGORY': V([[9821, 'Adult Only'], [9822, 'General'], [9823, 'Pediatric Only']]),
+    'SL.PATIENTMEDICALHISTORYFROM': V([[9831, 'Bystander/Other'], [9832, 'Family '], [9833, 'Health Care Personnel'], [9834, 'Patient']]),
     'SL.PROTOCOLSUSED': V(['Airway', 'Airway-Failed', 'Cardiac Arrest-Asystole', 'General-Cardiac Arrest', 'General-Interfacility Transfers', 'General-IV Access', 'General-Pain Control', 'General-Universal Patient Care/ Initial Patient Contact', 'Injury-General Trauma Management', 'Medical-Abdominal Pain', 'Medical-Altered Mental Status', 'Medical-Cardiac Chest Pain', 'Medical-Seizure', 'Medical-Stroke/TIA'].map((n, i) => [7500 + i, n])),
     'SL.BILLING_RESPONSE_URGENCY': V([[7601, 'Immediate'], [7602, 'Non-Immediate']]),
     'SL.BILLING_WASINJURYWORKRELATED': V([[7611, 'Yes'], [7612, 'No'], [7613, 'Unknown']]),
@@ -619,8 +656,10 @@ export function createMockEso() {
       // ESO's places table, looked up after a zip is typed: GET /placesSearch?city=&stateId=&zip=
       if (rest === 'placesSearch' && req.method === 'GET') {
         const zip = u.searchParams.get('zip') || '', st = Number(u.searchParams.get('stateId'));
-        const places = [{ placeId: 'd18c7e7e-01e7-4498-a5fe-c53f6cde4159', city: 'Salem', stateId: 260, state: 'Illinois', county: 'Marion', zip: '62881' }, { placeId: 'place-brownstown', city: 'Brownstown', stateId: 260, state: 'Illinois', county: 'Fayette', zip: '62418' }, { placeId: 'place-effingham', city: 'Effingham', stateId: 260, state: 'Illinois', county: 'Effingham', zip: '62401' }];
-        return send(200, { data: places.filter(p => p.zip === zip && p.stateId === st), meta: null, responseStatus: null });
+        const places = [{ placeId: 'd18c7e7e-01e7-4498-a5fe-c53f6cde4159', city: 'Salem', stateId: 260, state: 'Illinois', county: 'Marion', zip: '62881' }, { placeId: 'place-brownstown', city: 'Brownstown', stateId: 260, state: 'Illinois', county: 'Fayette', zip: '62418' }, { placeId: 'place-effingham', city: 'Effingham', stateId: 260, state: 'Illinois', county: 'Effingham', zip: '62401' },
+          // a zip that lies in two counties, as real ones do
+          { placeId: 'place-beecher-e', city: 'Beecher City', stateId: 260, state: 'Illinois', county: 'Effingham', zip: '62414' }, { placeId: 'place-beecher-f', city: 'Beecher City', stateId: 260, state: 'Illinois', county: 'Fayette', zip: '62414' }];
+        return send(200, { data: places.filter(p => p.zip === zip && (!u.searchParams.get('stateId') || p.stateId === st)), meta: null, responseStatus: null });
       }
       if (rest.startsWith('custom/lookup')) return send(200, { items: [1, 2, 3] });
       if (rest === 'PatientCareRecords' && req.method === 'POST') { const r = newRecord(); return send(200, { result: 'Success', data: r.id }); }

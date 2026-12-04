@@ -3042,6 +3042,14 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twType(rowSel('narrative.patientComplaint.secondaryComplaint') + ' [data-in]', 'Nausea');
   await bub('age', 'Adult');
   await waitFor(async () => !(await twHas('.qq[data-q="withChild"]')), { label: 'not asked of an adult' });
+  // an injury that is a trauma picks the trauma alert for them
+  await bub('injured', 'Yes');
+  await waitFor(() => twHas('.qq[data-q="medtrauma"]'), { label: 'injured: trauma or medical too' });
+  await pick('narrative.clinicalImpression.medicalTraumaId', 'Medical & Trauma');
+  await waitFor(async () => JSON.stringify((await draft())?.ans?.alerts) === '["trauma"]' && (await twHas('.qq[data-q="injDate"]')), { label: 'the trauma alert, picked for them' });
+  // the day it happened: today, yesterday (of the call), or another day
+  await twClick('.qq[data-q="injDate"] [data-dayrel="1"]');
+  await waitFor(async () => (await draft())?.fields?.['narrative.injuries.injuryDate']?.v === '09/14/2026 00:00:00', { label: 'the day before the call' });
   await bub('injured', 'No');
   // no injury: a medical call and not a work injury, neither asked
   await waitFor(async () => { const f = (await draft())?.fields || {}; return f['narrative.clinicalImpression.medicalTraumaId']?.v === 821; }, { label: 'what no injury says without asking' });
@@ -3054,6 +3062,13 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.equal((await draft()).fields['narrative.patientComplaint.chiefComplaintAnatomicLocationId'].v, 805, 'what the medic has is not written over');
   assert.ok(!(await twHas('.qq[data-q="onset"]')) && !(await twHas('.qq[data-q="lkw"]')), 'when it started and the last known well are not asked: they follow how long it has been going on');
   assert.equal(await tw('.qq[data-q="complaint"] .qt'), 'Chief Complaint');
+  // an arrest is before the crew was there: its day (the day of the call unless the day before is tapped) and its time on a pad
+  await bub('alerts', 'Cardiac arrest');
+  await waitFor(() => twHas('.qq[data-q="arrestTime"] [data-clockpad]'), { label: 'the arrest\'s time' });
+  await shEval(() => { for (const k of ['1', '3', '7', '5', '0']) document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="arrestTime"] [data-clockk="' + k + '"]').click(); });
+  await waitFor(async () => (await draft())?.fields?.['narrative.narrativeTimes.cardiacArrestTime']?.v === '09/15/2026 13:50:00', { label: '13:50 on the day of the call (a 7 that cannot be a minute is not taken)' });
+  await twClick('.qq[data-q="arrestTime"] [data-clockday="1"]');
+  await waitFor(async () => (await draft())?.fields?.['narrative.narrativeTimes.cardiacArrestTime']?.v === '09/14/2026 13:50:00', { label: 'the day before' });
   // the alerts: one question; a stroke is picked by region and opens that region's scale; "None of these" stands alone
   await bub('alerts', 'None of these');
   await waitFor(async () => (await draft())?.fields?.['narrative.narrativeTimes.cardiacArrestPertinentNegativeID']?.v === 11856, { label: 'no arrest: its time is not indicated' });
@@ -3066,7 +3081,12 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.ok((await draft()).items.some(it => it.alert === 'Stroke Alert'), 'the Stroke Alert is put on the Flowchart with it');
   // when it was done is asked by the part of the call: a line for each part whose start is on the run, its minutes fitted to it
   const wrows = (sel) => shEval((s) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin ' + s + ' [data-wrow]')).map(r => r.dataset.wrow + ':' + Array.from(r.querySelectorAll('[data-wmin]')).map(b => b.dataset.wmin).join(' ')), sel);
-  assert.deepEqual(await wrows('.qq[data-q="fastTime"]'), ['scene:1 2 3 5 7 10 12 15', 'ride:1 2 3 5 10 15 20 30'], 'on scene from the patient (14:13) to leaving (14:29); the transport has no end yet');
+  assert.deepEqual(await wrows('.qq[data-q="fastTime"]'), ['scene:1 2 3 5 7 10 12 15', 'ride:1 2 3 5 10 15 20 30', 'dest:1 2 3 5 10 15 20 30'], 'every part of the call, always: on scene fitted to its times; the transport has no end yet and the destination no start');
+  // a part with no time yet keeps the minutes, and says so; the time is filled in when the call's times are
+  await twClick('.qq[data-q="fastTime"] [data-wrow="dest"] [data-wmin="3"]');
+  await waitFor(async () => JSON.stringify((await draft())?.ans?.fastTime) === '{"k":"dest","m":3}' && !(await draft()).fields['forms.specialtyForms.fast.timePerformedDateTime'] && /filled in once/.test((await tw('.qq[data-q="fastTime"]')) || '') && (await twHas('.qq[data-q="fastTime"].done')), { label: 'three minutes after arriving, kept until there is a time to count from' });
+  await twClick('.qq[data-q="fastTime"] [data-wclear]');
+  await waitFor(async () => (await wrows('.qq[data-q="fastTime"]')).length === 3, { label: 'taken back' });
   assert.match(await tw('.qq[data-q="fastTime"] [data-wrow="scene"]'), /minutes after patient contact 14:13 \(left scene 14:29\)/);
   await twClick('.qq[data-q="fastTime"] [data-wrow="scene"] [data-wmin="5"]');
   await waitFor(async () => (await draft())?.fields?.['forms.specialtyForms.fast.timePerformedDateTime']?.v === '09/15/2026 14:18:00', { label: 'five minutes after the patient' });
@@ -3076,7 +3096,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twType('.qq[data-q="fastTime"] [data-wtime]', '1420');
   await waitFor(async () => (await draft())?.fields?.['forms.specialtyForms.fast.timePerformedDateTime']?.v === '09/15/2026 14:20:00' && (await twHas('.qq[data-q="fastTime"] [data-wmin="7"].on')), { label: 'a typed time, shown as its minutes' });
   await twClick('.qq[data-q="fastTime"] [data-wclear]');
-  await waitFor(async () => (await wrows('.qq[data-q="fastTime"]')).length === 2 && !(await draft()).fields['forms.specialtyForms.fast.timePerformedDateTime'], { label: 'taken out: every part again' });
+  await waitFor(async () => (await wrows('.qq[data-q="fastTime"]')).length === 3 && !(await draft()).fields['forms.specialtyForms.fast.timePerformedDateTime'], { label: 'taken out: every part again' });
   await twClick('.qq[data-q="fastTime"] [data-wrow="scene"] [data-wmin="5"]');
   await waitFor(async () => (await draft())?.fields?.['forms.specialtyForms.fast.timePerformedDateTime']?.v === '09/15/2026 14:18:00', { label: 'picked again' });
   await pick('forms.specialtyForms.fast.facialDroopIds', 'Left');
@@ -3184,6 +3204,8 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.equal(await addLabel('s:vital'), '＋ Add another vital during this period');
   // history: bubbles, all that apply; More lists every choice, to search and tap, with Done in view
   assert.ok(!(await twHas('.qq[data-q="s:history"] [data-morelist]')), 'a short list is all bubbles: nothing more to look for');
+  // who the history came from: right under it
+  await pick('patient.medicalHistoryObtainedFrom', 'Patient');
   // allergies: No known allergies, then the common ones by their plainest names (Penicillin, not Penicillin G...), then More
   assert.deepEqual(await bubs('s:allergy'), ['NKDA', 'Penicillin', 'Sulfa Drugs', 'Codeine', 'Morphine', 'Aspirin', 'Latex', 'Amoxicillin', 'More…']);
   await twClickText('.qq[data-q="s:history"] [data-listid]', 'Hypertension');
@@ -3320,6 +3342,28 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await shEval(() => { for (const k of ['1', '8', '0']) document.getElementById('esosave-host').shadowRoot.querySelector(`.tplwin .qq[data-q="weight"] [data-np="${k}"]`).click(); });
   await twClick('.qq[data-q="height"] [data-hft="5"]'); await twClick('.qq[data-q="height"] [data-hin="10"]');
   await waitFor(async () => { const a = (await draft())?.ans || {}; return a.weight === '180' && a.height?.ft === '5' && a.height?.in === '10' && a.pLast === 'DOE'; }, { label: 'the patient, in the draft' });
+  // Unable to obtain, on the cards ESO has one for: its reasons open in the title; a reason answers the card, a value takes it back
+  await twClick('.qq[data-q="race"] [data-utoq-open]');
+  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qq[data-q="race"] [data-utoq-pick]')).map(b => b.textContent)), ['Patient Refused', 'Patient Unresponsive', 'Other Reason']);
+  await twClick('.qq[data-q="race"] [data-utoq-pick="9861"]');
+  await waitFor(async () => (await draft())?.ans?.['uto:race'] === 9861 && (await twHas('.qq[data-q="race"].done')), { label: 'race: unable to obtain, and done' });
+  assert.ok(!(await twHas('.qq[data-q="dob"] [data-utoq-open]')) && !(await twHas('.qq[data-q="height"] [data-utoq-open]')), 'no Unable to obtain where ESO has none');
+  await twClick('.qq[data-q="pLast"] [data-utoq-open]'); await twClick('.qq[data-q="pLast"] [data-utoq-pick="9862"]');
+  await waitFor(async () => (await draft())?.ans?.['uto:pLast'] === 9862 && !(await draft()).ans.pLast, { label: 'the last name: unable to obtain takes the name out' });
+  await twType('.qq[data-q="pLast"] [data-qline]', 'DOE');
+  await waitFor(async () => (await draft())?.ans?.pLast === 'DOE' && (await draft()).ans['uto:pLast'] === undefined, { label: 'a name typed takes the unable to obtain back out' });
+  // where the patient lives: the street, the apartment where there is one (never a must), and the zip on the pad. ESO's own places
+  // for the zip give the city, the state and the county; only a zip in more than one county asks which
+  assert.ok(await twHas('.qq[data-q="addr"].need') && await twHas('.qq[data-q="zip"].need') && !(await twHas('.qq[data-q="apt"].need')));
+  await twType('.qq[data-q="addr"] [data-qline]', '812 N 3rd St');
+  const zipTap = (ks) => shEval((keys) => { for (const k of keys) document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="zip"] [data-zipk="' + k + '"]').click(); }, ks);
+  await zipTap(['6', '2', '4', '1', '8']);
+  await waitFor(async () => (await draft())?.ans?.place?.county === 'Fayette' && /Brownstown, Illinois · Fayette County/.test((await tw('.qq[data-q="zip"]')) || '') && (await twHas('.qq[data-q="zip"].done')), { label: 'a zip with one place: the city and the county, without asking' });
+  await zipTap(['clear', '6', '2', '4', '1', '4']);
+  await waitFor(async () => (await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qq[data-q="zip"] [data-place]')).map(b => b.textContent))).join() === 'Effingham County,Fayette County' && !(await draft()).ans.place, { label: 'a zip in two counties: which one is asked, nothing assumed' });
+  assert.ok(!(await twHas('.qq[data-q="zip"].done')));
+  await twClick('.qq[data-q="zip"] [data-place="place-beecher-f"]');
+  await waitFor(async () => (await draft())?.ans?.place?.placeId === 'place-beecher-f' && (await twHas('.qq[data-q="zip"].done')), { label: 'the county, one tap' });
   // the ride: how the patient was positioned
   await twClick('[data-step="3"]');
   await waitFor(() => twHas('.qq[data-q="position"]'), { label: 'transport' });
@@ -3453,7 +3497,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   const pd = rec.tree.patient.demographics;
   assert.deepEqual([pd.firstName, pd.lastName, pd.dob, pd.sexId, pd.genderId], ['JANE', 'DOE', '03/14/1952 00:00:00', 15360, 313]);
   assert.deepEqual((rec.tree.patient.contact?.advanceDirectivesMultiIds || []).map(Number), [9103], 'advance directives: None, with the contact details where ESO keeps them');
-  assert.deepEqual([String(pd.weight), String(pd.weightKg), pd.weightIsEstimated, pd.heightFtComponent, String(pd.heightInComponent), String(pd.heightTotalIn), String(pd.heightCm), pd.heightIsEstimated], ['180', '81.6', true, 5, '10', '70', '177.8', true], 'the weight both ways and the height every way ESO keeps it, as estimates');
+  assert.deepEqual([String(pd.weight), pd.weightKg, pd.weightIsEstimated, pd.heightFtComponent, pd.heightInComponent, String(pd.heightTotalIn), String(pd.heightCm), pd.heightIsEstimated], ['180', undefined, true, undefined, undefined, '70', '177.8', true], 'the weight both ways and the height every way ESO keeps it, as estimates');
   // the call's own: the time at the patient (ESO keeps the clock time and its day apart) and the role, written for this run
   assert.equal(rec.tree.incident.incidentTimes.atPatientTime, '01/01/1890 14:13:00'); assert.equal(rec.tree.incident.incidentTimes.atPatientDate, '09/15/2026 00:00:00');
   assert.ok(!rec.tree.incident.incidentTimes.transferPatientTime, 'no time is made up for the hand-over');
@@ -3463,7 +3507,11 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.equal(rec.tree.narrative.clinicalImpression.primaryImpressionId, 500);
   assert.deepEqual(Object.values(rec.tree.patient.patientMedicalHistories).map(h => h.itemId).sort(), [1337168, 1337172], 'each history picked is an entry');
   assert.deepEqual(Object.values(rec.tree.narrative.supportingSignsAndSymptomsEnhanced.signsAndSymptomsEnhanced).map(x => [x.primaryId, x.signId, x.isPrimary]), [[711, 791, true]], 'the sign, under its category, as the primary one');
-  assert.deepEqual(Object.values(rec.tree.narrative.clinicalImpression.protocolsUsed.items).map(x => x.protocolsUsedId), [7511]);
+  assert.deepEqual(Object.values(rec.tree.narrative.clinicalImpression.protocolsUsed.items).map(x => [x.protocolsUsedId, x.ageCategoryId]), [[7511, 9821]], 'the protocol, with the age category the adult-or-child answer gives');
+  assert.deepEqual((rec.tree.patient.medicalHistoryObtainedFrom || []).map(Number), [9834], 'who the history came from');
+  const pc = rec.tree.patient.contact.address;
+  assert.deepEqual([pc.address1, pc.zip, pc.city, pc.stateId, pc.placeId && pc.placeId.county], ['812 N 3rd St', '62414', 'Beecher City', 260, 'Fayette'], 'the address, with the city, the state and the place (its county) ESO has for the zip');
+  assert.deepEqual([pd.patientRacePertinentNegativeId, pd.patientLastNamePertinentNegativeId], [9861, undefined], 'race: unable to obtain, with its reason');
   const pt = rec.tree.narrative.patientTransport;
   assert.deepEqual([pt.howPatientWasMovedToStretcherIds, pt.patientMovedFromSceneToAmbulanceMethodIds, pt.patientPositionDuringTransportIds, pt.patientMovedFromAmbulanceToDestinationMethodIds, pt.patientConditionAtDestinationId], [[15114], [7183], [7302], [7283], 7401], 'how the patient was moved, rode and ended up');
   assert.equal(rec.tree.billing.details.responseUrgencyId, 7601, 'a 911 call is an immediate response, not asked');
@@ -3494,6 +3542,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(() => twHas('.qq[data-q="lamsArmL"]'), { label: 'LAMS' });
   await pick('forms.specialtyForms.lams.armStrengthLeftId', 'Falls Rapidly'); await pick('forms.specialtyForms.lams.armStrengthRightId', 'Normal');
   await pick('forms.specialtyForms.lams.gripStrengthLeftId', 'Weak'); await pick('forms.specialtyForms.lams.gripStrengthRightId', 'Normal');
+  await pick('forms.specialtyForms.fast.strokeSymptomsResolvedId', 'No');
   await twClick('[data-qact=use]');
   await waitFor(async () => /Race Asian/.test((await tw('.body')) || ''), { label: 'templates to choose from' });
   await twClick('.tpl [data-usetpl]');
@@ -3504,9 +3553,11 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => ((await T.record(id)).tree.patient?.demographics?.raceIds || []).map(Number).join() === '316', { label: 'the template\'s field went too' });
   await waitFor(async () => !!(await T.record(id)).tree.forms?.specialtyForms?.lams, { label: 'the stroke scales written' });
   await waitFor(async () => (Object.values((await T.record(id)).tree.incident.crew || {})[0]?.roleIds || []).map(Number).join() === '14102', { label: 'one role taken off the run, another put on' });
-  const forms = (await T.record(id)).tree.forms.specialtyForms;
+  const rec2 = (await T.record(id)).tree, forms = rec2.forms.specialtyForms;
   assert.deepEqual(forms.fast.facialDroopIds, [8002]); assert.equal(forms.lams.facialDroopId, 8002);
-  assert.equal(forms.lams.strokeScore, 4, 'the LAMS score: the face 1, the weaker arm 2, the weaker grip 1');
+  assert.equal(forms.lams.strokeScore, undefined, 'the LAMS score is ESO\'s own to work out: not written');
+  assert.deepEqual([forms.fast.strokeSymptomsResolvedId, forms.lams.strokeSymptomsResolvedId], [9841, 9841], 'whether the symptoms resolved: one answer, both scales');
+  assert.deepEqual([rec2.incident.disposition.levelOfServiceId, rec2.incident.disposition.unitDispositionItemID, rec2.incident.disposition.transportDispositionItemID], [7812, 14402, 14435], 'the level of service went in: how the call ended was written ahead of it (ESO refuses it otherwise)');
   assert.equal(forms.lams.timePerformedDateTime, forms.fast.timePerformedDateTime, 'the LAMS is timed with the exam');
   assert.ok(Object.values((await T.record(id)).tree.flowchartTreatments.treatments).some(x => x.flowchartTreatmentRegistryId === 1422), 'the Stroke Alert is on the Flowchart');
   assert.equal((await vitals()).length, 2, 'the vitals were not added twice');

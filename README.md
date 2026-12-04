@@ -330,6 +330,23 @@ to bad signal or a hung page.
   outlined red until done, unless **I am not using the AI generator** is ticked, which puts
   them away without losing what was picked. Only the AI narrative's own boxes carry the hint
   that more detail makes a better narrative and that grammar and spelling need not be perfect.
+  The time a stroke exam was done or a STEMI alert was called always shows a line for each
+  part of the call, with or without the call's times: a number of minutes into a part is kept
+  as that ("3 minutes after arriving on scene") and becomes the clock time as soon as the
+  call's times are on the run; no date is asked (the day is the call's). When a cardiac arrest
+  happened is asked otherwise, since it is before the crew was there: the day of the call unless
+  the day before is tapped, and the time punched on a pad. An injury marked Trauma or Medical &
+  Trauma picks the trauma alert. Under the patient's history, who it was obtained from. Each
+  protocol picked is written with the age category the adult-or-child answer gives. Whether a
+  stroke's symptoms resolved is one answer written to both scales where two were done.
+  The Patient tab ends with where the patient lives: the street, the apartment where there is
+  one (never a must), and the zip punched on the pad. ESO's own table of places gives the city,
+  the state and the county for the zip, without asking, and they are written with the address;
+  only a zip that lies in more than one county asks which, one tap, the one this agency picks
+  most for that zip first. With no answer from ESO the lookup is made again when the form is
+  sent; a zip in several counties with none picked is left for ESO. Each card ESO has an Unable
+  to obtain for (first and last name, sex, weight, race, address) has a small **UTO** button
+  in its title that opens ESO's reasons; a reason answers the card and a value takes it back.
   **What must be answered is red, not yellow**, whatever ESO's own validation says of it yet, so
   it is not passed over: who requested the unit and whether it was the first on scene, always;
   on the scene tab, once anything about the patient is answered, everything else on it but a
