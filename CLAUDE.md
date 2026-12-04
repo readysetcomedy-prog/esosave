@@ -142,7 +142,7 @@ fields always true: the owner's ruling). Real ids, from `facesheet.js`: sex 1535
 Male, 15361 Unknown; gender 314 Female, 313 Male. None of the Patient tab's writes has been
 confirmed against a real send.
 The owner's rulings of 2026-12-03 (second round): the onset is the last known well, one question
-(`onset` writes both; there is no `lkw`); work related is never assumed (asked on the review);
+(since 0.15.62 neither is asked: see below); work related is never assumed (asked on the review);
 the response urgency follows the kind of call (911, emergency transfer, mutual aid: Immediate; the
 other transfers: Non-Immediate); an entry ESO wants is judged across the run (`quickEntryNeeded`:
 one assessment anywhere frees the other stretch; vitals are wanted in a stretch until one stretch
@@ -187,6 +187,25 @@ marked both Required on his transfer (capture of 2026-12-04). `billing.medicalNe
 The review no longer lists the answers (`quickFacts` is still kept in the draft). `under:` on a
 field question draws a second field beneath it in the same card (the duration and its unit).
 `VITAL_READ` is what a copied vital drops. Only `AI_NUDGE` boxes carry a hint.
+The owner's rulings of 2026-12-04 (third round), for every treatment's form: `LIST_TOPS` (by
+list key; a top may be a RegExp, the fluids' real names not having been seen) and the fill in
+`quickBubbles` (an entry's list never shows More alone); `quickSided` (a list with four or more
+"X-Left"/"X-Right" choices: the side, then the place, `SITE_TOPS`; state in `it.ui.side`);
+`TREAT_UNITS` beside a number's name; a stop time's Continuous (`it.ui.cont`, nothing written)
+and day-of-call button (`callDay`); Not performed and Prior to arrival as taps in the head of
+`quickTreatBody` (`data-tflag`; `pertinentNegative` true leaves only `pertinentNegativeReasons`
+and the comments and drops the other fields; `priorToArrival` true swaps the time block for
+`quickPtaBlock`: `it.ui.ptaD` days before the call, `it.ui.ptaT` four digits, `quickPtaSet`).
+`it.ui` is the form's own and is stripped wherever an entry leaves it. In the page world a
+treatment's fluids are a list of its own found the other way round (`SL.FLUIDIVTHERAPY`,
+`TREAT_OWN`), and the reasons a treatment was not performed are `SL.PROCEDUREREASONNOTPERFORMED`
+/ `SL.MEDICATIONREASONNOTPERFORMED` (`TREAT_LISTS`). None of the three writes (fluid, not
+performed with its reasons, prior to arrival) has been seen accepted by real ESO. The onset and
+the last known well are no longer asked: `quickSettle` derives both from the duration and its
+unit (owned as `qk.set.duration`), and a typed box of the form now settles too.
+Allergies start with No known allergies and `ALLERGY_TOPS` (RegExps: ESO's 1145 names have not
+been seen; a capture now lists the names of a list of up to 1500). History, allergies and home
+medications already rank by use like every list (`quickPicked` on a list pick).
 The alerts (`alerts`, `ALERTS`, `alertPick`; the owner's design, from the chart he built
 elsewhere): each alert opens its own `field` questions (`hasAlert`). A stroke is picked by region
 because the regions' protocols differ (3 and 6: FAST, then LAMS when `fastPositive`; 4: FAST-ED;

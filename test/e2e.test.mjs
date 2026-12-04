@@ -3005,7 +3005,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await bub('age', 'Child');
   await waitFor(() => twHas('.qq[data-q="withChild"]'), { label: 'a child\'s question' });
   // a second complaint, only when there is one
-  assert.match(await tw('.qq[data-q="complaint"] .qt'), /\(Chief Complaint\)/);
+  assert.match(await tw('.qq[data-q="complaint"] .qt'), /^Chief Complaint$/);
   // a box typed in turns green as it is typed in and back when it is erased, without leaving the page
   const typeLive = (v) => shEval((x) => { const t = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="complaint"] [data-in]'); t.value = x; t.dispatchEvent(new Event('input', { bubbles: true })); }, v);
   assert.ok(!(await twHas('.qq[data-q="complaint"].done')));
@@ -3026,14 +3026,10 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // the main problem fills where it is and the body system when it tells them; a problem the patient may have been found with asks the last known well apart
   await pick('narrative.clinicalImpression.primaryImpressionId', 'Stroke');
   await waitFor(async () => { const f = (await draft())?.fields || {}; return f['narrative.patientComplaint.chiefComplaintAnatomicLocationId']?.v === 805 && f['narrative.clinicalImpression.chiefComplaintOrganSystemId']?.v === 812; }, { label: 'head and neuro, from the stroke' });
-  // when it started is the last known well: one answer, both times
-  assert.ok(!(await twHas('.qq[data-q="lkw"]')));
-  await bub('onset', '1 hour');
-  await waitFor(async () => { const f = (await draft())?.fields || {}; return f['narrative.patientComplaint.complaintOnsetTime']?.v === '09/15/2026 13:02:00' && f['narrative.patientComplaint.isComplaintOnsetTimeEstimated']?.v === true && f['narrative.patientComplaint.complaintLastKnownWell']?.v === '09/15/2026 13:02:00'; }, { label: 'an hour before the call was dispatched, for the onset and the last known well' });
   await pick('narrative.clinicalImpression.primaryImpressionId', 'Chest Pain');
   assert.equal((await draft()).fields['narrative.patientComplaint.chiefComplaintAnatomicLocationId'].v, 805, 'what the medic has is not written over');
-  await bub('onset', 'Not indicated');
-  await waitFor(async () => { const f = (await draft())?.fields || {}; return f['narrative.narrativeTimes.onsetTimePertinentNegativeID']?.v === 11856 && f['narrative.narrativeTimes.lastKnownWellPertinentNegativeID']?.v === 11856 && !f['narrative.patientComplaint.complaintOnsetTime']; }, { label: 'ESO\'s own reason in place of a time' });
+  assert.ok(!(await twHas('.qq[data-q="onset"]')) && !(await twHas('.qq[data-q="lkw"]')), 'when it started and the last known well are not asked: they follow how long it has been going on');
+  assert.equal(await tw('.qq[data-q="complaint"] .qt'), 'Chief Complaint');
   // the alerts: one question; a stroke is picked by region and opens that region's scale; "None of these" stands alone
   await bub('alerts', 'None of these');
   await waitFor(async () => (await draft())?.fields?.['narrative.narrativeTimes.cardiacArrestPertinentNegativeID']?.v === 11856, { label: 'no arrest: its time is not indicated' });
@@ -3077,6 +3073,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="complaint"] textarea').placeholder), '', 'the "more detail" hint is for the AI narrative\'s boxes only');
   await bub('duration', 'Minutes');
   await waitFor(async () => { const f = (await draft())?.fields || {}; return String(f['narrative.patientComplaint.chiefComplaintDuration']?.v) === '30' && f['narrative.patientComplaint.chiefTimeUnitsOfComplaintDuration']?.v === 7081 && (await twHas('.qq[data-q="duration"].done')); }, { label: 'thirty minutes' });
+  await waitFor(async () => { const f = (await draft())?.fields || {}; return f['narrative.patientComplaint.complaintOnsetTime']?.v === '09/15/2026 13:32:00' && f['narrative.patientComplaint.isComplaintOnsetTimeEstimated']?.v === true && f['narrative.patientComplaint.complaintLastKnownWell']?.v === '09/15/2026 13:32:00' && f['narrative.narrativeTimes.isLastKnownWellEstimated']?.v === true; }, { label: 'thirty minutes before the call was dispatched: the onset and the last known well, estimated' });
   await bub('factors', 'No');
   // pregnancy, after the barriers: the likely answers, the rest behind More
   assert.deepEqual(await bubs('pregnant'), ['No', 'Yes, Weeks Unknown', 'Possible, Unconfirmed', 'More…']);
@@ -3163,6 +3160,8 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.equal(await addLabel('s:vital'), '＋ Add another vital during this period');
   // history: bubbles, all that apply; More lists every choice, to search and tap, with Done in view
   assert.ok(!(await twHas('.qq[data-q="s:history"] [data-morelist]')), 'a short list is all bubbles: nothing more to look for');
+  // allergies: No known allergies, then the common ones by their plainest names (Penicillin, not Penicillin G...), then More
+  assert.deepEqual(await bubs('s:allergy'), ['NKDA', 'Penicillin', 'Sulfa Drugs', 'Codeine', 'Morphine', 'Aspirin', 'Latex', 'Amoxicillin', 'More…']);
   await twClickText('.qq[data-q="s:history"] [data-listid]', 'Hypertension');
   await twClickText('.qq[data-q="s:history"] [data-listid]', 'COPD');
   await waitFor(async () => (await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qq[data-q="s:history"] .bub.on')).map(b => b.textContent))).join() === 'Hypertension,COPD' && !(await twHas('.qq[data-q="s:history"].need')), { label: 'the history, picked on the page' });
@@ -3217,14 +3216,42 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('.qcard [data-treatcat="IV Therapy"]');
   await waitFor(() => twHas('[data-qmore] [data-moreid]'), { label: 'the category\'s treatments' });
   await twClick('[data-qmore] [data-moreid]');
-  await waitFor(() => twHas('.qcard ' + rowSel('4|site') + ' [data-pill]'), { label: 'the IV\'s own sites' });
-  assert.deepEqual(await shEval((s) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard ' + s + ' [data-pill]')).map(b => b.textContent), rowSel('4|site')), ['Antecubital-Left', 'Antecubital-Right', 'Hand-Left']);
+  await waitFor(() => twHas('.qcard ' + rowSel('4|site') + ' [data-sided]'), { label: 'the IV\'s own sites' });
+  // a site that comes as a left and a right: the side, then the place (the likely places; More for the rest); either first
+  const inRow = (rel, sel) => shEval(([s, q]) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard ' + s + ' ' + q)).map(b => b.textContent.trim()), [rowSel('4|' + rel), sel]);
+  assert.deepEqual(await inRow('site', '[data-side]'), ['Left', 'Right']); assert.deepEqual(await inRow('site', '[data-sbase]'), ['Forearm', 'Hand', 'Femoral', 'Lower Extremity', 'Port-a-Cath']);
+  await twClick('.qcard ' + rowSel('4|site') + ' [data-sbase="Forearm"]');
+  assert.ok(!(await draft())?.items?.[4]?.fields?.site, 'no side yet: nothing chosen');
+  await twClick('.qcard ' + rowSel('4|site') + ' [data-side="Left"]');
+  await waitFor(async () => (await draft())?.items?.[4]?.fields?.site?.v === 9707, { label: 'Forearm-Left' });
+  await twClick('.qcard ' + rowSel('4|site') + ' [data-side="Right"]');
+  await waitFor(async () => (await draft())?.items?.[4]?.fields?.site?.v === 9708, { label: 'the other side, the same place' });
+  // a list never shows More alone: the likely sizes and fluids first; a number says what it is measured in
+  assert.deepEqual(await inRow('size', '.bub'), ['24 ga', '22 ga', '20 ga', '18 ga', '16 ga', '14 ga', 'More…']);
+  assert.deepEqual((await inRow('fluid', '.bub')).slice(0, 5), ['Saline Lock', 'Normal Saline', 'D10', 'D5W', 'Lactated Ringers']);
+  assert.equal((await inRow('totalFluid', '.fl .unit'))[0], 'mL');
   assert.ok(await twHas('.qcard ' + rowSel('4|successful')) && !(await twHas('.qcard ' + rowSel('4|dose'))) && !(await twHas('.qcard ' + rowSel('4|pressure'))), 'successful, and no dose or pressure: not on an IV\'s form');
   assert.deepEqual(await shEval((s) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard ' + s + ' [data-pill]')).map(b => b.textContent), rowSel('4|genInfoComplicationsMulti')), ['None', 'Bleeding']);
   // a date and time of the form: the time is typed in 24 hours (no AM/PM box), today unless another date is picked
   await twType('.qcard ' + rowSel('4|stopTime') + ' [data-dttime]', '915');
   await waitFor(async () => /^\d\d\/\d\d\/\d{4} 09:15:00$/.test((await draft())?.items?.[4]?.fields?.stopTime?.v || ''), { label: 'a stop time, 24-hour' });
   assert.equal(await val('.qcard ' + rowSel('4|stopTime') + ' [data-dttime]'), '09:15');
+  // the day of the call is one tap; Continuous says it was still going at the hand-over, so no stop time is made up
+  await twClick('.qcard ' + rowSel('4|stopTime') + ' [data-dttoday]');
+  await waitFor(async () => (await draft())?.items?.[4]?.fields?.stopTime?.v === '09/15/2026 09:15:00', { label: 'the day of the call' });
+  await twClick('.qcard ' + rowSel('4|stopTime') + ' [data-cont]');
+  await waitFor(async () => { const it = (await draft())?.items?.[4]; return it && it.ui?.cont === true && !it.fields.stopTime && (await twHas('.qcard ' + rowSel('4|stopTime') + '.done')); }, { label: 'continuous: no stop time, and done' });
+  // prior to arrival: its own day (one tap, then only it stays) and its time on the pad; nothing assumed
+  await twClick('.qcard [data-tflag="priorToArrival"]');
+  await waitFor(async () => (await twHas('.qcard [data-pta] [data-needtime]')) && (await draft())?.items?.[4]?.fields?.priorToArrival?.v === true && !(await draft()).items[4].at, { label: 'prior to arrival: the time is asked' });
+  await twClick('.qcard [data-pta] [data-ptaday="1"]');
+  await waitFor(async () => (await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-ptaday]').length)) === 1, { label: 'the day picked: only it stays' });
+  await shEval(() => { for (const k of ['0', '8', '7', '3', '0']) document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qcard [data-ptak="' + k + '"]').click(); });
+  await waitFor(async () => { const at = (await draft())?.items?.[4]?.at; const d = at && new Date(at); return d && d.getDate() === 14 && d.getHours() === 8 && d.getMinutes() === 30 && (await tw('.qcard [data-ptashow]')) === '08:30'; }, { label: 'the day before the call at 08:30 (a 7 that cannot be a minute is not taken)' });
+  // not performed: only why, and the comments; the rest is taken off
+  await twClick('.qcard [data-tflag="pertinentNegative"]');
+  await waitFor(async () => { const f = (await draft())?.items?.[4]?.fields || {}; return f.pertinentNegative?.v === true && !f.site && !f.priorToArrival && !(await twHas('.qcard ' + rowSel('4|site'))) && !(await twHas('.qcard [data-tflag="priorToArrival"]')); }, { label: 'not performed: the form collapses' });
+  assert.deepEqual(await inRow('pertinentNegativeReasons', '[data-pill]'), ['Contraindication Noted', 'Denied By Order', 'Refused', 'Unable to Complete', 'Order Criteria Not Met']);
   await twClick('.qcard [data-remove]');
   await waitFor(async () => (await draft())?.items?.length === 4, { label: 'removed' });
   // the counts go to the table, a row for each person: which choice, in what situation (the kind of call; for a route, the

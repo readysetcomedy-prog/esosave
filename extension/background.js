@@ -37,7 +37,7 @@ async function captureTab(tab) {
     if (k.startsWith('sigs:')) { out.storage[k] = `[${Array.isArray(v) ? v.length : 0} signature images left out]`; continue; }
     let val = v;
     // ESO's field list as this agency has it (names, types, what each list holds), without the lists themselves
-    if (k === 'catalog' && v && typeof v === 'object') { out.storage[k] = { version: v.version, at: v.at, items: v.items, fields: v.fields, lists: Object.fromEntries(Object.entries(v.lists || {}).map(([ref, l]) => [ref, { n: l.length, first: l.slice(0, 15).map(e => e.n), ...(l.length > 15 && l.length <= 600 ? { names: l.map(e => e.n) } : {}), parents: l.filter(e => e.p != null).length, ...(l.some(e => e.cat) ? { treatments: l.slice(0, 400).map(e => ({ n: e.n, cat: e.cat, ff: e.ff, ls: e.ls, off: e.off })) } : {}) }])) }; continue; }
+    if (k === 'catalog' && v && typeof v === 'object') { out.storage[k] = { version: v.version, at: v.at, items: v.items, fields: v.fields, lists: Object.fromEntries(Object.entries(v.lists || {}).map(([ref, l]) => [ref, { n: l.length, first: l.slice(0, 15).map(e => e.n), ...(l.length > 15 && l.length <= 1500 ? { names: l.map(e => e.n) } : {}), parents: l.filter(e => e.p != null).length, ...(l.some(e => e.cat) ? { treatments: l.slice(0, 400).map(e => ({ n: e.n, cat: e.cat, ff: e.ff, ls: e.ls, off: e.off })) } : {}) }])) }; continue; }
     if (k.startsWith('run:') && v && typeof v === 'object') { const { views, ...rest } = v; val = { ...rest, views: Object.keys(views || {}) }; }
     const size = JSON.stringify(val === undefined ? null : val).length;
     out.storage[k] = size > 300000 ? `[${size} characters left out]` : val;

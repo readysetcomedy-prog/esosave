@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.61';
+  const VERSION = '0.15.62';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -920,23 +920,24 @@
   // A treatment's choice fields carry no list in ESO's field list: its own screen picks one by the kind of treatment (seen in its
   // lists, 2026-12-02: SL.GENERALPATIENTRESPONSE and SL.MEDICATIONSPATIENTRESPONSE, the same for complications, with one more for
   // the airway, and for medical control). l is the general one, lm a medication's, la an airway procedure's.
-  const TREAT_LISTS = { patientResponse: /PATIENT_?RESPONSE$/i, medicalControl: /MEDICAL_?CONTROL$/i, genInfoComplicationsMulti: /COMPLICATIONS?$/i, modifiedBorgScale: /BORG/i, treatmentBy: /^SL\.TREATMENTBY$/i };
+  const TREAT_LISTS = { patientResponse: /PATIENT_?RESPONSE$/i, medicalControl: /MEDICAL_?CONTROL$/i, genInfoComplicationsMulti: /COMPLICATIONS?$/i, modifiedBorgScale: /BORG/i, treatmentBy: /^SL\.TREATMENTBY$/i, pertinentNegativeReasons: /REASONNOTPERFORMED$/i };
   function treatList(lists, rel) {
     const re = TREAT_LISTS[rel]; if (!re || !lists) return null;
     const keys = Object.keys(lists).filter(k => re.test(k) && lists[k] && Array.isArray(lists[k].values) && lists[k].values.length);
     const pick = (r) => keys.find(k => r.test(k)) || null;
-    const gen = pick(/GENERAL|FLOWCHART|GENINFO/i) || (keys.length === 1 ? keys[0] : null);
+    const gen = pick(/GENERAL|FLOWCHART|GENINFO|PROCEDURE/i) || (keys.length === 1 ? keys[0] : null); // why a treatment was not performed: a procedure's reasons, and a medication's own
     return gen ? { l: gen, lm: pick(/MEDICATION/i), la: pick(/AIRWAY/i) } : null;
   }
   // The site, size and device of a procedure are lists of its own, named for it (SL.IVTHERAPYSITE, SL.OXYGENDEVICE,
   // SL.INTAOSSEOUSSITE as ESO spells it): found by the procedure's name, loosely
-  const TREAT_OWN = [['site', /_?SITE$/], ['size', /_?SIZE$/], ['device', /_?DEVICES?$/]];
+  // (and its fluids the other way round: SL.FLUIDIVTHERAPY, SL.FLUIDIVBOLUS)
+  const TREAT_OWN = [['site', /_?SITE$/], ['size', /_?SIZE$/], ['device', /_?DEVICES?$/], ['fluid', /^FLUID_?/]];
   const near = (a, b) => { if (a === b) return true; if (Math.abs(a.length - b.length) > 1) return false; let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; const [x, y] = a.length >= b.length ? [a, b] : [b, a]; return x.slice(i + 1) === y.slice(x.length === y.length ? i + 1 : i); };
   function treatOwnLists(lists, name) {
     const N = String(name || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (N.length < 3) return null;
     const out = {};
     for (const [rel, suffix] of TREAT_OWN) {
-      const cands = Object.keys(lists).filter(k => /^SL\./.test(k) && suffix.test(k) && lists[k] && Array.isArray(lists[k].values) && lists[k].values.length).map(k => [k, k.slice(3).replace(suffix, '').replace(/[^A-Z0-9]/gi, '').toUpperCase()]).filter(([, K]) => K.length >= 3);
+      const cands = Object.keys(lists).filter(k => /^SL\./.test(k) && suffix.test(k.slice(3)) && lists[k] && Array.isArray(lists[k].values) && lists[k].values.length).map(k => [k, k.slice(3).replace(suffix, '').replace(/[^A-Z0-9]/gi, '').toUpperCase()]).filter(([, K]) => K.length >= 3);
       const hit = cands.find(([, K]) => K === N) || cands.find(([, K]) => near(K, N)) || cands.filter(([, K]) => N.includes(K) || K.includes(N)).sort((x, y) => y[1].length - x[1].length)[0];
       if (hit) out[rel] = hit[0];
     }

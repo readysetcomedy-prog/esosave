@@ -255,8 +255,8 @@ to bad signal or a hung page.
   screen); Yes/No is two bubbles; who gave a treatment is the run's crew by name, the medic
   signed in already picked. The narrative page's own questions sit in the stretch they belong
   to: on scene the chief complaint, where on the body and which body system (both filled from
-  the main problem when it tells them), when it started (so long before the call, written as an
-  estimated onset time and the last known well alike, or one of ESO's reasons for none), barriers and alcohol or drugs (one "no" sets
+  the main problem when it tells them), how long it has been going on (which also writes the onset time and the last known well, that
+  long before the call was dispatched, both marked estimated: neither is asked), barriers and alcohol or drugs (one "no" sets
   None Noted and None Reported), how the patient got to the stretcher and to the ambulance; on
   the way, how the patient rode; at the destination, how they got out of the ambulance and how
   they are by then. No injury also says Medical and not work related, and the kind of call says
@@ -330,6 +330,20 @@ to bad signal or a hung page.
   outlined red until done, unless **I am not using the AI generator** is ticked, which puts
   them away without losing what was picked. Only the AI narrative's own boxes carry the hint
   that more detail makes a better narrative and that grammar and spelling need not be perfect.
+  The allergies start with No known allergies and the common ones (penicillin, sulfa, codeine,
+  morphine, aspirin, latex...); like the history and the home medications, what is picked most
+  takes their places.
+  A treatment's window follows the same rules for every treatment. A list never shows More
+  alone: its likely choices come first (an IV's sizes 24 to 14 ga, its fluids, the oxygen
+  devices; where nothing is known to be likely, the first of ESO's own list). A site that ESO
+  lists as a left and a right is picked as **Left or Right** and then the place (forearm, hand,
+  femoral, lower extremity, port-a-cath; More for the rest), in either order. A number says
+  what it is measured in beside its name (total fluid mL, flow rate L/min). A stop time has a
+  button for the day of the call and **Continuous**, which means it was still going at the
+  hand-over and writes no stop time. **Not performed** and **Prior to arrival** are a tap each
+  at the top: not performed (called for and not done) leaves only why and the comments; prior
+  to arrival asks its own day (the day of the call or the day before, one tap) and its time,
+  punched on a pad.
   After the chief complaint the scene tab asks how long it has been going on (the number on the
   pad, its unit right under it), and after the barriers to care whether the patient is
   pregnant. On a wide screen the

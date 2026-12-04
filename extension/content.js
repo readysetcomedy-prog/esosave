@@ -429,6 +429,7 @@
     .tplwin .aihead { flex: 1 1 100%; box-sizing: border-box; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 12px; padding: 12px 16px; font-weight: 600; } .tplwin .aihead label { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-weight: 700; cursor: pointer; } .tplwin .aihead input { width: 24px; height: 24px; }
     .tplwin .qcard .tf { border: 1.5px solid #94a3b8; border-radius: 10px; padding: 8px 10px; margin: 6px 0; } /* each thing in its own box: a bubble is never taken for its neighbour's */
     .tplwin .qq .nrow { justify-content: flex-start; }
+    .tplwin .fl .unit { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 10px; background: #dbeafe; color: #1e40af; font-weight: 800; font-size: 14px; }
     .tplwin .gcs { display: flex; gap: 6px; flex-wrap: wrap; } .tplwin .gcs button { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; border-radius: 12px; padding: 6px 10px; min-width: 74px; font: inherit; cursor: pointer; } .tplwin .gcs button small { font-size: 11px; font-weight: 600; color: #64748b; } .tplwin .gcs button b { font-size: 20px; }
     .tplwin .gcs button.on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; } .tplwin .gcs button.on small { color: #dbeafe; }
     .tplwin .vg { border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; margin: 10px 0; } .tplwin .vg > h4 { margin: 0; padding: 8px 12px; background: #f1f5f9; border-radius: 10px 10px 0 0; font-size: 15px; color: #334155; } .tplwin .vg > div { padding: 4px 12px 8px; }
@@ -3199,7 +3200,7 @@
       const shut = locked && !can('lockTemplates');
       const rule = prefix ? null : ruleFor(f.a); const unmet = rule && !ruleMet(rule, ed.fields);
       const blanks = f.t === 'string' && /narrative/i.test(f.a) && /narrativeText|narrative$/i.test(f.a) ? '<div class="muted" style="font-weight:400">Leave blanks like ____ to fill on the run; {incident}, {unit}, {date} and {time} are filled in for you.</div>' : '';
-      return `<div class="tf ${on ? 'on' : ''} ${shut ? 'shut' : ''}${quick && isNumeric(f) ? ' num' : ''}" data-key="${esc(key)}"><input type="checkbox" data-sel ${on ? 'checked' : ''} ${shut ? 'disabled' : ''}><div class="fl">${esc(pnTitle(f))}<div class="muted" style="font-weight:400">${esc(f.t === 'pertinentNegative' ? 'unable to obtain: the reason' : '')}${locked ? lockNote() : ''}${unmet ? `<div style="color:#b45309">Only on the run when ${esc(rule.why)}; left out until then.</div>` : ''}</div>${blanks}</div><div>${shut ? '' : inputFor(f, cur ? cur.v : null, key)}</div></div>`;
+      return `<div class="tf ${on ? 'on' : ''} ${shut ? 'shut' : ''}${quick && isNumeric(f) ? ' num' : ''}" data-key="${esc(key)}"><input type="checkbox" data-sel ${on ? 'checked' : ''} ${shut ? 'disabled' : ''}><div class="fl">${esc(pnTitle(f))}${quick && prefix && TREAT_UNITS[f.rel] && ed.items[Number(prefix)] && ed.items[Number(prefix)].kind === 'treatment' ? ` <span class="unit">${TREAT_UNITS[f.rel]}</span>` : ''}<div class="muted" style="font-weight:400">${esc(f.t === 'pertinentNegative' ? 'unable to obtain: the reason' : '')}${locked ? lockNote() : ''}${unmet ? `<div style="color:#b45309">Only on the run when ${esc(rule.why)}; left out until then.</div>` : ''}</div>${blanks}</div><div>${shut ? '' : inputFor(f, cur ? cur.v : null, key)}</div></div>`;
     };
     for (const [sec, fields] of secs) {
       const shown = (q ? fields.filter(f => f.n.toLowerCase().includes(q) || sec.toLowerCase().includes(q)) : fields).filter(f => fieldShown(f.a, ed.fields) || ed.fields[f.a]);
@@ -3484,7 +3485,7 @@
       const setVal = (v) => { const has = v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length); if (has) d.set({ r: d.f.r, t: d.f.t, v, ...(d.f.l ? { l: d.f.l } : {}) }); else d.set(null); box.checked = has; row.classList.toggle('on', has); };
       const inp = row.querySelector('[data-in]');
       if (inp) {
-        inp.addEventListener('change', () => { let v = inp.value; if (d.f.t === 'boolean') v = v === '' ? null : v === 'true'; else if (['date', 'time', 'datetime'].includes(d.f.t)) v = inputToEso(v, d.f.t); setVal(v); });
+        inp.addEventListener('change', () => { let v = inp.value; if (d.f.t === 'boolean') v = v === '' ? null : v === 'true'; else if (['date', 'time', 'datetime'].includes(d.f.t)) v = inputToEso(v, d.f.t); setVal(v); if (ed.quick && !key.includes('|')) quickSettle(); });
         box.addEventListener('change', () => { if (!box.checked) { inp.value = ''; setVal(null); } else if (!inp.value) { box.checked = false; inp.focus(); } });
       }
       const pills = row.querySelector('[data-pills]');
@@ -3548,7 +3549,7 @@
     // an item without its key (a treatment with no treatment picked, an empty vital) cannot be written
     const empty = ed.items.filter(it => !(it.kind === 'vital' || it.kind === 'assessment' ? (it.kind === 'assessment' ? (it.findings || []).length || Object.keys(it.fields).length : Object.keys(it.fields).length) : it.fields[ITEM_KEY[it.kind]]));
     if (empty.length) { alert(`ESO Save: ${empty.length === 1 ? 'one item is' : empty.length + ' items are'} empty (${empty.map(it => ITEM_ONE[it.kind] || it.kind).join(', ')}): pick ${empty.some(it => ITEM_KEY[it.kind]) ? 'what it is' : 'at least one value'}, or remove it.`); return; }
-    const items = ed.items.map(it => { const { _open, _cat, sent, ph, at, ...rest } = it; return rest; });
+    const items = ed.items.map(it => { const { _open, _cat, sent, ph, at, ui, ...rest } = it; return rest; });
     let body = { v: 1, fields: ed.fields, items };
     if (!can('lockTemplates')) { const r = applyLocks(body); body = r.body; }
     if ((ed.desc || '').trim()) body.desc = ed.desc.trim();
@@ -3731,13 +3732,8 @@
   // the scene tab's questions are a patient's: a call canceled before there was one keeps only what is marked `always`
   const withPatient = (qs) => qs.map(q => { if (q.always) return q; const sh = q.show; return { ...q, show: (a) => qPatient(a) && (!sh || sh(a)) }; });
   const SIGNS_ROOT = 'narrative.supportingSignsAndSymptomsEnhanced.signsAndSymptomsEnhanced', PROTOCOLS_ROOT = 'narrative.clinicalImpression.protocolsUsed.items';
-  // how long before the call it started: ESO wants a time, so the answer is that long before the call was dispatched, marked estimated;
-  // or one of ESO's own reasons there is no time
-  const SINCE = [['0', 'Right at the call'], ['30', '30 min before'], ['60', '1 hour'], ['120', '2 hours'], ['240', '4 hours'], ['720', '12 hours'], ['1440', '1 day'], ['4320', '3 days'], ['10080', '1 week']];
-  const WHEN_PN = [['ni', 'Not indicated', 'Not Indicated'], ['unr', 'Patient unresponsive', 'Patient Unresponsive'], ['unk', 'Not known', 'Other Reason']];
   const esoStamp = (ms) => { const d = new Date(ms), p = (n) => String(n).padStart(2, '0'); return `${p(d.getMonth() + 1)}/${p(d.getDate())}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}:00`; };
   function quickCallTime() { const w = phaseWindow(0); const t = w && w[0].hm ? stampFor(w[0].hm, 0) : null; return t || Math.floor(Date.now() / 60000) * 60000; }
-  const whenSet = (v, timeRef, estRef, pnRef) => { const pn = WHEN_PN.find(x => x[0] === v); return pn ? [[pnRef, pn[2]]] : [[timeRef, esoStamp(quickCallTime() - Number(v) * 60000)], [estRef, true]]; };
   // what the main problem tells without asking: where on the body and which system. Filled once, when the problem is picked, and the medic's to change
   const IMPRESSION_PRE = { 'chest pain / discomfort': ['Chest', 'Cardiovascular'], 'shortness of breath': ['Chest', 'Pulmonary'], 'abdominal pain': ['Abdomen', 'GI'], 'altered mental status': ['General/Global', 'CNS/Neuro'],
     'generalized weakness': ['General/Global', 'Global/General'], 'stroke': ['Head', 'CNS/Neuro'], 'seizures without status epilepticus': ['General/Global', 'CNS/Neuro'], 'no complaints or injury/illness noted': ['General/Global', 'Global/General'] };
@@ -3875,16 +3871,13 @@
       { id: 'withChild', q: 'Who is with the child?', opts: [['parent', 'Parent'], ['guardian', 'Guardian'], ['caregiver', 'Caregiver or school'], ['alone', 'No one']], show: (a) => a.age === 'child' },
       { id: 'impression', q: 'What is the main problem?', field: 'PRIMARYIMPRESSIONID',
         top: ['Chest Pain / Discomfort', 'Shortness of breath', 'Abdominal Pain', 'Altered Mental Status', 'Generalized Weakness', 'Syncope / Fainting', 'Injury', 'Stroke', 'No Complaints or Injury/Illness Noted'] },
-      { id: 'complaint', q: 'What does the patient say is wrong? (Chief Complaint)', field: 'CHIEFCOMPLAINT', more: ['secondary', 'Add Secondary Complaint'] },
+      { id: 'complaint', q: 'Chief Complaint', field: 'CHIEFCOMPLAINT', more: ['secondary', 'Add Secondary Complaint'] },
       // ESO wants how long once there is a complaint: the number on the pad, its unit right under it
       { id: 'duration', q: 'How long has it been going on?', field: 'CHIEFCOMPLAINTDURATION', under: 'CHIEFTIMEUNITSOFCOMPLAINTDURATION', top: ['Minutes', 'Hours', 'Days'] },
       { id: 'complaint2', q: 'Secondary complaint', field: 'SECONDARYCOMPLAINT', show: (a) => a.secondary === 'yes' },
       // where it is and the body system: filled from the main problem when that tells it, and only asked otherwise
       { id: 'location', q: 'Where on the body?', field: 'CHIEFCOMPLAINTANATOMICLOCATIONID' },
       { id: 'system', q: 'Which body system?', field: 'CHIEFCOMPLAINTORGANSYSTEMID' },
-      // one answer is the onset and the last known well: the owner's rule, they are the same time
-      { id: 'onset', q: 'When did it start? (last known well)', opts: SINCE.concat(WHEN_PN.map(([k, l]) => [k, l])),
-        set: (v) => whenSet(v, 'COMPLAINTONSETTIME', 'ISCOMPLAINTONSETTIMEESTIMATED', 'ONSETTIMEPERTINENTNEGATIVEID').concat(whenSet(v, 'COMPLAINTLASTKNOWNWELL', 'ISLASTKNOWNWELLESTIMATED', 'LASTKNOWNWELLPERTINENTNEGATIVEID')) },
       { id: 'acuity1', q: 'How sick is the patient when you get to them?', field: 'INITIALPATIENTACUITYID' },
       // The alerts (the owner's design, from the chart he built elsewhere): one question, and each alert opens only what it needs.
       // A stroke is picked by region, because the regions' protocols use different scales (3 and 6: FAST, then LAMS when FAST is
@@ -4152,6 +4145,15 @@
       if (set.length) qk.set[q.id] = set;
       if (miss.length) qk.miss[q.id] = miss;
     }
+    // The onset and the last known well are not asked: they follow how long it has been going on (the owner's rule: the same
+    // time), that long before the call was dispatched, both marked estimated
+    const dq = quickAll().find(x => x.q.id === 'duration'), df = quickField('CHIEFCOMPLAINTDURATION'), du = quickField('CHIEFTIMEUNITSOFCOMPLAINTDURATION');
+    const n = df && ed.fields[df.a] ? Number(ed.fields[df.a].v) : NaN, per = du && ed.fields[du.a] ? { seconds: 1 / 60, minutes: 1, hours: 60, days: 1440, weeks: 10080, months: 43200, years: 525600 }[String(nameOf(du.l, ed.fields[du.a].v)).trim().toLowerCase()] : null;
+    if (dq && quickShown(dq.ph, dq.q) && n > 0 && per) {
+      const at = esoStamp(quickCallTime() - Math.round(n * per) * 60000), set = [];
+      for (const [ref, v] of [['COMPLAINTONSETTIME', at], ['ISCOMPLAINTONSETTIMEESTIMATED', true], ['COMPLAINTLASTKNOWNWELL', at], ['ISLASTKNOWNWELLESTIMATED', true]]) { const t = quickField(ref); if (t) { ed.fields[t.a] = { r: t.r, t: t.t, v }; set.push(t.a); } }
+      if (set.length) qk.set.duration = set;
+    }
   }
   // a question the path no longer reaches loses its answer and what it filled; what is known without asking is answered
   function quickPrune() {
@@ -4302,7 +4304,7 @@
   // what Send writes: the answered fields ESO shows for these answers, and the entries not sent yet
   function quickBody() {
     const fields = {}; for (const [a, f] of Object.entries(ed.fields)) if (fieldShown(a, ed.fields)) fields[a] = f;
-    const items = ed.items.filter(it => !it.sent && !quickEmpty(it) && !utoSet(ed.fields, it.root)).map(it => { const { _open, _cat, sent, ph, alert, ...rest } = it; return rest; });
+    const items = ed.items.filter(it => !it.sent && !quickEmpty(it) && !utoSet(ed.fields, it.root)).map(it => { const { _open, _cat, sent, ph, alert, ui, ...rest } = it; return rest; });
     { // the weight in pounds and in kilograms, the height in feet and inches, in inches and in centimetres: each as ESO's own screen
       // would save it, and each marked an estimate (the owner: it always is)
       const A = ed.quick.ans, put = (ref, v) => { const f = quickField(ref); if (f) fields[f.a] = { r: f.r, t: f.t, v }; }, r1 = (x) => Math.round(x * 10) / 10;
@@ -4324,7 +4326,23 @@
       <div class="body"><div class="qcol">${content}</div></div>${modal}${quickMore()}`;
   }
   // the time of an entry: the stretch it belongs to, the time itself, and a few likely ones to tap
+  // Prior to arrival: the day is a tap (the day of the call, or the day before; once tapped only it stays) and the time is
+  // punched on the pad, four digits. Nothing is assumed: the entry has no time until both are in.
+  function quickPtaBlock(it) {
+    const ui = it.ui || {}, t = ui.ptaT || '', d0 = callDay(), today = isToday(d0);
+    const lab = (n) => { const x = new Date(d0); x.setDate(x.getDate() - n); return `${n ? (today ? 'Yesterday' : 'Day before') : (today ? 'Today' : 'Day of call')} ${String(x.getMonth() + 1).padStart(2, '0')}/${String(x.getDate()).padStart(2, '0')}`; };
+    const days = [0, 1].filter(n => ui.ptaD === undefined || ui.ptaD === n);
+    return `<div class="qtime" data-qtimeblock data-pta="${ed.items.indexOf(it)}"><span style="font-weight:700">Prior to arrival: when?</span><span data-ptashow style="font-variant-numeric:tabular-nums;letter-spacing:1px;font-weight:700;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:4px 10px">${esc(t.slice(0, 2).padEnd(2, '_'))}:${esc(t.slice(2).padEnd(2, '_'))}</span>
+      ${days.map(n => `<button type="button" class="bub ${ui.ptaD === n ? 'on' : ''}" data-ptaday="${n}" style="padding:8px 14px;min-height:40px">${lab(n)}</button>`).join('')}
+      <div class="npad" data-ptapad>${'1234567890'.split('').map(x => `<button type="button" data-ptak="${x}">${x}</button>`).join('')}<button type="button" class="fn" data-ptak="back" title="Delete the last digit">←</button><button type="button" class="fn" data-ptak="clear" title="Clear">C</button></div>${it.at ? '' : '<span style="color:#b91c1c;font-weight:700" data-needtime>Pick the day and the time</span>'}</div>`;
+  }
+  function quickPtaSet(it) {
+    const ui = it.ui || {}, t = ui.ptaT || '';
+    if (ui.ptaD === undefined || t.length !== 4) { it.at = null; return; }
+    const d = callDay(); d.setDate(d.getDate() - ui.ptaD); d.setHours(Number(t.slice(0, 2)), Number(t.slice(2)), 0, 0); it.at = d.getTime();
+  }
   function quickTimeBlock(it) {
+    if (it.kind === 'treatment' && !it.sent && it.fields.priorToArrival && (it.fields.priorToArrival.v === true || it.fields.priorToArrival.v === 'true')) return quickPtaBlock(it);
     const w = phaseWindow(it.ph), parts = it.sent ? null : quickWhen(it.at || null, `data-witem="${ed.items.indexOf(it)}"`, { time: false, pi: it.ph });
     return `<div class="qtime" data-qtimeblock>${w ? `<span class="muted" style="font-weight:700" data-qwindow>${esc(w[0].label)} ${esc(w[0].hm || '--:--')} → ${esc(w[1].label)} ${esc(w[1].hm || '--:--')}</span>` : ''}<label style="font-weight:700">Time <input type="text" data-itemtime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time, as ESO shows it: 13:23" style="width:92px;text-align:center" class="${it.at ? '' : 'need'}" value="${esc(hhmm(it.at))}" ${it.sent ? 'disabled' : ''}></label>${it.at || it.sent ? '' : '<span style="color:#b91c1c;font-weight:700" data-needtime>Pick the time</span>'}</div>${parts ? `<div class="qtime">${parts}</div>` : ''}`;
   }
@@ -4350,6 +4368,26 @@
   // measure or a route the abbreviation ESO itself puts in brackets, a protocol without its "Medical-". The whole name is in More
   // and on the bubble's tooltip.
   const TREAT_ABBR = /^flowchartTreatments\.treatments\.(measure|doseUnitId|route|routeId)$/;
+  // The owner's rules for a treatment's form (2026-12-04), meant for every treatment: a list never shows More alone (its likely
+  // choices come first: those named here, else the first of ESO's own list); a number says what it is measured in; a site that
+  // comes as a left and a right is picked as the side and then the place.
+  const LIST_TOPS = [
+    [/^SL\.IVTHERAPYSIZE$/i, ['24 ga', '22 ga', '20 ga', '18 ga', '16 ga', '14 ga']],
+    [/^SL\.OXYGENDEVICE$/i, ['Nasal Cannula (NC)', 'Non Re-breather Mask (NRB)', 'Bag Valve Mask (BVM)', 'Simple Face Mask (SFM)', 'Nebulizer', 'CPAP', 'Blow-By', 'Pediatric Nasal Cannula']],
+    [/^SL\.FLUID/i, [/saline lock/i, /^(?!.*cold).*normal saline/i, /\bD10\b/i, /\bD5W\b/i, /lactated|^LR\b/i]], // ESO's own names for the fluids have not been seen yet
+  ];
+  // the allergies offered before any have been picked here, after No known allergies: the common ones, each found in ESO's list
+  // by its plainest name (ESO's list of 1145 has not been seen by name)
+  const ALLERGY_TOPS = [/^penicillin/i, /^sulfa|^sulfonamide/i, /^codeine/i, /^morphine/i, /^aspirin/i, /^latex/i, /^iodine|contrast/i, /^ibuprofen|^nsaid/i, /^amoxicillin/i, /shellfish/i, /^peanut/i];
+  const SITE_TOPS = ['Forearm', 'Hand', 'Femoral', 'Lower Extremity', 'Port-a-Cath'];
+  const TREAT_UNITS = { totalFluid: 'mL', flowRate: 'L/min', lpm: 'L/min', fiO2: '%', measuredFiO2: '%', peep: 'cmH2O', pressure: 'cmH2O', vt: 'mL', ibwLbs: 'lb', ibwKgs: 'kg' };
+  const SIDED = /^(.*?)\s*-\s*(Left|Right)(?:\s+IV)?$/i;
+  const sideOf = (e) => { const m = SIDED.exec(String(e.n).trim()); return m ? { base: m[1].trim(), side: m[2][0].toUpperCase() + m[2].slice(1).toLowerCase() } : null; };
+  const itemOfKey = (key) => (key && key.includes('|') && ed ? ed.items[Number(key.split('|')[0])] : null);
+  // the day of the call (the day it was dispatched), midnight; today where the run has no day yet
+  function callDay() { const D = (currentRun() || {}).dates || {}, m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(D.dispatchedDate || D.onSceneDate || ''); const n = new Date(); return m ? new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])) : new Date(n.getFullYear(), n.getMonth(), n.getDate()); }
+  const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const isToday = (d) => ymd(d) === ymd(new Date());
   const TREAT_TOPS = {
     measure: ['mg', 'mcg', 'gms', 'ml', 'l', 'units', 'meq', 'puffs', 'mdi', 'gtts', 'lpm [gas]', 'mg/kg', 'mcg/kg', 'mcg/min', 'mcg/kg/min', 'ml/hr'],
     route: ['iv', 'io', 'im', 'oral', 'po', 'sublingual', 'sl', 'intranasal', 'in', 'inhalation', 'nebulizer', 'subcutaneous', 'sq', 'nasal cannula', 'non-rebreather mask', 'et', 'auto injector', 'rectal', 'topical'],
@@ -4377,6 +4415,7 @@
   }
   // a likely choice, named loosely (ESO's lists are not the same everywhere): the name itself, its short name, or how it begins
   function quickTopFind(f, entries, name) {
+    if (name instanceof RegExp) return entries.filter(e => name.test(String(e.n).trim())).sort((x, y) => String(x.n).trim().length - String(y.n).trim().length)[0] || null; // the plainest name that fits
     const n = String(name).trim().toLowerCase(), nm = (e) => String(e.n).trim().toLowerCase();
     return entries.find(e => nm(e) === n) || entries.find(e => quickShort(f, e).toLowerCase() === n) || (n.length >= 4 ? entries.find(e => nm(e).startsWith(n)) : null) || null;
   }
@@ -4476,7 +4515,10 @@
     // a short list, and the measures and routes of a medication, are all bubbles: the likely ones first
     if (entries.length <= BUBBLES || TREAT_ABBR.test(f.a)) return { all: true, list: [...new Set(ranked.concat(entries))] };
     const none = noneOf(f.l);
-    return { all: false, list: [...new Set((none && entries.includes(none) ? [none] : []).concat(ranked))].slice(0, BUBBLES) };
+    let list = [...new Set((none && entries.includes(none) ? [none] : []).concat(ranked))].slice(0, BUBBLES);
+    // in an entry's window a list never shows More alone: with too little known to be likely, the first of ESO's own list
+    if (key && String(key).includes('|') && list.length < 3) list = [...new Set(list.concat(entries))].slice(0, 8);
+    return { all: false, list };
   }
   const quickBub = (f, e, on, attr) => { const sh = quickShort(f, e); return `<button type="button" ${attr}="${esc(e.id)}" class="bub ${on ? 'on' : ''}"${sh !== String(e.n).trim() ? ` title="${esc(String(e.n).trim())}"` : ''}>${esc(sh)}</button>`; };
   // the crew of the open run by name: ESO's crew row carries the person's id, the agency's own list of people has the name
@@ -4486,15 +4528,28 @@
   }
   const quickTopNames = (f) => {
     if (TREAT_ABBR.test(f.a)) return TREAT_TOPS[/measure|doseUnit/i.test(f.a) ? 'measure' : 'route'];
+    { const lt = LIST_TOPS.find(([re]) => re.test(f.l || '')); if (lt) return lt[1]; }
     if (f.r === 'SIGNSANDSYMPTOMSENHANCEDSIGNID') return SIGN_TOPS;
     if (f.r === 'PROTOCOLSUSEDPROTOCOLSUSEDID') return PROTOCOL_TOPS;
     const byRoot = { 'patient.patientMedicalHistories': CHIP_GROUPS.history, 'patient.patientMedications': CHIP_GROUPS.meds, 'patient.patientAllergies': CHIP_GROUPS.allergies }[f.i];
-    if (byRoot && f.a === f.i + '.itemId') return byRoot.chips.map(c => c[1]).filter(Boolean);
+    if (byRoot && f.a === f.i + '.itemId') return byRoot.chips.map(c => c[1]).filter(Boolean).concat(byRoot === CHIP_GROUPS.allergies ? ALLERGY_TOPS : []);
     for (const g of Object.values(CHIP_GROUPS)) if (g.field && g.field === f.r) return (g.chips || []).map(c => c[1]).filter(Boolean);
     for (const r of Object.values(SINGLE_ROWS)) if (r.ref === f.r) return r.items.map(x => x[1]);
     return [];
   };
   const isNumeric = (f) => f.t === 'number' || f.t === 'integer' || !!(f.c && f.c.numberRange) || (f.t === 'string' && f.i === 'vitals.vitalSigns' && !/notes|comment/i.test(f.a));
+  // A site that ESO lists as "Forearm-Left", "Forearm-Right"...: Left or Right first, then the place (the likely ones, More for
+  // the rest and for the few with no side). Either can be tapped first; the choice is made when both are.
+  function quickSided(f, entries, val, key) {
+    const it = itemOfKey(key), st = (((it.ui || {}).side) || {})[f.rel] || {};
+    const curE = val === '' ? null : entries.find(e => String(e.id) === String(val)), cur = curE ? sideOf(curE) : null;
+    const side = cur ? cur.side : (curE ? '' : st.s || ''), base = cur ? cur.base : (curE ? '' : st.b || '');
+    const bases = [...new Set(entries.map(sideOf).filter(Boolean).map(x => x.base))];
+    const tops = SITE_TOPS.map(t => bases.find(b => b.toLowerCase() === t.toLowerCase())).filter(Boolean);
+    const shown = (tops.length >= 3 ? tops : bases.slice(0, 6)).concat(base && !(tops.length >= 3 ? tops : bases.slice(0, 6)).includes(base) ? [base] : []);
+    return `<div class="sided" data-sided style="display:flex;flex-direction:column;gap:8px"><div style="display:flex;gap:8px;align-items:center">${['Left', 'Right'].map(x => `<button type="button" class="bub ${side === x ? 'on' : ''}" data-side="${x}">${x}</button>`).join('')}${side ? '' : '<span class="muted" style="font-weight:700">Left or right?</span>'}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">${shown.map(b => `<button type="button" class="bub ${base === b ? 'on' : ''}" data-sbase="${esc(b)}">${esc(b)}</button>`).join('')}${curE && !cur ? `<button type="button" class="bub on" data-sclear>${esc(String(curE.n).trim())}</button>` : ''}<button type="button" class="bub more" data-more>More…</button></div></div>`;
+  }
   function quickInputFor(f, v, key, top, max) {
     const val = v == null ? '' : v;
     if (f.t === 'boolean') { const cur = val === true || val === 'true' ? 'true' : val === false || val === 'false' ? 'false' : ''; return `<div class="pills" data-pills="one" style="display:flex;gap:8px">${[['true', 'Yes'], ['false', 'No']].map(([id, n]) => `<button type="button" data-pill="${id}" class="bub ${cur === id ? 'on' : ''}">${n}</button>`).join('')}</div>`; }
@@ -4505,6 +4560,7 @@
     }
     if (f.l && ['singleselect', 'multiselect', 'pertinentNegative'].includes(f.t)) {
       const entries = entriesFor(f, key), multi = f.t === 'multiselect';
+      if (!multi && itemOfKey(key) && entries.filter(sideOf).length >= 4) return quickSided(f, entries, val, key);
       const arr = val === '' ? [] : (Array.isArray(val) ? val : [val]); const on = (id) => arr.map(String).includes(String(id));
       const bub = (e) => quickBub(f, e, on(e.id), 'data-pill');
       const wrap = (inner) => `<div class="pills" data-pills="${multi ? 'multi' : 'one'}" style="display:flex;flex-wrap:wrap;gap:8px">${inner}</div>`;
@@ -4517,7 +4573,10 @@
     if (f.t === 'datetime' || f.t === 'time') {
       const cur = esoToInput(val, f.t); const d = f.t === 'datetime' ? cur.slice(0, 10) : '', hm = (f.t === 'datetime' ? cur.slice(11, 16) : cur.slice(0, 5));
       if (!f.i && ed && ed.quick) { const w = quickWhen(f.t === 'datetime' ? stampMs(val) : (hm ? whenStamp(hm, whenRows()) : null), `data-wfield="${f.t}"`, { hidden: cur }); if (w) return w; }
-      return `<div class="dt24" data-dt24="${f.t}" style="display:flex;gap:8px;align-items:center;justify-content:${f.i ? 'flex-end' : 'flex-start'}"><input type="hidden" data-in value="${esc(cur)}">${f.t === 'datetime' ? `<input type="date" data-dtdate value="${esc(d)}" style="width:auto">` : ''}<input type="text" data-dttime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time: 13:23" value="${esc(hm)}" style="width:92px;flex:0 0 92px;text-align:center"></div>`;
+      const eit = itemOfKey(key), stop = !!eit && f.rel === 'stopTime', cont = stop && !!(eit.ui && eit.ui.cont);
+      // still running when care was handed over: said, so no stop time is made up for it
+      if (cont) return `<div data-contwrap style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="bub on" data-cont>Continuous</button><span class="muted">Still going when you handed the patient over: no stop time.</span></div>`;
+      return `<div class="dt24" data-dt24="${f.t}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:${f.i ? 'flex-end' : 'flex-start'}"><input type="hidden" data-in value="${esc(cur)}">${stop ? '<button type="button" class="bub" data-cont style="padding:8px 14px;min-height:40px" title="Still going when you handed the patient over">Continuous</button>' : ''}${eit && f.t === 'datetime' ? `<button type="button" class="bub ${d && d === ymd(callDay()) ? 'on' : ''}" data-dttoday="${ymd(callDay())}" style="padding:8px 14px;min-height:40px">${isToday(callDay()) ? 'Today' : 'Day of call'}</button>` : ''}${f.t === 'datetime' ? `<input type="date" data-dtdate value="${esc(d)}" style="width:auto">` : ''}<input type="text" data-dttime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time: 13:23" value="${esc(hm)}" style="width:92px;flex:0 0 92px;text-align:center"></div>`;
     }
     if (isNumeric(f)) {
       const lim = quickLimit(f);
@@ -4754,11 +4813,22 @@
     const usable = members.map(m => treatField(it, m)).filter(m => m.rel !== key && tappable(m) && !/Date$|softDeleted/.test(m.rel));
     const pickOf = (rels) => rels.map(rel => usable.find(m => m.rel === rel)).filter(Boolean);
     const general = pickOf(TREAT_GENERAL);
+    // Not performed and Prior to arrival are a tap each at the top, as on ESO's own form. Not performed (it was called for and
+    // not done) leaves only why and the comments; prior to arrival (done before the crew got there) asks its own day and time.
+    const FLAGS = ['pertinentNegative', 'pertinentNegativeReasons', 'priorToArrival'];
+    const flag = (rel) => members.find(m => m.rel === rel && m.t === 'boolean'), isOn = (rel) => !!(F[rel] && (F[rel].v === true || F[rel].v === 'true'));
+    const flagBtn = (rel, label, title) => flag(rel) ? `<button type="button" class="bub ${isOn(rel) ? 'on' : ''}" data-tflag="${rel}" data-ti="${i}" ${small} title="${esc(title)}">${label}</button>` : '';
+    const flags = `${flagBtn('pertinentNegative', 'Not performed', 'It was called for and was not done: say why')}${isOn('pertinentNegative') ? '' : flagBtn('priorToArrival', 'Prior to arrival', 'Done before you got to the patient, by someone else')}`;
+    const head = `<div class="qtime"><span class="muted" style="font-weight:700">${esc(cat)}</span><button type="button" class="bub on" data-treatcat="${esc(cat)}" ${small} title="Tap to change it">${esc(cur.n)}</button><span style="flex:1"></span>${flags}</div>`;
+    if (isOn('pertinentNegative')) {
+      const why = usable.find(m => m.rel === 'pertinentNegativeReasons'), com = usable.find(m => m.rel === 'comments');
+      return `${head}<div class="muted" style="padding:8px 0">Not performed: why it was not done, and anything to add. Nothing else is written for it.</div>${[why, com].filter(Boolean).map(m => fieldRow(m, F[m.rel], String(i))).join('')}`;
+    }
     let first, other;
     if (Array.isArray(cur.ff)) {
       // ESO's own word on what this treatment's form shows
       const want = new Set(cur.ff.flatMap(k => k === 'dose' ? TREAT_FORMS.med : k === 'rate' ? [cur.ff.includes('ventilator') ? 'ventilatorRate' : 'pacingRate'] : [k]).concat(Object.keys(cur.ls || {})));
-      const mine = usable.filter(m => want.has(m.rel) && !general.includes(m));
+      const mine = usable.filter(m => want.has(m.rel) && !general.includes(m) && !FLAGS.includes(m.rel));
       first = mine.slice(0, TREAT_FIRST); other = mine.slice(TREAT_FIRST);
     } else {
       first = pickOf(TREAT_FORMS[cat === 'Medication' ? 'med' : String(cur.n).trim().toLowerCase() === 'cpap' ? 'cpap' : 'proc']);
@@ -4768,7 +4838,7 @@
     const used = new Set();
     const sections = TREAT_GROUPS.map(([name, re]) => { const ms = other.filter(m => !used.has(m) && re.test(m.rel)); ms.forEach(m => used.add(m)); return [name, ms]; }).filter(([, ms]) => ms.length);
     const open = mod.tgroup || null;
-    return `<div class="qtime"><span class="muted" style="font-weight:700">${esc(cat)}</span><button type="button" class="bub on" data-treatcat="${esc(cat)}" ${small} title="Tap to change it">${esc(cur.n)}</button></div>
+    return `${head}
       ${first.map(row).join('')}${general.map(row).join('')}
       ${sections.length ? `<div class="qa" style="padding:12px 0 4px" data-treatmore><span class="muted" style="font-weight:700;align-self:center">More about it:</span>${sections.map(([name, ms]) => { const n = ms.filter(m => F[m.rel]).length; return `<button type="button" class="bub ${open === name ? 'on' : ''}" data-tgroup="${esc(name)}" ${small}>${esc(name)}${n ? ` (${n})` : ''}</button>`; }).join('')}</div>` : ''}
       ${sections.filter(([name]) => name === open).map(([name, ms]) => `<div class="vg"><h4>${esc(name)}</h4><div>${ms.map(row).join('')}</div></div>`).join('')}`;
@@ -4900,7 +4970,7 @@
   const VITAL_READ = /^(bloodPressure\.(bloodPressureSystolic|bloodPressureDiastolic|shockIndex)|pulse\.pulseRate|respiration\.respirationRate|etCO2SPO2CO\.(spO2|etCO2\w*|co|coDecimal)|glucoseAndTemp\.(glucose|temperature[FC])|revisedTraumaScore\.\w+)$/;
   function quickNewItem(root, from) {
     const qk = ed.quick, kind = catalog.items[root]; const A = AX();
-    const it = from ? (() => { const { sent, src, _open, _cat, alert, ...rest } = JSON.parse(JSON.stringify(from)); return rest; })()
+    const it = from ? (() => { const { sent, src, _open, _cat, alert, ui, ...rest } = JSON.parse(JSON.stringify(from)); return rest; })()
       : { root, kind, r: rootRef(root), t: rootType(kind), fields: {}, findings: kind === 'assessment' && A ? A.top.map(id => ({ loc: id, id: 'No_Abnormalities' })) : [] };
     // a vital copied from another keeps how it was taken and what was observed, never the numbers read off the patient: they
     // are almost always different, and an old one left in would be glanced over. A pain of 0 stays; any other is asked again.
@@ -4948,7 +5018,7 @@
       // a measurement marked unable to obtain is done too
       const covered = !!it && it.kind === 'vital' && memberFields(it.root).some(p => isPN(p) && it.fields[p.rel] && pnSpec(p) && pnSpec(p)[2].test(d.f.rel || ''));
       const typed = typedIn(row);
-      set(row, covered || (typed.length ? typed.some(i => i.value.trim() !== '') : !!d.get()));
+      set(row, covered || !!row.querySelector('[data-contwrap]') || (typed.length ? typed.some(i => i.value.trim() !== '') : !!d.get()));
     });
   }
   // to ESO's CAD Import: the form is put away (kept as it is) and the medic is taken to the button; pressing it is theirs
@@ -5079,6 +5149,44 @@
       const hm = hm24(t.value); if (t.value.trim() && !hm) { t.value = hhmm(it.at); return; } // not a time: what was there stays
       it.at = hm ? stampFor(hm, it.ph) : null; { const r = whenRowOf(whenRows(), it.at); if (r && r.L !== null) it.ph = r.pi; } renderEditor(); // an entry belongs to the part of the call its time is in
     }));
+    // a treatment's taps: not performed, prior to arrival (its day and its time), a continuous stop time, today, a site by its side
+    const uiOf = (it) => (it.ui = it.ui || {});
+    W.querySelectorAll('[data-tflag]').forEach(b => b.addEventListener('click', () => {
+      const it = ed.items[Number(b.dataset.ti)], rel = b.dataset.tflag; if (!it || it.sent) return;
+      const m = memberFields(it.root).find(x => x.rel === rel); if (!m) return;
+      const on = !(it.fields[rel] && (it.fields[rel].v === true || it.fields[rel].v === 'true'));
+      if (on) it.fields[rel] = { r: m.r, t: m.t, v: true }; else delete it.fields[rel];
+      if (rel === 'pertinentNegative') { if (on) { for (const k of Object.keys(it.fields)) if (![ITEM_KEY.treatment, 'pertinentNegative', 'provider', 'comments'].includes(k)) delete it.fields[k]; delete it.ui; } else delete it.fields.pertinentNegativeReasons; }
+      if (rel === 'priorToArrival') { const ui = uiOf(it); delete ui.ptaD; delete ui.ptaT; it.at = on ? null : quickDefaultAt(it.ph); }
+      renderEditor();
+    }));
+    W.querySelectorAll('[data-pta]').forEach(box => {
+      const it = ed.items[Number(box.dataset.pta)]; if (!it) return;
+      box.querySelectorAll('[data-ptaday]').forEach(b => b.addEventListener('click', () => { const ui = uiOf(it), n = Number(b.dataset.ptaday); if (ui.ptaD === n) delete ui.ptaD; else ui.ptaD = n; quickPtaSet(it); renderEditor(); }));
+      box.querySelectorAll('[data-ptak]').forEach(b => b.addEventListener('click', () => {
+        const ui = uiOf(it), k = b.dataset.ptak, cur = ui.ptaT || '';
+        const next = k === 'clear' ? '' : k === 'back' ? cur.slice(0, -1) : cur.length >= 4 ? cur : cur + k;
+        // only what can still be a time: hours to 23, minutes to 59
+        if (/^\d+$/.test(next) && (Number(next[0]) > 2 || (next.length >= 2 && Number(next.slice(0, 2)) > 23) || (next.length >= 3 && Number(next[2]) > 5))) return;
+        ui.ptaT = next; quickPtaSet(it); renderEditor();
+      }));
+    });
+    W.querySelectorAll('[data-cont]').forEach(b => b.addEventListener('click', () => { const row = b.closest('.tf[data-key]'), it = row && itemOfKey(row.dataset.key); if (!it) return; const ui = uiOf(it); if (ui.cont) delete ui.cont; else { ui.cont = true; delete it.fields.stopTime; } renderEditor(); }));
+    W.querySelectorAll('[data-dttoday]').forEach(b => b.addEventListener('click', () => { const dEl = b.parentElement.querySelector('[data-dtdate]'); if (!dEl) return; dEl.value = dEl.value === b.dataset.dttoday ? '' : b.dataset.dttoday; dEl.dispatchEvent(new Event('change', { bubbles: true })); b.classList.toggle('on', !!dEl.value); }));
+    W.querySelectorAll('[data-sided]').forEach(box => {
+      const row = box.closest('.tf[data-key]'), key = row && row.dataset.key, it = itemOfKey(key), d = key && fieldDef(key); if (!it || !d) return;
+      const entries = entriesFor(d.f, key), rel = d.f.rel;
+      const state = () => { const cur = d.get(), e = cur ? entries.find(x => String(x.id) === String(cur.v)) : null, sd = e ? sideOf(e) : null, st = ((it.ui || {}).side || {})[rel] || {}; return sd ? { s: sd.side, b: sd.base } : { s: st.s || '', b: st.b || '' }; };
+      const put = (s, b) => {
+        const ui = uiOf(it); (ui.side = ui.side || {})[rel] = { s, b };
+        const e = s && b ? entries.find(x => { const sd = sideOf(x); return sd && sd.side === s && sd.base === b; }) : null;
+        if (e) { d.set({ r: d.f.r, t: d.f.t, v: e.id, ...(d.f.l ? { l: d.f.l } : {}) }); quickPicked(d.f, e.id, key); } else d.set(null);
+        renderEditor();
+      };
+      box.querySelectorAll('[data-side]').forEach(b => b.addEventListener('click', () => { const st = state(); put(st.s === b.dataset.side ? '' : b.dataset.side, st.b); }));
+      box.querySelectorAll('[data-sbase]').forEach(b => b.addEventListener('click', () => { const st = state(); put(st.s, st.b === b.dataset.sbase ? '' : b.dataset.sbase); }));
+      box.querySelectorAll('[data-sclear]').forEach(b => b.addEventListener('click', () => put('', '')));
+    });
     // a list of sentences: opened, picked from, closed (an AI part closed opens the next one not done yet)
     W.querySelectorAll('[data-plopen]').forEach(b => b.addEventListener('click', () => { qk.plOpen = qOf(b).id; renderEditor(); }));
     W.querySelectorAll('[data-pldone]').forEach(b => b.addEventListener('click', () => { const q = qOf(b), nxt = q.ai ? quickQs(qk.step).find(x => x.ai && x !== q && !quickAnswered(x)) : null; qk.plOpen = nxt ? nxt.id : null; renderEditor(); }));
@@ -5132,7 +5240,7 @@
       else if (act === 'send') { quickCloseItem(true); quickSend(); }
       else if (act === 'astpl') {
         quickCloseItem(true);
-        const items = ed.items.filter(it => !quickEmpty(it)).map(it => { const { _open, _cat, sent, src, ph, at, alert, ...rest } = it; return rest; });
+        const items = ed.items.filter(it => !quickEmpty(it)).map(it => { const { _open, _cat, sent, src, ph, at, alert, ui, ...rest } = it; return rest; });
         if (!Object.keys(ed.fields).length && !items.length) { alert('ESO Save: there is nothing on the form yet to make a template from.'); return; }
         await quickSave();
         startEditor({ id: null, name: '', share: 'private', body: { v: 1, fields: JSON.parse(JSON.stringify(ed.fields)), items: JSON.parse(JSON.stringify(items)) }, _note: `Made from the Quick PCR for ${qk.incident || 'this run'}. Agency-locked fields are left out when it is saved. Untick or remove what should not be in it.` });
