@@ -317,9 +317,13 @@ to bad signal or a hung page.
   on the review. The review is what is left to do (there is no list of what was answered; the
   answers are still kept as facts for the narrative). **Ambulance necessity** is there for a
   transported patient: opened, it is a list of sentences to tap, all that apply, one list for a
-  911 call and one for a transfer, written from what Medicare and Illinois' certification ask
-  for, each with its key words larger and in blue so the one that fits is seen at a glance;
-  closed again it shows only what was picked. **For the AI narrative** (the writer itself is
+  911 call (what Medicare counts as needing an ambulance) and one for a transfer (the thirteen
+  reasons of Illinois' Physician Certification Statement, HFS 2270), each with its key words
+  larger and in blue so the one that fits is seen at a glance; closed again it shows only what
+  was picked. On a transfer what is picked is written to ESO's **Justification for Transfer**,
+  by short names with commas between (ESO's box holds 255 characters; whole reasons only), and
+  the card says what will be written; the review also asks the **reason for the transfer** from
+  ESO's own list, the ten likeliest as bubbles under shorter words, the rest behind More. **For the AI narrative** (the writer itself is
   not built yet) the review asks what happened in each part of the call the same way (on the
   way to the scene, on scene, during transport, at drop-off, each with "Nothing noteworthy
   happened in this timeframe" and a box for what no sentence says); each part is wanted,

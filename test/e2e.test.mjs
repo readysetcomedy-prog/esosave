@@ -3346,6 +3346,18 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.equal(await tw(nq('[data-plk="emerg"] .kw')), 'Emergency');
   await twClick(nq('[data-plk="emerg"]')); await twClick(nq('[data-plk="stretcher"]')); await twClick(nq('[data-pldone]'));
   await waitFor(async () => JSON.stringify((await draft())?.ans?.necessity?.p) === '["emerg","stretcher"]' && (await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qq[data-q="necessity"] [data-plk]').length)) === 2, { label: 'closed again, showing what was picked' });
+  // a transfer: the reasons are the certification's own (HFS 2270), what is picked is ESO's Justification for Transfer by its short
+  // names, and why the transfer is asked from ESO's list, the likely ones under shorter words
+  await twClick('[data-step="0"]'); await bub('type', 'Hospital to hospital'); await twClick('[data-step="5"]');
+  await waitFor(() => twHas('.qq[data-q="ifReason"]'), { label: 'a transfer: its reason is asked' });
+  assert.deepEqual(await bubs('ifReason'), ['Return Home', 'Extended Care', 'Cardiac', 'Neuro', 'Surgical', 'Medical Specialty', 'Psych', 'Diagnostic', 'Rehab', 'Dialysis', 'More…']);
+  await twClick(nq('[data-plopen]'));
+  assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qq[data-q="necessity"] [data-plk]').length), 17);
+  await twClick(nq('[data-plk="bed"]')); await twClick(nq('[data-plk="oxygen"]')); await twClick(nq('[data-pldone]'));
+  await waitFor(async () => /Justification for Transfer: Bed confined, Oxygen$/.test((await tw(nq('[data-plnote]'))) || ''), { label: 'what goes to ESO, said on the card' });
+  await twClick(nq('[data-plk="bed"]')); await twClick(nq('[data-plk="oxygen"]'));
+  await twClick('[data-step="0"]'); await bub('type', '911 call'); await twClick('[data-step="5"]');
+  await waitFor(async () => !(await twHas('.qq[data-q="ifReason"]')) && JSON.stringify((await draft())?.ans?.necessity?.p) === '["emerg","stretcher"]', { label: 'a 911 call again' });
   // for the AI narrative: what happened in each part of the call, wanted unless the medic says the AI writer is not used
   const aq = (id, sel) => `.qq[data-q="nar:${id}"] ` + sel;
   assert.deepEqual((await asked()).filter(x => /^nar:/.test(x)), ['nar:toScene', 'nar:scene', 'nar:ride', 'nar:drop']);

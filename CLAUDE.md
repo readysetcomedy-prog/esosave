@@ -176,10 +176,14 @@ The owner's rulings of 2026-12-04 (second round). A list of sentences to tap is 
 is `{ p: [keys], t: typed }`; `qk.plOpen` is the one that is open). `NARR.ride` and `NARR.drop`
 are the owner's own sentences, read off a picture of his PCR software (rmedems.com; the top of
 his transport list was off the picture); `NARR.toScene` and `NARR.scene` are ours until his are in
-hand, and so is the wording of `NECESSITY` (from Medicare's rule and Illinois' HFS 2270; neither
-form's check boxes were read). The AI parts are `need` and `keep` (not pruned when put away by
-`aiOff`, a `check:` question); nothing blocks Send to ESO. Ambulance necessity writes no ESO
-field yet (ESO has `billing.medicalNecessities`, a `multiselectWithData` never written by us).
+hand. `NECESSITY.transfer` is the thirteen items of Illinois' HFS 2270 (R-08-24, read from the
+form the owner sent), each `[key, sentence, short name]`; `NECESSITY.e911` is our wording. The AI parts are `need` and `keep` (not pruned when put away by
+`aiOff`, a `check:` question); nothing blocks Send to ESO. On a transfer the picks are written to `billing.transport.justificationForTransfer`
+(`quickJustification`: short names, comma between, ESO's limit of 255 kept; the owner means to
+add what the PCS itself says once the AI reads it) and `ifReason` asks ESO's Interfacility
+Transfer or Medical Transport Reason (`QUICK_SHORT` gives a list's bubbles shorter words). ESO
+marked both Required on his transfer (capture of 2026-12-04). `billing.medicalNecessities`
+(`multiselectWithData`) is still never written.
 The review no longer lists the answers (`quickFacts` is still kept in the draft). `under:` on a
 field question draws a second field beneath it in the same card (the duration and its unit).
 `VITAL_READ` is what a copied vital drops. Only `AI_NUDGE` boxes carry a hint.

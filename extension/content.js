@@ -3789,19 +3789,26 @@
   // the keys, so a sentence can be reworded. 'none' stands alone.
   // Why an ambulance was needed. For a 911 call: what Medicare counts as an emergency needing an ambulance. For a transfer: what
   // Medicare's rule for a non-emergency (42 CFR 410.40: bed-confined in all three ways, or a condition that needs an ambulance
-  // whatever the bed) and Illinois' certification (HFS 2270: stretcher with medical supervision, equipment, drugs or oxygen) ask.
-  // The wording is ours: neither form's own check boxes were read.
+  // whatever the bed) asks is what Illinois' certification lists (below). The 911 wording is ours.
   const NECESSITY = {
     e911: [['emerg', '**Emergency**: a sudden illness or injury that needed care right away.'], ['monitor', 'Needed **monitoring** by a trained crew on the way (heart monitor, repeat vitals).'], ['oxygen', 'Needed **oxygen** or help with the airway.'],
       ['iv', 'Needed an **IV** or a **medication** on the way.'], ['stretcher', '**Could not walk or sit up** safely: had to be moved by **stretcher**.'], ['ams', '**Altered mental status** or **unconscious**: could not safely go any other way.'],
       ['chest', '**Chest pain** or a possible **heart** problem.'], ['breath', '**Trouble breathing**.'], ['stroke', 'Signs of a **stroke** or a **seizure**.'], ['bleed', '**Bleeding** that had to be controlled.'],
       ['immob', 'Possible **fracture** or spinal injury: needed **immobilization**.'], ['pain', 'Severe **pain**: needed positioning or pain control.'], ['shock', 'Signs of **shock** or unstable vital signs.'],
       ['psych', '**Danger to self or others**: needed supervision or **restraint**.'], ['bed', '**Bed-confined** before and after the transport.']],
-    transfer: [['bed', '**Bed-confined**: cannot get up without help, cannot walk, and cannot sit in a chair or wheelchair.'], ['upright', 'Cannot **sit upright** or stay safely in a wheelchair (contractures, weakness, poor trunk control).'],
-      ['oxygen', 'Needs **oxygen** given and adjusted by the crew.'], ['monitor', 'Needs **heart monitoring** or close watching of vital signs on the way.'], ['iv', 'Needs an **IV** running or a **medication** given on the way.'],
-      ['airway', 'Needs **airway** care: suctioning, a ventilator or a tracheostomy.'], ['psych', 'Needs **restraints**, or is a **danger to self or others** (flight risk, psychiatric hold).'], ['iso', 'Needs **isolation** precautions.'],
-      ['ortho', 'Unhealed **fracture** or an orthopedic device: must be moved and positioned by a trained crew.'], ['wound', '**Wounds** (pressure sores on the back or buttocks) that prevent sitting.'], ['pain', 'Severe **pain** with movement: needs special positioning.'],
-      ['size', '**Size or weight** needs extra crew or equipment.'], ['ams', '**Confused or sedated**: cannot follow directions, needs trained supervision.'], ['higher', 'Going for a **higher level of care**, or a service the sending facility does not have.']],
+    // a transfer: the reasons of Illinois' Physician Certification Statement for ambulance transport (HFS 2270, R-08-24, "Medical
+    // necessity for ambulance", items 1 to 13, read from the form itself), each with the short name that goes into ESO's
+    // Justification for Transfer
+    transfer: [['bed', '**Bed confined**: cannot get up from bed without help, cannot walk, and cannot sit in a chair or wheelchair.', 'Bed confined'],
+      ['iso', '**Isolation** precautions: a communicable disease or exposure, or must be protected from the public.', 'Isolation precautions'],
+      ['oxygen', '**Oxygen** given, regulated or adjusted by the crew.', 'Oxygen'], ['airway', '**Ventilation / advanced airway**: intubated, or a tracheostomy.', 'Ventilation/advanced airway management'],
+      ['suction', '**Suctioning** to keep the airway, assisted ventilation or apnea monitoring.', 'Suctioning'], ['iv', '**IV fluids** running before and during the transport.', 'Intravenous fluids'],
+      ['chem', '**Chemical restraint** given, or still in effect.', 'Chemical restraint'], ['phys', '**Physical restraints** for the whole transport.', 'Physical restraints'],
+      ['elope', 'One-on-one supervision: **elopement risk**.', 'One-on-one supervision (elopement risk)'], ['danger', 'One-on-one supervision: **danger to self or others**.', 'One-on-one supervision (danger to self or others)'],
+      ['dementia', 'One-on-one supervision: **dementia / Alzheimer\'s** with altered mental state.', 'One-on-one supervision (dementia)'], ['monitor', '**Specialized monitoring**: cardiac, respiratory or hemodynamic.', 'Specialized monitoring'],
+      ['ulcer', 'Special positioning: **decubitus ulcers** (buttocks, coccyx or hip).', 'Special positioning (decubitus ulcers)'], ['contract', 'Special positioning: **contractures**.', 'Special positioning (contractures)'],
+      ['observe', '**Clinical observation** needed (say why in the box).', 'Clinical observation'], ['sitting', 'Cannot keep a **safe sitting position** for the whole transport (say why in the box).', 'Unable to maintain a safe sitting position'],
+      ['stairs', '**Stairs / lifting** (say why in the box).', 'Stairs/lifting']],
   };
   // What happened in each part of the call, for the AI narrative. `ride` and `drop` are the owner's own sentences, read from a picture
   // of his software (the top of `ride` was off the picture, so it is not all of his). `toScene` and `scene` are OURS, written in the
@@ -3822,6 +3829,18 @@
       ['comfort', 'Patient left in **position of comfort**.'], ['rails', 'Patient left with **side rails up**.'], ['belong', 'Patient **belongings** left with patient.'], ['paper', '**Paperwork** left with receiving **staff**.'], ['nodelay', '**No delay** at receiving facility.'],
       ['brief', '**Brief delay** at receiving facility.'], ['bedassign', '**Delayed bed assignment** at receiving facility.'], ['staffdelay', 'Delay in transfer due to **staff availability**.'], ['signature', '**Signature obtained** from receiving **staff**.'], ['returned', 'Crew **returned to service** without delay.']],
   };
+  // ESO's Justification for Transfer (a typed box of 255 characters) on a transfer: every reason picked, by its short name, then what
+  // was typed, with commas between; whole reasons only, as many as fit
+  function quickJustification() {
+    const a = ed.quick.ans; if (!qTransfer(a) || !qWent(a)) return '';
+    const n = a.necessity || {}, parts = NECESSITY.transfer.filter(([k]) => (n.p || []).includes(k)).map(x => x[2]).concat(n.t ? [n.t] : []);
+    let out = ''; for (const x of parts) { const nx = out ? out + ', ' + x : x; if (nx.length > 255) break; out = nx; }
+    return out;
+  }
+  // shorter words for a list's choices on the bubbles (the full name stays in the bubble's title and is what ESO gets)
+  const QUICK_SHORT = { BILLINGINTERFACILITYTRANSFERORMEDICALTRANSPORTREASON: { 'Return to Home/Residence': 'Return Home', 'Cardiac Specialty': 'Cardiac', 'Neurological Specialty Care': 'Neuro', 'Surgical Specialty Care (Other, Not Listed)': 'Surgical',
+    'Medical Specialty Care (Other, Not Listed)': 'Medical Specialty', 'Psychiatric/Behavioral Care': 'Psych', 'Diagnostic Testing': 'Diagnostic', 'Physical Rehabilitation Care': 'Rehab', 'Palliative/Hospice Care (Home or Facility)': 'Hospice',
+    'Pediatric Specialty Care': 'Pediatric', 'Drug and/or Alcohol Rehabilitation Care': 'Drug/Alcohol Rehab', 'Convenience Transfer (Patient Request)': 'Patient Request' } };
   const AI_NUDGE = QPCR_NUDGE + ' Grammar and spelling do not need to be perfect.';
   const kwHtml = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b class="kw">$1</b>');
   const kwPlain = (t) => String(t).replace(/\*\*/g, '');
@@ -3958,6 +3977,8 @@
       { id: 'work', q: 'Was this work related?', field: 'BILLINGISINJURYWORKRELATEDID', show: qPatient },
       // why an ambulance: one list for a 911 call, another for a transfer; opened to pick from, closed again to keep the page short
       { id: 'necessity', q: 'Ambulance necessity', pl: (a) => qTransfer(a) ? NECESSITY.transfer : NECESSITY.e911, box: 'Another reason, in your words', show: qWent },
+      { id: 'ifReason', q: 'Reason for the transfer', field: 'BILLINGINTERFACILITYTRANSFERORMEDICALTRANSPORTREASON', max: 10, show: (a) => qTransfer(a) && qWent(a),
+        top: ['Return to Home/Residence', 'Extended Care', 'Cardiac Specialty', 'Neurological Specialty Care', 'Surgical Specialty Care (Other, Not Listed)', 'Medical Specialty Care (Other, Not Listed)', 'Psychiatric/Behavioral Care', 'Diagnostic Testing', 'Physical Rehabilitation Care', 'Dialysis'] },
       { id: 'delays', q: 'Any delays on this call?', opts: YN, set: (v) => v === 'no' ? DELAYS.map(([, re]) => [{ a: re }, NODELAY]) : [] },
       ...DELAYS.map(([name, re], i) => ({ id: 'delay' + i, q: `${name} delays`, field: { a: re }, show: (a) => a.delays === 'yes' })),
       // For the AI narrative (the writer itself comes later): what happened in each part of the call. Wanted for every part the call
@@ -4286,6 +4307,7 @@
       // would save it, and each marked an estimate (the owner: it always is)
       const A = ed.quick.ans, put = (ref, v) => { const f = quickField(ref); if (f) fields[f.a] = { r: f.r, t: f.t, v }; }, r1 = (x) => Math.round(x * 10) / 10;
       const on = (id) => quickAll().some(({ ph, q }) => q.id === id && quickShown(ph, q));
+      if (on('necessity') && quickJustification()) put('BILLINGJUSTIFICATIONFORTRANSFER', quickJustification());
       if (on('weight') && A.weight && Number(A.weight) > 0) { const kg = A.weightUnit === 'kg'; const lb = kg ? r1(Number(A.weight) * 2.20462) : Number(A.weight), k = kg ? Number(A.weight) : r1(Number(A.weight) / 2.20462); put('PATIENTWEIGHT', String(lb)); put('PATIENTWEIGHTKG', String(k)); put('PATIENTWEIGHTISESTIMATED', true); }
       if (on('height') && A.height && A.height.ft && A.height.in !== undefined && A.height.in !== null) { const ft = Number(A.height.ft), inch = Number(A.height.in), tot = ft * 12 + inch; put('HEIGHTFTCOMPONENT', ft); put('HEIGHTINCOMPONENT', String(inch)); put('HEIGHTTOTALIN', String(tot)); put('HEIGHTCM', String(r1(tot * 2.54))); put('HEIGHTISESTIMATED', true); } }
     { const sc = lamsScore(), sf = quickField('LAMSSTROKESCORE'), lt = quickField('LAMSTIMEPERFORMEDDATETIME'), ft = quickField('FASTTIMEPERFORMEDDATETIME');
@@ -4342,6 +4364,7 @@
     const roots = { history: 'patient.patientMedicalHistories', meds: 'patient.patientMedications', allergies: 'patient.patientAllergies' };
     for (const [name, g] of Object.entries(CHIP_GROUPS)) for (const c of (Array.isArray(g.chips) ? g.chips : [])) put(g.field || roots[name], c[1], c[0]);
     for (const r of Object.values(SINGLE_ROWS)) for (const x of (Array.isArray(r.items) ? r.items : [])) put(r.ref, x[1], x[0]);
+    for (const [ref, o] of Object.entries(QUICK_SHORT)) for (const [full, short] of Object.entries(o)) put(ref, full, short);
     return (shortMemo = m);
   }
   function quickShort(f, e) {
@@ -4838,7 +4861,7 @@
         const chip = ([k, label]) => `<button type="button" class="bub phr ${picked.includes(k) ? 'on' : ''}" data-plk="${esc(k)}">${kwHtml(label)}</button>`;
         html += `<div class="${cls}${q.need && !answered ? ' need' : ''}" data-q="${esc(q.id)}"${q.need && !answered ? ' title="Needed to use the AI narrative writer"' : ''}><div class="qt">${esc(qText(q))}${open ? ' <span class="muted" style="font-weight:400">(all that apply)</span>' : ''}</div>${open
           ? `<div class="qa">${list.map(chip).join('')}</div>${q.box ? `<textarea data-pltext placeholder="${esc(q.ai ? AI_NUDGE : q.box)}" style="margin-top:10px">${esc(a.t || '')}</textarea>` : ''}<button type="button" class="tb pri" data-pldone style="margin-top:10px">Done</button>`
-          : `${picked.length ? `<div class="qa">${list.filter(([k]) => picked.includes(k)).map(chip).join('')}</div>` : ''}${a.t ? `<div style="margin:8px 0 0">${esc(a.t)}</div>` : ''}<button type="button" class="tb sec" data-plopen style="margin-top:${picked.length || a.t ? 10 : 0}px">${answered ? 'Change…' : 'Choose…'}</button>`}</div>`;
+          : `${picked.length ? `<div class="qa">${list.filter(([k]) => picked.includes(k)).map(chip).join('')}</div>` : ''}${a.t ? `<div style="margin:8px 0 0">${esc(a.t)}</div>` : ''}<button type="button" class="tb sec" data-plopen style="margin-top:${picked.length || a.t ? 10 : 0}px">${answered ? 'Change…' : 'Choose…'}</button>`}${q.id === 'necessity' && quickJustification() ? `<div class="muted" data-plnote style="margin-top:8px">Goes to ESO as Justification for Transfer: ${esc(quickJustification())}</div>` : ''}</div>`;
         continue;
       }
       if (q.field) {
