@@ -190,8 +190,8 @@ to bad signal or a hung page.
   where there is none yet). The first questions are the kind of call and how it ended; every
   answer after is a Yes/No or a bubble, and only what the path calls for is asked: a transfer
   gets a transfer's questions, a child a child's, a cancel or a refusal drops the tabs that did
-  not happen, and what is already known is not asked at all (the level of care comes from the
-  crew on the run). An answer fills the ESO fields that follow from it ("No" to lights and
+  not happen, and what one answer already says is not asked again (the ending says the level of
+  care). An answer fills the ESO fields that follow from it ("No" to lights and
   sirens sets the response mode, the lights and sirens use, the intersection and speed fields
   and EMD Performed; "No" to delays sets None/No Delay on every delay field) and is kept as a
   fact for the narrative. Where a question is one of ESO's own fields, its choices are the
@@ -206,19 +206,33 @@ to bad signal or a hung page.
   ESO shows it, typed with or without the colon. The form is meant to be filled as the call
   goes, a tab at a time, so nothing is asked before it can be known: how the call ended is
   asked at the foot of the scene tab (a cancel leaves only that question there, and a slip of
-  the finger does not lose the answers), with the level of care under it, which the medic picks (the crew's level is known;
-  the level of the call is what was done: it fills ESO's Level Of Service and Local Protocol
-  Provided Care Level); the final acuity is on the review. Dispatched has the crew of
+  the finger does not lose the answers). The ending says the level too, as the quick buttons on ESO's page do:
+  **Transported ALS** or **Transported BLS** fills ESO's Level Of Service and Local Protocol
+  Provided Care Level, so neither is asked (a refusal or a cancel writes no level). The final acuity is on the review,
+  and under it how the patient is by then: a lower acuity at the end than at the start picks
+  Improved, a higher one Worse (the medic can change it); the same acuity twice picks nothing,
+  since a patient can improve and still be yellow. Dispatched has who requested the unit and
+  whether it was the first EMS unit on scene, and the crew of
   the run by name with the roles as bubbles (the quick buttons' own; tapped on and tapped off again, a role
-  already on the run included). The time at the patient is asked as minutes from on scene (1 to 45 as
-  bubbles, any other number, or the time itself; a bubble shows the time it makes), and the
+  already on the run included). The time at the patient is asked as minutes from on scene (bubbles, any other number, or the
+  time itself; a bubble shows the time it makes; once both ends of the stretch are on the run
+  the bubbles are fitted to it: 1 to 9 for a nine-minute scene, spread out for a longer one, none
+  past its end), and the
   hand-over as minutes from arriving at the destination: each is written as that call time once
   the time it counts from is on the run, and may not pass the end of its stretch (leaving the
   scene; ten eight). One that does once CAD brings that time in is taken back out, and said. Under the chief
   complaint, Add Secondary Complaint opens a second box. **Any of these?** on the scene tab is the alerts in one question: a stroke is picked by region
   and opens that region's scale (3 and 6: FAST, then LAMS when FAST is positive, its score worked
-  out; 4: FAST-ED), with the time of the exam offered and the last known well asked on its own; a
-  stroke or a STEMI puts its alert on the Flowchart; a trauma (offered with an injury) opens the
+  out; 4: FAST-ED); a
+  stroke or a STEMI puts its alert on the Flowchart, at the time given for the exam or for the
+  alert. **When something was done** (a stroke exam, a STEMI alert, an arrest, and the time of
+  any vital, assessment or treatment) is asked by the part of the call: a line each for On scene
+  (from patient contact), During transport and At destination, once that part's start is on the
+  run, with up to eight choices of minutes into it, fitted to the part where its end is known
+  (never the minute it started or after it ended), a box for another number, and one box for the
+  clock time, which lands in the part it falls in. No time is assumed. Once one is picked the
+  other parts leave the page; Change, or the lit choice tapped again, brings them back. An entry
+  timed in another part of the call is listed on that part's tab; a trauma (offered with an injury) opens the
   injury's kind, cause, place and day; a cardiac arrest its time; None of these says only that no
   alert was called. What is done is outlined green, what
   ESO wants and is not done red, the rest not done yet yellow, each a light fill inside a darker border, on the page
@@ -250,7 +264,7 @@ to bad signal or a hung page.
   More; picking the sex picks the same gender where none is picked yet); the weight on the number
   pad, in pounds unless kg is tapped; the height as a row of feet and a row of inches (weight and
   height are always written as estimates); race and ethnicity as bubbles; advance directives
-  (None, and the rest behind More). The name and the date of birth are never kept as facts for
+  (None, and the rest behind More; ESO wants them for every patient). The months carry their names over their numbers. The name and the date of birth are never kept as facts for
   the narrative. Two short questions share a row. A vital is laid out in
   its groups. Each thing has one small **UTO** button with what it stands in for; its reasons
   show when it is tapped, and once a value is entered the UTO is gone (a value and an Unable to

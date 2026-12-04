@@ -139,21 +139,38 @@ beside the tabs). Its own kinds of question: `line` (a typed box), `dob` (`ans.d
 `quickOwnFields`, past the template catalog) and `priv` (never in `quickFacts`). Weight and
 height are computed in `quickBody` (lb and kg both, total inches and cm, the two "is estimated"
 fields always true: the owner's ruling). Real ids, from `facesheet.js`: sex 15359 Female, 15360
-Male, 15361 Unknown; gender 314 Female, 313 Male. Advance directives is asked by address
-(`patient.demographics.advanceDirectivesMultiIds`, list `SL.ADVANCEDIRECTIVE`: both seen in his
-captures, the record key and the list name; whether ESO's field list carries the field, and so
-whether the question shows, is not confirmed). None of the Patient tab's writes has been
+Male, 15361 Unknown; gender 314 Female, 313 Male. None of the Patient tab's writes has been
 confirmed against a real send.
 The owner's rulings of 2026-12-03 (second round): the onset is the last known well, one question
 (`onset` writes both; there is no `lkw`); work related is never assumed (asked on the review);
 the response urgency follows the kind of call (911, emergency transfer, mutual aid: Immediate; the
 other transfers: Non-Immediate); an entry ESO wants is judged across the run (`quickEntryNeeded`:
 one assessment anywhere frees the other stretch; vitals are wanted in a stretch until one stretch
-has two); a time of something done during the call offers likely times across the call
-(`callTimeOptions`, in the `dt24` box). Seen in his capture of that day: ESO took the time at the
+has two). Seen in his capture of that day: ESO took the time at the
 patient, the crew roles and the provided care level as written; it refused Level Of Service
 (Basic Life Support, HTTP 400 "OTHER") on a refusal run, where it had taken the same value on a
 transport, and took Advanced Life Support from its own button afterwards: not understood yet.
+The owner's rulings of 2026-12-04. A time of something done during the call is asked by the part
+of the call (`whenRows`: scene from the time at the patient, ride, destination; each only once its
+start is on the run), as minutes into it fitted to the part (`minScale`; never minute 0, never
+past the end), or the clock time (`whenStamp`, `whenRowOf`); `quickWhen` draws it for a datetime
+field of the form (`data-wfield`, over a hidden `data-in`), for an entry (`data-witem`, beside its
+own time box) and for a `when:` question (`data-walert`: the STEMI alert's time, `ans.stemiAt`).
+No time is assumed (the exam time is no longer pre-filled); with a time, only its part is drawn.
+An alert's Flowchart entry takes the time of its question (`alertAt`). An entry moves to the tab
+of the part its time is in (`it.ph`), by a tap, or by a typed time when that part's end is known.
+The minutes of `atPatient` and `xfer` are fitted the same way (`quickMinsOpts`). The ending is
+Transported ALS / Transported BLS / refused / canceled (`end`: `als`, `bls`; `qWent`): it writes
+Level Of Service and Provided Care Level, there is no `level` question, and a refusal writes
+neither (so the refused Level Of Service write above no longer happens). `condition` is on the
+review under the final acuity and follows the two acuities (`quickCondition`, `ans.condAuto`
+marks a value the rule put there; the same acuity twice leaves it to the medic). Requested By and
+First EMS Unit on Scene are on the dispatch tab. Advance directives are at
+`patient.contact.advanceDirectivesMultiIds` (ref `PATIENTADVANCEDIRECTIVESMULTIIDS`, required by
+ESO's validation with a patient; seen in his capture): `CATALOG_SKIP` lets that one field of
+`patient.contact` through. The Quick PCR button above CAD Import shows only on the open run's own
+pages (`inRunPage`: ESO's address is `#/pcr/<recordId>/...`; its list of records has a CAD Import
+button too). A draft is `v: 5`.
 The alerts (`alerts`, `ALERTS`, `alertPick`; the owner's design, from the chart he built
 elsewhere): each alert opens its own `field` questions (`hasAlert`). A stroke is picked by region
 because the regions' protocols differ (3 and 6: FAST, then LAMS when `fastPositive`; 4: FAST-ED;

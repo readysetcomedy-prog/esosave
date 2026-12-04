@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.58';
+  const VERSION = '0.15.59';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -902,7 +902,8 @@
     /^incident\.response\.(incidentNumber|runNumber|unitId|vehicleId|shiftId|stationId|callNature|callNatureDescription|emdCardNumber|respondingFromZoneID)$/,
     /^patient\.demographics\.(lastName|firstName|middleName|dob|ssn|patientNameSuffixId|estimatedAge|estimatedAgeUnitId|ageEstimated)$/,
     /^patient\.demographics\.patient(LastName|FirstName|MiddleName|Ssn)PertinentNegativeId$/,
-    /^patient\.(contact|incident)\b/,
+    /^patient\.contact(?!\.advanceDirectivesMultiIds$)\b/, // the patient's contact details are the call's own; the advance directives kept beside them are a choice like any other
+    /^patient\.incident\b/,
     /^billing\.(patient|contactForPayment|nextOfKin)\b/,
     /^signatures\.(?!standardSignatures\.standardRefusal\b)/,
     /^incident\.response\.(unitCapabilityID|unitsLevelOfCareID)$/, // ESO sets these itself once the unit and shift are chosen; refused on their own (recorded)

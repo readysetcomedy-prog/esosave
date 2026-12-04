@@ -423,7 +423,8 @@
     .tplwin .chips { display: flex; gap: 8px; flex-wrap: wrap; flex-basis: 100%; }
     .tplwin .nrow { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; } .tplwin .nrow > input[data-in] { flex: 0 0 104px; width: 104px; min-width: 0; box-sizing: border-box; font-size: 17px; font-weight: 700; } .tplwin .qq .nrow > input[data-in] { font-family: inherit; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 8px; height: 40px; } /* the digits in one row beside their box; under it where the screen is narrow */
     .tplwin .qcard .tf.num > .fl { flex: 0 1 170px; min-width: 90px; } .tplwin .qcard .tf.num > div:last-child { flex: 1 1 auto; }
-    .tplwin .npad { display: flex; gap: 4px; flex-wrap: nowrap; margin: 0; } .tplwin .npad button { border: 1px solid #cbd5e1; background: #fff; border-radius: 8px; flex: 0 0 36px; width: 36px; padding: 0; height: 40px; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; } .tplwin .npad button.fn { background: #e2e8f0; } .tplwin .npad button.npick { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+    .tplwin .npad { display: flex; gap: 4px; flex-wrap: nowrap; margin: 0; } .tplwin .npad button { border: 1px solid #cbd5e1; background: #fff; border-radius: 8px; flex: 0 0 36px; width: 36px; padding: 0; height: 40px; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; } .tplwin .npad button.fn { background: #e2e8f0; } .tplwin .npad button.npick { background: #1d4ed8; border-color: #1d4ed8; color: #fff; } .tplwin .npad .mon { display: flex; flex-direction: column; align-items: center; gap: 2px; } .tplwin .npad .mon small { font-size: 12px; font-weight: 700; color: #475569; }
+    .tplwin .when { display: flex; flex-direction: column; gap: 8px; flex: 1 1 100%; } .tplwin .wrow { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; } .tplwin .wl { font-weight: 700; flex: 1 1 100%; } .tplwin .wl .wnote { font-weight: 400; margin-left: 6px; } .tplwin .wopts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .tplwin .wopts .bub { padding: 8px 12px; min-width: 44px; min-height: 40px; } .tplwin .wnote { font-size: 13px; }
     .tplwin .gcs { display: flex; gap: 6px; flex-wrap: wrap; } .tplwin .gcs button { display: flex; flex-direction: column; align-items: center; gap: 2px; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; border-radius: 12px; padding: 6px 10px; min-width: 74px; font: inherit; cursor: pointer; } .tplwin .gcs button small { font-size: 11px; font-weight: 600; color: #64748b; } .tplwin .gcs button b { font-size: 20px; }
     .tplwin .gcs button.on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; } .tplwin .gcs button.on small { color: #dbeafe; }
     .tplwin .vg { border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; margin: 10px 0; } .tplwin .vg > h4 { margin: 0; padding: 8px 12px; background: #f1f5f9; border-radius: 10px 10px 0 0; font-size: 15px; color: #334155; } .tplwin .vg > div { padding: 4px 12px 8px; }
@@ -1503,6 +1504,9 @@
     for (const [k, el] of quickEls) if (k.startsWith(prefix)) { el.remove(); quickEls.delete(k); }
   }
   function currentRun() { const s = lastStatus; return s && s.currentRecordId ? s.runs.find(r => r.recordId === s.currentRecordId) : null; }
+  // is ESO showing a run's own pages (its address names the run), and is it the run we hold as open? ESO's list of records has a
+  // CAD Import button too, and the last run opened stays "current" there
+  function inRunPage() { const h = location.hash || ''; if (!/^#\//.test(h) && !/(^|\.)esosuite\.net$/i.test(location.hostname)) return true; const m = /\/pcr\/([0-9a-f-]{36})/i.exec(h), s = lastStatus; return !!(m && s && s.currentRecordId && m[1].toLowerCase() === String(s.currentRecordId).toLowerCase()); }
   function onTab(view) { const s = lastStatus; return s && s.lastView && s.lastView.view === view && s.lastView.recordId === s.currentRecordId; }
   // ESO's pickers slide over the page; while one is open no quick button is shown
   // ESO's dialogs (CAD import, confirmations, the mileage calculation) sit in eso-modal; while
@@ -2445,7 +2449,7 @@
   }
   function layoutQpcr() {
     const run = currentRun();
-    const b = !run || run.locked || !featureOn('quickPcr') || !onTab('Incident') || shelfOpen() || tplWin ? null : cadButton();
+    const b = !run || run.locked || !featureOn('quickPcr') || !inRunPage() || !onTab('Incident') || shelfOpen() || tplWin ? null : cadButton();
     if (!b || !visible(b) || !onTop(b)) { dropQuick('qp:'); return; }
     const r = b.getBoundingClientRect();
     const btn = quickEl('qp:open', () => {
@@ -3681,6 +3685,7 @@
   const qTransfer = (a) => ['eift', 'h2h', 'h2n', 'n2h'].includes(a.type);
   const qPatient = (a) => a.end !== 'cancelWay' && a.end !== 'cancelScene';
   const qTransport = (a) => qPatient(a) && a.end !== 'refused';
+  const qWent = (a) => a.end === 'als' || a.end === 'bls';
   const DELAYS = [['Dispatch', /^incident\.additionalFactors\.dispatchDelays$/i], ['Response', /^incident\.additionalFactors\.responseDelays$/i], ['Scene', /^incident\.additionalFactors\.sceneDelays$/i], ['Transport', /^incident\.additionalFactors\.transportDelays$/i], ['Turn-around', /^incident\.additionalFactors\.turn\w*Delays$/i]];
   const DISP = {
     transported: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Care Provided'], ['CREWDISPOSITIONITEMID', 'Initiated and Continued Primary Care'], ['TRANSPORTDISPOSITIONITEMID', 'Transport by This EMS Unit (This Crew Only)']],
@@ -3751,10 +3756,23 @@
       const it = { root, kind: 'treatment', r: rootRef(root), t: rootType('treatment'), fields: {}, findings: [], ph: pi, at: sceneMoment(), alert: name };
       ed.items.push(it); quickTreatPick(it, e.id);
     }
-    // the time of the exam, offered as the moment of the scene and the medic's to change
-    for (const [k, ref] of [['stroke36', 'FASTTIMEPERFORMEDDATETIME'], ['stroke4', 'FASTEDTIMEPERFORMEDDATETIME']]) { const f = quickField(ref); if (f && now.includes(k) && !ed.fields[f.a]) ed.fields[f.a] = { r: f.r, t: f.t, v: esoStamp(sceneMoment()) }; }
+    // the time of an exam is the medic's to give (`quickWhen`): none is assumed
+  }
+  // How the patient is by the end, where the two acuities tell it (the owner's rule, 2026-12-04): sicker at the end is Worse, less
+  // sick is Improved. The same acuity twice tells nothing (a patient can improve and still be yellow), so the medic picks. What
+  // the medic picked is never changed.
+  const acuityRank = (n) => /dead|black/i.test(n) ? 4 : /non-acute/i.test(n) ? 0 : /green/i.test(n) ? 1 : /yellow/i.test(n) ? 2 : /red/i.test(n) ? 3 : null;
+  function quickCondition() {
+    const qk = ed.quick, t = quickField('PATIENTCONDITIONATDESTINATIONID'); if (!t) return;
+    if (ed.fields[t.a] && !qk.ans.condAuto) return;
+    const a = acuityRank(namesOf('INITIALPATIENTACUITYID')[0] || ''), b = acuityRank(namesOf('FINALPATIENTACUITYID')[0] || '');
+    delete ed.fields[t.a]; delete qk.ans.condAuto;
+    if (a === null || b === null || a === b) return;
+    const v = quickValue(t, b < a ? 'Improved' : 'Worse'); if (v !== null) { ed.fields[t.a] = { r: t.r, t: t.t, v, ...(t.l ? { l: t.l } : {}) }; qk.ans.condAuto = 1; }
   }
   function quickFieldPicked(f) {
+    if (ed && ed.quick && !f.i && f.r === 'PATIENTCONDITIONATDESTINATIONID') { delete ed.quick.ans.condAuto; return; }
+    if (ed && ed.quick && !f.i && (f.r === 'INITIALPATIENTACUITYID' || f.r === 'FINALPATIENTACUITYID')) { quickCondition(); return; }
     if (ed && ed.quick && !f.i && f.r === 'PATIENTSEXID') { const n = namesOf('PATIENTSEXID')[0], t = quickField('PATIENTGENDERID'); if (n && t && !ed.fields[t.a]) { const v = quickValue(t, n); if (v !== null) ed.fields[t.a] = { r: t.r, t: t.t, v, ...(t.l ? { l: t.l } : {}) }; } return; }
     // the face is asked once: what FAST found is the LAMS's too, when it is one side
     if (ed && ed.quick && !f.i && f.r === 'FASTFACIALDROOP') { const n = namesOf('FASTFACIALDROOP'), t = quickField('LAMSFACIALDROOPID'); if (t && !ed.fields[t.a] && n.length === 1) { const v = quickValue(t, n[0]); if (v !== null) ed.fields[t.a] = { r: t.r, t: t.t, v, ...(t.l ? { l: t.l } : {}) }; } return; }
@@ -3771,10 +3789,12 @@
       { id: 'sched', q: 'Was this transfer scheduled ahead of time?', opts: YN, show: qTransfer, set: (v) => [['RESPONSEMODESCHEDULED', v === 'yes' ? 'Yes (Scheduled)' : 'No (Unscheduled)']] },
       { id: 'emd', q: 'What was it dispatched as?', field: 'EMDCOMPLAINTID', show: (a) => a.type === '911' || a.type === 'aid',
         top: ['Abdominal Pain/Problems', 'Altered Mental Status', 'Chest Pain (Non-Traumatic)', 'Falls', 'Diabetic Problem', 'Convulsions/Seizure', 'Stroke/CVA', 'Overdose/Poisoning/Ingestion', 'Cardiac Arrest/Death', 'Medical Alarm'] },
+      { id: 'reqBy', q: 'Requested by', field: 'REQUESTEDBYITEMID', top: ['Patient', 'Family', 'Bystander', 'Law Enforcement', 'Physician', 'NH Staff'] },
       { id: 'lights', q: 'Lights and sirens on the way to the scene?', opts: [['yes', 'Yes'], ['no', 'No'], ['up', 'Started without, upgraded'], ['down', 'Started with, downgraded']],
         set: (v) => [['PRIORITYID', { yes: 'Emergent', no: 'Non-Emergent', up: 'Non-Emergent Upgraded to Emergent', down: 'Emergent Downgraded to Non-Emergent' }[v]],
           ['RESPONSEMODELIGHTSANDSIRENSUSE', { yes: 'Lights and Sirens', no: 'No Lights or Sirens', up: 'Initial No Lights or Sirens, Upgraded to Lights and Sirens', down: 'Initial Lights and Sirens, Downgraded to No Lights or Sirens' }[v]],
           ['RESPONSEMODEINTERSECTIONNAVIGATION', 'With Normal Light Patterns'], ['RESPONSEMODESPEED', 'Speed-Normal Traffic'], ['EMDPERFORMEDID', 'No']] },
+      { id: 'firstUnit', q: 'First EMS unit on scene?', field: 'ISFIRSTUNITONSCENE' },
       // who did what: the crew on the run, each with the roles ESO wants (the quick buttons' own roles)
       { id: 'crew', q: 'Who did what on this call?', crew: true, need: true },
     ] },
@@ -3824,6 +3844,7 @@
       { id: 'fastedDenyWeak', q: 'FAST-ED: denies the weakness', field: 'FASTEDDENIALWEAKID', show: hasAlert('stroke4') },
       { id: 'fastedDenyArm', q: 'FAST-ED: does not know the arm as theirs', field: 'FASTEDDENIALWHOSEARMID', show: hasAlert('stroke4') },
       { id: 'fastedResolved', q: 'Did the stroke symptoms resolve?', field: 'FASTEDSTROKESYMPTOMSRESOLVEDID', show: hasAlert('stroke4') },
+      { id: 'stemiAt', q: 'When was the STEMI alert called?', when: 'STEMI Alert', show: hasAlert('stemi') },
       { id: 'arrestTime', q: 'When did the arrest happen?', field: 'CARDIACARRESTTIME', show: hasAlert('arrest') },
       { id: 'injPrimary', q: 'Trauma: what kind of injury?', field: 'INJURYPRIMARYID', show: hasAlert('trauma'),
         top: ['Falls', 'Motorized Vehicle Accident', 'Assault', 'Struck by Object', 'Sharp Objects', 'Burns', 'Pedestrian - Vehicle Accident', 'Non-Motorized Vehicle Accident', 'Firearms', 'Animal/Plant Contact', 'Physical Exertion', 'General'] },
@@ -3843,15 +3864,14 @@
       { id: 'toStretcher', q: 'How did they get to the stretcher?', field: 'HOWPATIENTWASMOVEDTOSTRETCHERIDS', show: qTransport },
       { id: 'toAmbulance', q: 'How did they get to the ambulance?', field: 'PATIENTMOVEDFROMSCENETOAMBULANCEMETHODIDS', show: qTransport },
       // how it ended is asked here, where the medic knows it (the form is filled as the call goes, a tab at a time), not at dispatch
-      { id: 'end', q: 'How did the call end?', always: true, opts: [['transported', 'Patient transported'], ['refused', 'Patient refused'], ['cancelWay', 'Canceled on the way'], ['cancelScene', 'Canceled on scene']], set: (v) => DISP[v] },
-      // the level of the care given, which is what is billed and what ESO's two fields ask. The medic picks it: the crew's level is
-      // known (ESO has the unit's from the unit), the level of the call is what was done, and a higher crew may have given BLS care
-      { id: 'level', q: 'What level of care did the patient get?', opts: [['bls', 'BLS'], ['als', 'ALS'], ['cc', 'Critical Care']],
-        set: (v) => ({ als: [['LEVELOFSERVICEID', 'Advanced Life Support'], ['PROVIDEDCARELEVELID', 'ALS - Paramedic']], bls: [['LEVELOFSERVICEID', 'Basic Life Support'], ['PROVIDEDCARELEVELID', 'BLS - All Levels']], cc: [['LEVELOFSERVICEID', 'Critical Care'], ['PROVIDEDCARELEVELID', 'ALS - Paramedic']] })[v] },
+      // The ending says the level too, as the quick buttons on ESO's own page do (the owner's design): transported ALS or BLS is
+      // the level of service and the level of the care given, so neither is asked. A refusal or a cancel writes no level.
+      { id: 'end', q: 'How did the call end?', always: true, opts: [['als', 'Transported ALS'], ['bls', 'Transported BLS'], ['refused', 'Patient refused'], ['cancelWay', 'Canceled on the way'], ['cancelScene', 'Canceled on scene']],
+        set: (v) => v === 'als' ? DISP.transported.concat([['LEVELOFSERVICEID', 'Advanced Life Support'], ['PROVIDEDCARELEVELID', 'ALS - Paramedic']]) : v === 'bls' ? DISP.transported.concat([['LEVELOFSERVICEID', 'Basic Life Support'], ['PROVIDEDCARELEVELID', 'BLS - All Levels']]) : DISP[v] },
       { id: 'refused', q: (a) => a.age === 'child' ? 'What did the parent or guardian refuse?' : 'What did they refuse?', field: 'REFUSALRELEASEITEMIDS', show: (a) => a.end === 'refused' },
-      { id: 'necessity', q: 'Why can\'t the patient go by car or wheelchair van?', many: true, show: (a) => qTransfer(a) && a.end === 'transported',
+      { id: 'necessity', q: 'Why can\'t the patient go by car or wheelchair van?', many: true, show: (a) => qTransfer(a) && qWent(a),
         opts: [['bed', 'Bed-confined'], ['upright', 'Cannot sit upright'], ['o2', 'Needs oxygen'], ['monitor', 'Needs monitoring'], ['safety', 'Danger to self or others'], ['iso', 'Isolation precautions'], ['other', 'Other']] },
-      { id: 'pcs', q: 'Do you have a signed PCS?', opts: YN, show: (a) => qTransfer(a) && a.end === 'transported', set: (v) => [[{ a: /physiciansCertificationStatement$/i }, v === 'yes']] },
+      { id: 'pcs', q: 'Do you have a signed PCS?', opts: YN, show: (a) => qTransfer(a) && qWent(a), set: (v) => [[{ a: /physiciansCertificationStatement$/i }, v === 'yes']] },
     ]) },
     // The patient: who they are and their measures (the owner's design, 2026-12-03). The name and the date of birth are the call's
     // own (not template fields) and stay out of the facts kept for the narrative; a weight and a height are always written as estimates.
@@ -3865,8 +3885,9 @@
       { id: 'height', q: 'Height', height: true },
       { id: 'race', q: 'Race', field: 'PATIENTRACEIDS' },
       { id: 'ethnicity', q: 'Ethnicity', field: 'PATIENTETHNICITYID' },
-      // ESO keeps these on the patient (advanceDirectivesMultiIds, list SL.ADVANCEDIRECTIVE): asked only when ESO's own list of fields has it
-      { id: 'advDir', q: 'Advance directives', field: { a: /^patient\.demographics\.advanced?Directives?MultiIds$/i }, top: ['None'], max: 1 },
+      // ESO keeps these with the patient's contact details (patient.contact.advanceDirectivesMultiIds, seen 2026-12-04) and wants them
+      // for every patient
+      { id: 'advDir', q: 'Advance directives', field: 'PATIENTADVANCEDIRECTIVESMULTIIDS', top: ['None'], max: 1 },
     ] },
     { n: 'Transport → Destination', show: qTransport, times: [['Left scene', /^departSceneTime$/], ['At destination', /^atDestinationTime$/]], qs: [
       { id: 'lights2', q: 'Lights and sirens to the destination?', opts: YN,
@@ -3879,13 +3900,14 @@
     { n: 'Destination → Ten Eight', show: qTransport, times: [['At destination', /^atDestinationTime$/], ['Ten eight', /^(inService|backInService|available|unitAvailable|callClosed|cleared)\w*Time$/i]], qs: [
       { id: 'xfer', q: 'Minutes from arriving to handing the patient over', mins: ['atDestinationTime', 'transferPatientTime'], opts: MINS, says: 'Transfer of patient', fills: 'fills in the Transfer of Patient time' },
       { id: 'fromAmbulance', q: 'How did they get out of the ambulance?', field: 'PATIENTMOVEDFROMAMBULANCETODESTINATIONMETHODIDS' },
-      { id: 'condition', q: 'How is the patient now, next to when you got to them?', field: 'PATIENTCONDITIONATDESTINATIONID' },
       { id: 'handoff', q: 'Who took over care?', many: true, opts: [['rn', 'Nurse'], ['md', 'Doctor'], ['staff', 'Facility staff'], ['family', 'Family'], ['crew', 'Another crew']] },
       E('d:vital', 'vitals.vitalSigns', false), E('d:assess', 'assessments.assessmentsV2', false), E('d:treat', 'flowchartTreatments.treatments', false),
     ] },
     { n: 'Review & Send', review: true, qs: [
       // on the review, so it is asked whatever tabs the call had (a refusal has no destination)
       { id: 'acuity2', q: 'How sick is the patient at the end?', field: 'FINALPATIENTACUITYID', show: qPatient },
+      // under the final acuity, because the two acuities may already tell it (`quickCondition`)
+      { id: 'condition', q: 'How is the patient now, next to when you got to them?', field: 'PATIENTCONDITIONATDESTINATIONID', show: qTransport },
       { id: 'work', q: 'Was this work related?', field: 'BILLINGISINJURYWORKRELATEDID', show: qPatient },
       { id: 'delays', q: 'Any delays on this call?', opts: YN, set: (v) => v === 'no' ? DELAYS.map(([, re]) => [{ a: re }, NODELAY]) : [] },
       ...DELAYS.map(([name, re], i) => ({ id: 'delay' + i, q: `${name} delays`, field: { a: re }, show: (a) => a.delays === 'yes' })),
@@ -3935,28 +3957,60 @@
     const end = stampFor(w[1].hm, pi);
     return end !== null && Date.now() <= end ? Date.now() : null;
   }
-  // a few likely times across a finished stretch, for one tap
-  function quickTimeOptions(pi) {
-    const w = phaseWindow(pi); if (!w || !w[1].hm) return [];
-    let e = hmMin(w[1].hm), st = hmMin(w[0].hm); if (st === null) return [minHm(e)];
-    if (e < st) e += 1440;
-    const n = Math.min(5, e - st + 1); const out = [];
-    for (let i = 0; i < n; i++) { const v = minHm(st + (n === 1 ? 0 : (e - st) * i / (n - 1))); if (!out.includes(v)) out.push(v); }
+  // ---- when something was done (the owner's design, 2026-12-04): asked by the part of the call it was in. A part is offered once
+  // its start is on the run: on scene from the time at the patient (the time on scene where that is not known), during transport
+  // from leaving the scene, at the destination from arriving there. The choices are minutes after that start, fitted to the part
+  // where its end is known too (`minScale`), so none is at or before the start, or after the part ended. A clock time typed is put
+  // in the part it falls in. Once there is a time only its part stays on the page.
+  function minScale(top, n) {
+    if (top === null || top === undefined) return [1, 2, 3, 5, 10, 15, 20, 30, 45].slice(0, n);
+    if (top < 1) return [];
+    if (top <= n) return Array.from({ length: top }, (_, i) => i + 1);
+    const out = []; for (let i = 0; i < n; i++) { const v = Math.round(1 + (top - 1) * Math.pow(i / (n - 1), 1.4)); if (!out.includes(v)) out.push(v); }
     return out;
   }
-  // likely times for something done during the call: from the patient (or the scene) to the last time the run has, spread evenly;
-  // with only a start, the first minutes after it. None where the run has no times yet.
-  function callTimeOptions() {
-    const run = currentRun() || {}, T = run.times || {};
-    const atQ = QPCR.flatMap(ph => ph.qs).find(q => q.id === 'atPatient'), at = atQ && ed && ed.quick ? quickMinsAt(atQ) : null;
-    const start = (at && at.hm) || T.onSceneTime || null; if (!start || hmMin(start) === null) return [];
-    const endKey = ['callClosedTime', 'callCompletedTime', 'transferPatientTime', 'atDestinationTime', 'departSceneTime'].find(k => T[k] && hmMin(T[k]) !== null);
-    const st = hmMin(start); const out = [];
-    if (!endKey) { for (const d of [0, 2, 5, 10, 15]) out.push(minHm(st + d)); return out; }
-    let e = hmMin(T[endKey]); if (e < st) e += 1440;
-    const n = Math.min(6, e - st + 1); for (let i = 0; i < n; i++) { const v = minHm(st + (n === 1 ? 0 : (e - st) * i / (n - 1))); if (!out.includes(v)) out.push(v); }
-    return out;
+  const TEN_EIGHT = /^(inService|backInService|available|unitAvailable|callClosed|cleared)\w*Time$/i;
+  function whenRows() {
+    if (!ed || !ed.quick) return [];
+    const T = (currentRun() || {}).times || {}, a = ed.quick.ans;
+    const pi = (id) => QPCR.findIndex(ph => ph.qs.some(q => q.id === id));
+    const hmOf = (k) => (T[k] && hmMin(T[k]) !== null ? T[k] : null);
+    const tenKey = Object.keys(T).find(x => TEN_EIGHT.test(x) && hmOf(x)), ten = tenKey ? T[tenKey] : null;
+    const atQ = QPCR.flatMap(ph => ph.qs).find(q => q.id === 'atPatient'), at = atQ ? quickMinsAt(atQ) : null, atHm = (at && at.hm) || hmOf('atPatientTime');
+    const go = qTransport(a);
+    const parts = [{ k: 'scene', pi: pi('atPatient'), label: 'On scene?', hm: atHm || hmOf('onSceneTime'), from: atHm ? 'patient contact' : 'arriving on scene', end: go ? hmOf('departSceneTime') : ten, endLabel: go ? 'left scene' : 'ten eight' }]
+      .concat(go ? [{ k: 'ride', pi: pi('lights2'), label: 'During transport?', hm: hmOf('departSceneTime'), from: 'leaving the scene', end: hmOf('atDestinationTime'), endLabel: 'at destination' },
+        { k: 'dest', pi: pi('xfer'), label: 'At destination?', hm: hmOf('atDestinationTime'), from: 'arriving', end: ten, endLabel: 'ten eight' }] : []);
+    return parts.filter(p => p.hm).map(p => ({ ...p, ms: stampFor(p.hm, p.pi), L: p.end ? (hmMin(p.end) - hmMin(p.hm) + 1440) % 1440 : null }));
   }
+  // the part a moment falls in (the later one, on the minute two parts share)
+  const whenRowOf = (rows, ms) => { let hit = null; if (ms !== null && ms !== undefined) for (const r of rows) if (ms >= r.ms && (r.L === null || ms <= r.ms + r.L * 60000)) hit = r; return hit; };
+  // a clock time as a moment of this call: on the day that puts it nearest the start of the call's first part
+  function whenStamp(hm, rows) {
+    const m = hmMin(hm); if (m === null) return null;
+    if (!rows.length) return stampFor(hm, QPCR.findIndex(ph => ph.qs.some(q => q.id === 'atPatient')));
+    const d = new Date(rows[0].ms), base = new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(m / 60), m % 60, 0, 0).getTime();
+    return [base, base - 86400000, base + 86400000].sort((x, y) => Math.abs(x - rows[0].ms) - Math.abs(y - rows[0].ms))[0];
+  }
+  const stampMs = (v) => { const m = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})/.exec(String(v || '')); return m ? new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]), Number(m[4]), Number(m[5]), 0, 0).getTime() : null; };
+  // `how`: the attribute that says what the time is of (a field, an entry, an alert). `o.hidden`: the field's value box.
+  // `o.time: false`: no clock box (an entry has its own). `o.bare`: drawn with no part known yet, as the clock box alone.
+  function quickWhen(ms, how, o) {
+    o = o || {}; const rows = whenRows(); if (!rows.length && !o.bare) return null;
+    const has = ms !== null && ms !== undefined; let hit = has ? whenRowOf(rows, ms) : null;
+    if (hit && hit.L === null && o.pi !== undefined && o.pi !== hit.pi) hit = null; // a part with no end yet does not claim an entry of another tab
+    const box = 'font:inherit;font-size:16px;font-weight:700;padding:9px 8px;border:1px solid #cbd5e1;border-radius:24px;text-align:center';
+    const line = (r) => {
+      const cur = has && hit === r ? Math.round((ms - r.ms) / 60000) : null, opts = minScale(r.L === null ? null : r.L - 1, 8), other = cur !== null && cur > 0 && !opts.includes(cur);
+      return `<div class="wrow" data-wrow="${r.k}"><div class="wl">${esc(r.label)} <span class="muted wnote">minutes after ${esc(r.from)} ${esc(r.hm)}${r.end ? ` (${esc(r.endLabel)} ${esc(r.end)})` : ''}</span></div><div class="wopts">${opts.map(n => `<button type="button" class="bub ${cur === n ? 'on' : ''}" data-wmin="${n}">${n}</button>`).join('')}<input type="text" data-wother inputmode="numeric" maxlength="3" placeholder="other" title="Another number of minutes" value="${other ? cur : ''}" style="width:72px;${box}"></div></div>`;
+    };
+    // still going (the last part known has no end yet): now is one tap
+    const open = !has && (!rows.length || rows[rows.length - 1].L === null);
+    const timeLine = o.time === false ? '' : `<div class="wrow"><span style="font-weight:700">${rows.length && !(has && !hit) ? 'or the time' : 'Time'}</span><div class="wopts"><input type="text" data-wtime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time: 13:23" value="${has ? esc(hhmm(ms)) : ''}" style="width:92px;${box}">${open ? `<button type="button" class="bub" data-wnow>Now ${esc(hhmm(Date.now()))}</button>` : ''}${has ? '<button type="button" class="tb sec" data-wclear title="Take the time out and pick again">Change</button>' : ''}</div></div>`;
+    return `<div class="when" ${how}>${o.hidden !== undefined ? `<input type="hidden" data-in value="${esc(o.hidden)}">` : ''}${(has ? (hit ? [hit] : []) : rows).map(line).join('')}${timeLine}</div>`;
+  }
+  // an alert's entry on the Flowchart goes at the time its question was given: the stroke exam's, or when the STEMI alert was called
+  function alertAt(name, ms) { const rows = whenRows(); for (const it of ed.items) if (it.alert === name && !it.sent) { it.at = ms; const r = whenRowOf(rows, ms); if (r && r.L !== null) it.ph = r.pi; } }
   // a clock time as typed, made 24-hour HH:MM: "1323", "13:23", "923"; null when it is not a time
   const hm24 = (v) => { const d = String(v || '').replace(/\D/g, ''); if (d.length < 3 || d.length > 4) return null; const h = Number(d.slice(0, -2)), m = Number(d.slice(-2)); return h < 24 && m < 60 ? `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}` : null; };
   const hhmm = (t) => { if (!t) return ''; const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -3991,14 +4045,14 @@
     const qk = ed.quick;
     // a call marked canceled loses the patient's questions; a slip of the finger must not lose the answers: they are kept aside
     // and come back if the ending is changed to one with a patient
-    const before = q.id === 'end' ? { ans: { ...qk.ans }, fields: { ...ed.fields } } : null;
+    const before = q.id === 'end' ? { ans: { ...qk.ans }, fields: { ...ed.fields }, own: Object.values(qk.set).flat() } : null;
     if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length)) delete qk.ans[q.id]; else qk.ans[q.id] = v;
     quickSettle();
     if (before) {
       if (!qPatient(qk.ans) && qPatient(before.ans)) qk.aside = before;
       else if (qPatient(qk.ans) && qk.aside) {
         for (const [k, x] of Object.entries(qk.aside.ans)) if (k !== 'end' && !(k in qk.ans)) qk.ans[k] = x;
-        for (const [a, f] of Object.entries(qk.aside.fields)) if (!(a in ed.fields)) ed.fields[a] = f;
+        for (const [a, f] of Object.entries(qk.aside.fields)) if (!(a in ed.fields) && !(qk.aside.own || []).includes(a)) ed.fields[a] = f; // what an answer filled comes back with its answer, not on its own
         qk.aside = null; quickSettle();
       }
     }
@@ -4045,6 +4099,7 @@
   // has it been answered, and with what, in words
   function quickAnswered(q) {
     if (q.dob) return dobDone(ed.quick.ans[q.id]);
+    if (q.when) { const v = ed.quick.ans[q.id]; return v ? hhmm(v) : ''; }
     if (q.line) return String(ed.quick.ans[q.id] || '');
     if (q.weight) { const v = ed.quick.ans[q.id]; return v ? `${v} ${ed.quick.ans.weightUnit === 'kg' ? 'kg' : 'lb'}` : ''; }
     if (q.height) { const h = ed.quick.ans[q.id]; return h && h.ft && h.in !== undefined && h.in !== null ? `${h.ft} ft ${h.in} in` : ''; } // feet and inches both tapped: a height half tapped is not one
@@ -4106,6 +4161,7 @@
   // ("@13:48"). The time it makes may not pass the end of its stretch (at the patient no later than leaving the scene).
   const minsBase = (q) => { const run = currentRun() || {}; const b = (run.times || {})[q.mins[0]]; return b && hmMin(b) !== null ? b : null; };
   const minsEnd = (q) => { const w = phaseWindow(quickPhaseOf(q)); return w && w[1].hm ? w[1] : null; };
+  const quickMinsOpts = (q) => { const b = minsBase(q), e = minsEnd(q); if (!b || !e) return q.opts; const L = (hmMin(e.hm) - hmMin(b) + 1440) % 1440; return minScale(L <= 9 ? L : L - 1, 9).map(n => [String(n), String(n)]); };
   function quickMinsAt(q, v) {
     if (v === undefined) v = ed.quick.ans[q.id];
     if (v === undefined || v === null) return null;
@@ -4188,8 +4244,8 @@
   }
   // the time of an entry: the stretch it belongs to, the time itself, and a few likely ones to tap
   function quickTimeBlock(it) {
-    const w = phaseWindow(it.ph), opts = it.sent ? [] : quickTimeOptions(it.ph);
-    return `<div class="qtime" data-qtimeblock>${w ? `<span class="muted" style="font-weight:700" data-qwindow>${esc(w[0].label)} ${esc(w[0].hm || '--:--')} → ${esc(w[1].label)} ${esc(w[1].hm || '--:--')}</span>` : ''}<label style="font-weight:700">Time <input type="text" data-itemtime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time, as ESO shows it: 13:23" style="width:92px;text-align:center" class="${it.at ? '' : 'need'}" value="${esc(hhmm(it.at))}" ${it.sent ? 'disabled' : ''}></label>${opts.map(o => `<button type="button" class="bub ${hhmm(it.at) === o ? 'on' : ''}" data-settime="${o}" style="padding:8px 14px;min-height:40px">${o}</button>`).join('')}${it.at || it.sent ? '' : '<span style="color:#b91c1c;font-weight:700" data-needtime>Pick the time</span>'}</div>`;
+    const w = phaseWindow(it.ph), parts = it.sent ? null : quickWhen(it.at || null, `data-witem="${ed.items.indexOf(it)}"`, { time: false, pi: it.ph });
+    return `<div class="qtime" data-qtimeblock>${w ? `<span class="muted" style="font-weight:700" data-qwindow>${esc(w[0].label)} ${esc(w[0].hm || '--:--')} → ${esc(w[1].label)} ${esc(w[1].hm || '--:--')}</span>` : ''}<label style="font-weight:700">Time <input type="text" data-itemtime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time, as ESO shows it: 13:23" style="width:92px;text-align:center" class="${it.at ? '' : 'need'}" value="${esc(hhmm(it.at))}" ${it.sent ? 'disabled' : ''}></label>${it.at || it.sent ? '' : '<span style="color:#b91c1c;font-weight:700" data-needtime>Pick the time</span>'}</div>${parts ? `<div class="qtime">${parts}</div>` : ''}`;
   }
   // an entry's own window, the bubbles of a list (history, allergies, home medications), or the choice to copy one already entered
   function quickModal(itemBody) {
@@ -4378,8 +4434,8 @@
     // a time is 24-hour everywhere on this form, as ESO shows it (the browser's own time box follows the tablet's AM/PM setting)
     if (f.t === 'datetime' || f.t === 'time') {
       const cur = esoToInput(val, f.t); const d = f.t === 'datetime' ? cur.slice(0, 10) : '', hm = (f.t === 'datetime' ? cur.slice(11, 16) : cur.slice(0, 5));
-      const taps = f.i ? [] : callTimeOptions();
-      return `${taps.length ? `<div class="qa" style="margin-bottom:8px" data-dttaps>${taps.map(o => `<button type="button" class="bub ${hm === o ? 'on' : ''}" data-dtset="${o}" style="padding:8px 14px;min-height:40px">${o}</button>`).join('')}</div>` : ''}<div class="dt24" data-dt24="${f.t}" style="display:flex;gap:8px;align-items:center;justify-content:${f.i ? 'flex-end' : 'flex-start'}"><input type="hidden" data-in value="${esc(cur)}">${f.t === 'datetime' ? `<input type="date" data-dtdate value="${esc(d)}" style="width:auto">` : ''}<input type="text" data-dttime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time: 13:23" value="${esc(hm)}" style="width:92px;flex:0 0 92px;text-align:center"></div>`;
+      if (!f.i && ed && ed.quick) { const w = quickWhen(f.t === 'datetime' ? stampMs(val) : (hm ? whenStamp(hm, whenRows()) : null), `data-wfield="${f.t}"`, { hidden: cur }); if (w) return w; }
+      return `<div class="dt24" data-dt24="${f.t}" style="display:flex;gap:8px;align-items:center;justify-content:${f.i ? 'flex-end' : 'flex-start'}"><input type="hidden" data-in value="${esc(cur)}">${f.t === 'datetime' ? `<input type="date" data-dtdate value="${esc(d)}" style="width:auto">` : ''}<input type="text" data-dttime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time: 13:23" value="${esc(hm)}" style="width:92px;flex:0 0 92px;text-align:center"></div>`;
     }
     if (isNumeric(f)) {
       const lim = quickLimit(f);
@@ -4675,7 +4731,7 @@
       const answered = !!quickAnswered(q);
       const ask = !q.text && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need);
       // a question with two or three short answers takes half the width: two of them side by side, less to scroll
-      const few = q.line ? true : q.entry || q.crew || q.mins || q.dob || q.weight || q.height ? false : q.opts ? (!q.many && q.opts.length <= 3 && q.opts.reduce((n, o) => n + o[1].length, 0) <= 30) : (() => { const f = q.field && quickField(q.field); if (!f) return false; if (f.t === 'boolean') return true; const es = f.l ? listOf(f.l) : []; return es.length > 0 && es.length <= 3 && es.reduce((n, e) => n + String(e.n).trim().length, 0) <= 30; })();
+      const few = q.line ? true : q.entry || q.crew || q.mins || q.dob || q.weight || q.height || q.when ? false : q.opts ? (!q.many && q.opts.length <= 3 && q.opts.reduce((n, o) => n + o[1].length, 0) <= 30) : (() => { const f = q.field && quickField(q.field); if (!f) return false; if (f.t === 'boolean') return true; const es = f.l ? listOf(f.l) : []; return es.length > 0 && es.length <= 3 && es.reduce((n, e) => n + String(e.n).trim().length, 0) <= 30; })();
       const cls = `qq${few ? ' half' : ''}${!answered && next && ask ? ' next' : ''}`; if (!answered && ask) next = false;
       if (q.entry) { html += quickEntryCard(q, answered, !answered && cls.includes(' next')); continue; }
       if (q.line) { html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div><input type="text" data-qline autocomplete="off" autocapitalize="characters" value="${esc(qk.ans[q.id] || '')}" style="width:100%;box-sizing:border-box;font:inherit;font-size:18px;font-weight:700;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px"></div>`; continue; }
@@ -4683,7 +4739,7 @@
         const d = qk.ans[q.id] || {}; const pad = (part, extra) => `<div class="npad" data-dobpad="${part}">${extra || ''}${'1234567890'.split('').map(x => `<button type="button" data-dobk="${x}">${x}</button>`).join('')}<button type="button" class="fn" data-dobk="back" title="Delete the last digit">←</button><button type="button" class="fn" data-dobk="clear" title="Clear">C</button></div>`;
         const lab = (t) => `<span class="muted" style="font-weight:700;min-width:54px;display:inline-block">${t}</span>`;
         html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))} <span data-dobshow style="margin-left:10px;font-variant-numeric:tabular-nums;letter-spacing:1px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:4px 10px">${esc(dobShow(d))}</span></div>
-          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">${lab('Month')}<div class="npad" data-dobmonths>${Array.from({ length: 12 }, (_, i) => `<button type="button" data-dobm="${i + 1}" class="${Number(d.m) === i + 1 ? 'npick' : ''}">${i + 1}</button>`).join('')}</div></div>
+          <div style="display:flex;align-items:flex-end;gap:6px;flex-wrap:wrap;margin-bottom:8px"><span style="padding-bottom:10px">${lab('Month')}</span><div class="npad" data-dobmonths>${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((mn, i) => `<div class="mon"><small>${mn}</small><button type="button" data-dobm="${i + 1}" class="${Number(d.m) === i + 1 ? 'npick' : ''}">${i + 1}</button></div>`).join('')}</div></div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px">${lab('Day')}${pad('d')}</div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${lab('Year')}${pad('y', ['19', '20'].map(c => `<button type="button" class="fn ${String(d.y || '').slice(0, 2) === c ? 'npick' : ''}" data-doby2="${c}" style="flex:0 0 46px;width:46px">${c}</button>`).join(''))}</div></div>`;
         continue;
@@ -4705,12 +4761,13 @@
         html += `<div class="${cls}${answered ? '' : ' need'}" data-q="${esc(q.id)}"${answered ? '' : ' title="ESO wants a role for everyone on the run"'}><div class="qt">${esc(qText(q))}</div>${cs.length ? cs.map(c => `<div class="crewrow" data-crew="${esc(c.itemId)}"><b>${esc(c.name)}</b><div class="qa">${CREW_ROLES.map(([short, full, id]) => `<button type="button" class="bub ${c.roles.includes(String(id)) ? 'on' : ''}" data-role="${id}" title="${esc(full)}" style="padding:8px 14px;min-height:40px">${esc(short)}</button>`).join('')}</div></div>`).join('') : '<div class="muted">The crew is not on the run yet. Add them in ESO (or pull CAD), then come back.</div>'}</div>`;
         continue;
       }
+      if (q.when) { html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div>${quickWhen(qk.ans[q.id] === undefined ? null : qk.ans[q.id], 'data-walert', { bare: true })}</div>`; continue; }
       if (q.mins) {
-        const v = qk.ans[q.id], isTime = v !== undefined && String(v)[0] === '@', other = v !== undefined && !isTime && !q.opts.some(o => o[0] === String(v));
+        const opts = quickMinsOpts(q), v = qk.ans[q.id], isTime = v !== undefined && String(v)[0] === '@', other = v !== undefined && !isTime && !opts.some(o => o[0] === String(v));
         const end = minsEnd(q), note = (qk.minsNote || {})[q.id];
         const box = 'font:inherit;font-size:16px;font-weight:700;padding:11px 10px;border:1px solid #cbd5e1;border-radius:24px;text-align:center';
         html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))} <span class="muted" style="font-weight:400;font-size:14px">${esc(q.fills)}${end ? `, no later than ${esc(end.label)} ${esc(end.hm)}` : ''}</span></div>
-          <div class="qa" style="align-items:center">${q.opts.map(([val, label]) => `<button type="button" class="bub ${!isTime && String(v) === val ? 'on' : ''}" data-qminsv="${esc(val)}" style="padding:10px 16px;min-width:52px">${esc(label)}</button>`).join('')}<input type="text" data-qmins inputmode="numeric" maxlength="3" placeholder="other" title="Another number of minutes" value="${other ? esc(v) : ''}" style="width:80px;${box}"><span class="muted" style="font-weight:700">or the time</span><input type="text" data-qminstime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="${esc(q.says)} time, 24-hour" value="${esc(quickMinsTime(q))}" style="width:92px;${box}"></div>
+          <div class="qa" style="align-items:center">${opts.map(([val, label]) => `<button type="button" class="bub ${!isTime && String(v) === val ? 'on' : ''}" data-qminsv="${esc(val)}" style="padding:10px 16px;min-width:52px">${esc(label)}</button>`).join('')}<input type="text" data-qmins inputmode="numeric" maxlength="3" placeholder="other" title="Another number of minutes" value="${other ? esc(v) : ''}" style="width:80px;${box}"><span class="muted" style="font-weight:700">or the time</span><input type="text" data-qminstime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="${esc(q.says)} time, 24-hour" value="${esc(quickMinsTime(q))}" style="width:92px;${box}"></div>
           ${note ? `<div class="minsnote" data-minsnote>${esc(note)}</div>` : !minsBase(q) && v !== undefined && !isTime ? `<div class="muted" style="margin-top:8px">The time it is counted from is not on the run yet: the time is filled in once it is.</div>` : ''}</div>`;
         continue;
       }
@@ -4746,7 +4803,7 @@
     if (!ed || !ed.quick) return Promise.resolve();
     const qk = ed.quick;
     const items = ed.items.map(it => { const { _open, _cat, ...rest } = it; return rest; });
-    return sset({ ['qpcr:' + qk.recordId]: { v: 4, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
+    return sset({ ['qpcr:' + qk.recordId]: { v: 5, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
   }
   // a new entry under the open tab, its window opened
   function quickNewItem(root, from) {
@@ -4906,7 +4963,6 @@
     if (openIt && openIt.kind === 'vital') { const was = vitalVis(openIt); W.querySelectorAll('.qcard [data-in]').forEach(inp => inp.addEventListener('change', () => setTimeout(() => { if (ed && ed.quick && ed.items.includes(openIt) && vitalVis(openIt) !== was) renderEditor(); }, 0))); }
     W.querySelectorAll('[data-utoopen]').forEach(b => b.addEventListener('click', () => { qk.modal.uto = !qk.modal.uto; renderEditor(); }));
     W.querySelectorAll('[data-utoall]').forEach(b => b.addEventListener('click', () => { const it = ed.items[Number(b.closest('.item').dataset.item)]; if (it) quickUtoAll(it, b.dataset.utoall); renderEditor(); }));
-    W.querySelectorAll('[data-settime]').forEach(b => b.addEventListener('click', () => { const it = ed.items[Number(b.closest('.item').dataset.item)]; if (!it) return; it.at = stampFor(b.dataset.settime, it.ph); renderEditor(); }));
     // what ESO's validation wants and the form has not answered is outlined in red, as ESO outlines it
     const val = qk.val || {};
     W.querySelectorAll('.body .qq[data-q]').forEach(el => { const q = qOf(el); if (quickAnswered(q)) return; const hit = quickRefs(q).map(r => val[r]).find(x => x && x.err && !x.row); if (hit) { el.classList.add('need'); el.title = hit.msg; } });
@@ -4924,8 +4980,32 @@
     W.querySelectorAll('[data-itemtime]').forEach(t => t.addEventListener('change', () => {
       const it = ed.items[Number(t.closest('.item').dataset.item)]; if (!it) return;
       const hm = hm24(t.value); if (t.value.trim() && !hm) { t.value = hhmm(it.at); return; } // not a time: what was there stays
-      it.at = hm ? stampFor(hm, it.ph) : null; renderEditor();
+      it.at = hm ? stampFor(hm, it.ph) : null; { const r = whenRowOf(whenRows(), it.at); if (r && r.L !== null) it.ph = r.pi; } renderEditor(); // an entry belongs to the part of the call its time is in
     }));
+    // when something was done: minutes into a part of the call, or the clock time; the lit choice tapped again takes it back out
+    W.querySelectorAll('.when').forEach(box => {
+      const rows = whenRows(), rowOf = (el) => { const w = el.closest('[data-wrow]'); return w ? rows.find(r => r.k === w.dataset.wrow) : null; };
+      const put = (ms, r) => {
+        if (ms !== null && !r) { const c = whenRowOf(rows, ms); if (c && c.L !== null) r = c; } // a typed time moves an entry only into a part known end to end
+        if (box.dataset.witem !== undefined) { const it = ed.items[Number(box.dataset.witem)]; if (!it || it.sent) return; it.at = ms; if (r && ms !== null) it.ph = r.pi; renderEditor(); return; }
+        if (box.dataset.walert !== undefined) { const q = qOf(box); quickAnswer(q, ms); if (ms !== null) alertAt(q.when, ms); renderEditor(); return; }
+        const hid = box.querySelector('[data-in]'), d = ms === null ? null : new Date(ms), p2 = (n) => String(n).padStart(2, '0');
+        hid.value = !d ? '' : box.dataset.wfield === 'time' ? `${p2(d.getHours())}:${p2(d.getMinutes())}:00` : `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+        hid.dispatchEvent(new Event('change', { bubbles: true }));
+        const row = box.closest('.tf[data-key]'), fd = row && fieldDef(row.dataset.key); if (fd && ms !== null && /^FAST(ED)?TIMEPERFORMEDDATETIME$/.test(fd.f.r)) alertAt('Stroke Alert', ms);
+        setTimeout(() => { if (ed && ed.quick) renderEditor(); }, 0);
+      };
+      box.querySelectorAll('[data-wmin]').forEach(b => b.addEventListener('click', () => { const r = rowOf(b); if (r) put(b.classList.contains('on') ? null : r.ms + Number(b.dataset.wmin) * 60000, r); }));
+      box.querySelectorAll('[data-wother]').forEach(t => t.addEventListener('change', (e) => {
+        e.stopPropagation(); const r = rowOf(t), n = Number(t.value.trim());
+        if (!r || !/^\d+$/.test(t.value.trim())) { t.value = ''; return; }
+        if (r.L !== null && n > r.L) { t.value = ''; t.placeholder = 'max ' + r.L; return; } // past the end of this part of the call
+        put(r.ms + n * 60000, r);
+      }));
+      box.querySelectorAll('[data-wtime]').forEach(t => t.addEventListener('change', (e) => { e.stopPropagation(); if (!t.value.trim()) return put(null); const hm = hm24(t.value); if (!hm) { t.value = ''; return; } put(whenStamp(hm, rows)); }));
+      box.querySelectorAll('[data-wnow]').forEach(b => b.addEventListener('click', () => put(Math.floor(Date.now() / 60000) * 60000)));
+      box.querySelectorAll('[data-wclear]').forEach(b => b.addEventListener('click', () => put(null)));
+    });
     // a time or a date and time of the form: the date picked, the time typed in 24 hours; together they are the field's value
     W.querySelectorAll('[data-dt24]').forEach(box => {
       const hid = box.querySelector('[data-in]'), dEl = box.querySelector('[data-dtdate]'), tEl = box.querySelector('[data-dttime]');
@@ -4938,13 +5018,6 @@
         hid.dispatchEvent(new Event('change', { bubbles: true }));
       };
       tEl.addEventListener('change', (e) => { e.stopPropagation(); put(); }); if (dEl) dEl.addEventListener('change', (e) => { e.stopPropagation(); put(); });
-      // a likely time tapped: the day is the scene's
-      const taps = box.previousElementSibling && box.previousElementSibling.hasAttribute('data-dttaps') ? box.previousElementSibling : null;
-      if (taps) taps.querySelectorAll('[data-dtset]').forEach(b => b.addEventListener('click', () => {
-        tEl.value = b.dataset.dtset;
-        const dm = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(((currentRun() || {}).dates || {}).onSceneDate || ''); if (dEl && dm && !dEl.value) dEl.value = `${dm[3]}-${dm[1]}-${dm[2]}`;
-        put(); setTimeout(() => { if (ed && ed.quick) renderEditor(); }, 0);
-      }));
     });
     W.querySelectorAll('[data-qact]').forEach(b => b.addEventListener('click', async () => {
       const act = b.dataset.qact;
@@ -4976,7 +5049,7 @@
     if (!run || run.locked) { alert('ESO Save: open an unlocked run in ESO first. Quick PCR fills the run that is open.'); return; }
     if (!catalog) { toPage('action', { name: 'catalog' }); alert("ESO Save: ESO's field list has not been seen yet on this device. Open any tab of the run once, then try again."); return; }
     const key = 'qpcr:' + run.recordId; let d = (await sget(key))[key] || {};
-    if (d.v !== 4) d = {}; // a draft from an earlier shape of the form does not carry over
+    if (d.v !== 5) d = {}; // a draft from an earlier shape of the form does not carry over
     ensureTplWin();
     ed = { quick: { recordId: run.recordId, incident: run.incidentNumber || '', step: 0, pick: false, modal: null, ans: d.ans || {}, set: d.set || {}, miss: d.miss || {}, roles: d.roles && typeof d.roles === 'object' ? d.roles : {} },
       id: null, name: '', desc: '', share: 'private', people: [], page: 'incident', q: '', from: null, offered: null, note: '',
