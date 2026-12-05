@@ -2932,6 +2932,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the first question' });
   assert.deepEqual(await tabs(), ['Dispatched → On Scene', 'On Scene → Transport', 'Patient', 'Transport → Destination', 'Destination → Ten Eight', 'Review & Send']);
+  assert.ok(!(await twHas('[data-qact=test]')), 'the test call tool is the owner\'s alone');
   // the tabs stay in view (outside what scrolls), with the stretch's two times beside them
   assert.ok(await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; return !r.querySelector('.tplwin .body .pages') && !!r.querySelector('.tplwin .qhead .pages'); }), 'tabs are not in the scrolling part');
   await waitFor(async () => /Dispatched14:02.*On scene14:11/.test(await tw('[data-qtimes]')), { label: 'the stretch\'s times' });
@@ -3595,16 +3596,56 @@ test('new features are off for the crews until the owner turns them on under Man
   await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'owner on the card' });
   await card(id);
   await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR' && (await runBtn(id, 'mktpl')) === 'Make a Template', { label: 'the owner has both while they are off' });
-  await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-act=management]').click());
-  await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-feature=quickPcr]')), { label: 'the switches' });
+  // the owner's own tool: a test call answers the whole form for a kind of call; after the send, what ESO refused and still wants
+  await runClick(id, 'quick');
+  await waitFor(() => twHas('[data-qact=test]'), { label: 'the form, with Test call for the owner' });
+  await twClick('[data-qact=test]');
+  await waitFor(() => twHas('[data-testsc="stroke36"]'), { label: 'the kinds of call' });
+  assert.ok((await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-testsc]').length)) >= 12);
+  await twClick('[data-testsc="stroke36"]');
+  const tdraft = async () => (await T.storage())['qpcr:' + id];
+  const td = await waitFor(async () => { const d = await tdraft(); return d && d.test && d.test.k === 'stroke36' && d.ans.end === 'als' && d.ans.pLast === 'PATIENT' ? d : null; }, { label: 'the form, filled' });
+  assert.deepEqual([td.ans.type, td.ans.alerts, td.ans.injured, td.fields['forms.specialtyForms.fast.facialDroopIds']?.v, td.fields['incident.disposition.levelOfServiceId']?.v], ['911', ['stroke36'], 'no', [8002], 7811]);
+  assert.ok(td.fields['forms.specialtyForms.lams.gripStrengthLeftId'] && td.items.some(it => it.kind === 'vital') && td.items.some(it => it.alert === 'Stroke Alert') && td.ans.zip === '62401', 'the path it opened was answered too: the LAMS, a vital, the alert, the address');
+  assert.match(await tw('[data-testbox]'), /Test call: Stroke \(Region 3 or 6\)/);
+  await twClick('.body [data-qact=send]');
+  await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked first' });
+  await askChoose('Yes, send it');
+  const rep = await waitFor(async () => (await tdraft())?.testReport || null, { label: 'the report of the send', timeout: 40000 });
+  assert.deepEqual([rep.k, rep.refused], ['stroke36', []], 'nothing refused');
+  assert.ok(Array.isArray(rep.wants) && rep.total > 20);
+  assert.equal((await T.record(id)).tree.patient.demographics.lastName, 'PATIENT');
+  // by name: on for one medic while it is off for the crews
+  const mgmt = async () => { await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; if (!r.querySelector('.mgmt [data-feature=quickPcr]')) r.querySelector('.panel [data-act=management]').click(); }); await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-fk=quickPcr] [data-featsel]')), { label: 'the switches' }); };
+  const byName = (act) => shEval((a) => { const box = document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-fk=quickPcr]'); if (a !== 'feat-clear') box.querySelector('[data-featsel]').value = 'person-1'; box.querySelector(`[data-act=${a}]`).click(); }, act);
+  const forMedic = async () => ((((await dbRow()).settings.features || {}).people || {}).quickPcr || {})['person-1'];
+  const asMedic = async () => { await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' }); id = await freshRun(); };
+  const asOwner = async () => { await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0' }); id = await freshRun(); await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'owner on the card' }); await card(id); };
+  await asOwner(); await mgmt();
   assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-feature=quickPcr]').textContent), 'Off for the crews');
+  await byName('feat-on');
+  await waitFor(async () => (await forMedic())?.on === true, { label: 'on for one medic by name' });
+  await asMedic();
+  await waitFor(async () => ((((await T.storage()).settings || {}).features || {}).people || {}).quickPcr?.['person-1']?.on === true, { label: 'it reached the tablet' });
+  await card(id);
+  await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR', { label: 'Quick PCR for that medic, off for the crews' });
+  assert.equal(await runBtn(id, 'mktpl'), null, 'no Make a Template');
+  // on for everyone, and off for that one by name
+  await asOwner(); await mgmt();
   await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-feature=quickPcr]').click());
   await waitFor(async () => ((await dbRow()).settings.features || {}).quickPcr === true, { label: 'turned on for the agency' });
   assert.ok(!((await dbRow()).settings.features || {}).runTemplates, 'the other one stays off');
-  // the medic now has the one that was turned on
-  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
-  id = await freshRun();
-  await waitFor(async () => (((await T.storage()).settings || {}).features || {}).quickPcr === true, { label: 'it reached the tablet' });
+  await mgmt(); await byName('feat-off');
+  await waitFor(async () => (await forMedic())?.on === false, { label: 'off for one medic by name' });
+  await asMedic();
+  await waitFor(async () => { const f = ((await T.storage()).settings || {}).features || {}; return f.quickPcr === true && f.people?.quickPcr?.['person-1']?.on === false; }, { label: 'it reached the tablet' });
+  await card(id);
+  assert.equal(await runBtn(id, 'quick'), null, 'off for that medic, on for everyone');
+  // the name taken off: as for everyone
+  await asOwner(); await mgmt(); await byName('feat-clear');
+  await waitFor(async () => (await forMedic()) === undefined, { label: 'the name removed' });
+  await asMedic();
+  await waitFor(async () => { const f = ((await T.storage()).settings || {}).features || {}; return f.quickPcr === true && !f.people?.quickPcr?.['person-1']; }, { label: 'it reached the tablet' });
   await card(id);
   await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR', { label: 'Quick PCR for the medic' });
   assert.equal(await runBtn(id, 'mktpl'), null, 'still no Make a Template');

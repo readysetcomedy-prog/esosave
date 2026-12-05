@@ -115,7 +115,15 @@
   // New features are off for the crews until the owner turns each on under Management (`features` in the agency row);
   // off, a feature is there only for the owner and for a manager given "Try new features", so it can be tried before it is released
   const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs']];
-  const featureOn = (k) => can('preview') || !!(settings.features && typeof settings.features === 'object' && settings.features[k] === true);
+  // The owner can also turn a feature on or off for a person by name (`features.people[<feature>][<person id>] = { on, name }`),
+  // whatever it is for everyone: a few can have it first, or a few can be left without it. The owner always has it.
+  const featureOn = (k) => {
+    const F = settings.features && typeof settings.features === 'object' ? settings.features : {};
+    const mine = userId && F.people && F.people[k] ? F.people[k][userId] : null;
+    if (isAdmin()) return true;
+    if (mine && typeof mine.on === 'boolean') return mine.on;
+    return can('preview') || F[k] === true;
+  };
   // New Record is the one grant the owner does not hold by being the owner: it is off for them too
   const canNewRecord = () => !!(myManager() && myManager().perms && myManager().perms.newRecord);
   // the agency's tables (the RuralMed site): the call log and its users
@@ -819,7 +827,10 @@
     if (isAdmin()) {
       const F = (settings.features && typeof settings.features === 'object') ? settings.features : {};
       parts.push(`<div class="msec"><div class="mh">New features</div><div class="muted">Off, a feature is there only for you and for a manager given "Try new features", so it can be tried before the crews have it. On, everyone has it.</div>` +
-        FEATURES.map(([k, name, what]) => `<div class="slk"><span><b>${esc(name)}</b> <span class="muted">· ${esc(what)}</span></span><button class="a ${F[k] === true ? '' : 'sec'}" data-feature="${k}">${F[k] === true ? 'On for everyone' : 'Off for the crews'}</button></div>`).join('') + '</div>');
+        FEATURES.map(([k, name, what]) => { const ppl = Object.entries((F.people || {})[k] || {}), all = ((facilityTypes && facilityTypes.crew) || []).filter(c => c.name && c.id !== userId).sort((a, b) => a.name.localeCompare(b.name));
+          return `<div class="slk"><span><b>${esc(name)}</b> <span class="muted">· ${esc(what)}</span></span><button class="a ${F[k] === true ? '' : 'sec'}" data-feature="${k}">${F[k] === true ? 'On for everyone' : 'Off for the crews'}</button></div>
+            <div class="featppl" data-fk="${k}" style="margin:2px 0 12px 12px">${ppl.map(([pid, x]) => `<div class="slk" data-fpid="${esc(pid)}"><span>${esc(x.name || pid)} <span class="muted">· ${x.on ? 'on for them' : 'off for them'}, whatever it is for everyone</span></span><button class="a sec" data-act="feat-clear">Remove</button></div>`).join('')}
+            ${all.length ? `<div class="mgradd"><select data-featsel><option value="">A person by name…</option>${all.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button class="a" data-act="feat-on">On for them</button><button class="a sec" data-act="feat-off">Off for them</button></div>` : ''}</div>`; }).join('') + '</div>');
     } else parts.push(locked('New features'));
     if (can('lockSettings')) {
       parts.push(`<div class="msec"><div class="mh">Settings locks</div><div class="muted">A locked setting is the agency's: its value goes to every tablet and nobody else can change it. An open one is each person's own. Locking takes the value this tablet has now; set it in Settings first.</div>` +
@@ -867,6 +878,14 @@
         if (!isAdmin()) return;
         const id = el.closest('[data-mgr]').dataset.mgr; const m = { ...managers() }; const x = { ...(m[id] || { name: id }) }; x.perms = { ...(x.perms || {}), [el.dataset.perm]: !!el.checked }; m[id] = x; settings.managers = m;
         await saveAgency(['managers']);
+      } else if (act === 'feat-on' || act === 'feat-off' || act === 'feat-clear') {
+        if (!isAdmin()) return;
+        const box = el.closest('[data-fk]'), k = box.dataset.fk, cur = (settings.features && typeof settings.features === 'object') ? settings.features : {};
+        const ppl = { ...((cur.people || {})[k] || {}) };
+        if (act === 'feat-clear') delete ppl[el.closest('[data-fpid]').dataset.fpid];
+        else { const id = box.querySelector('[data-featsel]').value; if (!id) return; const c = ((facilityTypes && facilityTypes.crew) || []).find(x => x.id === id); ppl[id] = { on: act === 'feat-on', name: c ? c.name : id }; }
+        settings.features = { ...cur, people: { ...(cur.people || {}), [k]: ppl } };
+        await saveAgency(['features']);
       } else if (el.dataset.feature) {
         if (!isAdmin()) return;
         const cur = (settings.features && typeof settings.features === 'object') ? settings.features : {};
@@ -4286,6 +4305,106 @@
       if (tplWin) renderEditor();
     });
   }
+  // ---- Test call (the owner's own tool, 2026-12-05): one tap answers the whole form for a kind of call, with a made-up patient,
+  // so each path can be sent to a run kept for testing without tapping it in by hand. A scenario is the answers that pick the
+  // path (`a`) and the choices that must be particular ones (`f`: question -> ESO's name); everything else the path reaches is
+  // answered with its first likely choice. After the send, what ESO refused and what its validation still wants are kept as a
+  // report (`quickTestReport`). Nothing here runs unless the owner taps it, and it only ever fills the open run's form.
+  const TEST_CALLS = [
+    ['refusal', 'Refusal · adult, medical', { type: '911', end: 'refused', age: 'adult', injured: 'no', alerts: ['none'] }],
+    ['refusalChild', 'Refusal · injured child', { type: '911', end: 'refused', age: 'child', injured: 'yes', alerts: ['trauma'] }, { medtrauma: 'Trauma' }],
+    ['noFound', 'No patient found', { type: '911', noContact: true, end: 'noFound' }],
+    ['cancelWay', 'Canceled on the way', { type: '911', end: 'cancelWay' }],
+    ['medBls', 'Medical · transported BLS', { type: '911', end: 'bls', age: 'adult', injured: 'no', alerts: ['none'] }],
+    ['childBls', 'Child, medical · transported BLS', { type: '911', end: 'bls', age: 'child', injured: 'no', alerts: ['none'] }],
+    ['stroke36', 'Stroke (Region 3 or 6) · transported ALS', { type: '911', end: 'als', age: 'adult', injured: 'no', alerts: ['stroke36'] }, { fastFace: 'Left', impression: /^stroke/i }],
+    ['stroke4', 'Stroke (Region 4) · transported ALS', { type: '911', end: 'als', age: 'adult', injured: 'no', alerts: ['stroke4'] }, { impression: /^stroke/i }],
+    ['stemi', 'STEMI · transported ALS', { type: '911', end: 'als', age: 'adult', injured: 'no', alerts: ['stemi'] }, { impression: /chest pain/i }],
+    ['arrest', 'Cardiac arrest · transported ALS', { type: '911', end: 'als', age: 'adult', injured: 'no', alerts: ['arrest'] }],
+    ['trauma', 'Trauma · transported BLS', { type: '911', end: 'bls', age: 'adult', injured: 'yes', alerts: ['trauma'] }, { medtrauma: 'Trauma', impression: /^injury/i }],
+    ['eift', 'Emergency transfer · ALS', { type: 'eift', end: 'als', age: 'adult', injured: 'no', alerts: ['none'] }],
+    ['h2h', 'Hospital to hospital · BLS', { type: 'h2h', end: 'bls', age: 'adult', injured: 'no', alerts: ['none'] }],
+    ['h2n', 'Hospital to nursing home or home · BLS', { type: 'h2n', end: 'bls', age: 'adult', injured: 'no', alerts: ['none'] }],
+    ['n2h', 'Nursing home or home to hospital · BLS', { type: 'n2h', end: 'bls', age: 'adult', injured: 'no', alerts: ['none'] }],
+    ['aid', 'Mutual aid given · BLS', { type: 'aid', aidWay: 'given', end: 'bls', age: 'adult', injured: 'no', alerts: ['none'] }],
+  ];
+  const TEST_DEFAULT = { injured: 'no', factors: 'no', delays: 'no', lights: 'no', lights2: 'no', age: 'adult', alerts: ['none'], pcs: 'yes', handoff: ['rn'], withChild: 'parent', aidWay: 'given', sched: 'no' };
+  async function quickTestFill(k) {
+    const sc = TEST_CALLS.find(x => x[0] === k); if (!sc || !isAdmin()) return;
+    const qk = ed.quick, A = sc[2], F = sc[3] || {}, tried = new Set();
+    // from a clean form: what was already sent to the run stays as sent
+    qk.ans = {}; qk.set = {}; qk.miss = {}; qk.roles = {}; qk.aside = null; qk.places = {}; ed.fields = {}; ed.items = ed.items.filter(it => it.sent);
+    const item = (root, pi) => { const kind = catalog.items[root], X = AX(), w = phaseWindow(pi); const it = { root, kind, r: rootRef(root), t: rootType(kind), fields: {}, findings: kind === 'assessment' && X ? X.top.map(id => ({ loc: id, id: 'No_Abnormalities' })) : [], ph: pi, at: quickDefaultAt(pi) || (w && w[0].hm ? stampFor(w[0].hm, pi) + 60000 : Math.floor(Date.now() / 60000) * 60000) }; ed.items.push(it); return it; };
+    const fieldSet = (f, q, name) => {
+      if (f.l && ['singleselect', 'multiselect', 'pertinentNegative'].includes(f.t)) {
+        const entries = entriesFor(f, f.a), e = (name ? quickTopFind(f, entries, name) : null) || quickBubbles(f, entries, q.top, f.a, q.max).list[0] || entries[0]; if (!e) return;
+        ed.fields[f.a] = { r: f.r, t: f.t, v: f.t === 'multiselect' ? [e.id] : e.id, l: f.l };
+      } else if (f.t === 'boolean') ed.fields[f.a] = { r: f.r, t: f.t, v: true };
+      else if (f.t === 'integer' || f.t === 'number') ed.fields[f.a] = { r: f.r, t: f.t, v: '30' };
+      else if (f.t === 'string') ed.fields[f.a] = { r: f.r, t: f.t, v: q.id === 'narrative' ? `Test call (${sc[1]}). Not a real patient.` : 'Test call' };
+      else return;
+      quickFieldPicked(f);
+    };
+    const fill = async (ph, pi, q) => {
+      if (q.check || q.optional) return;
+      if (q.flag) { if (A[q.id]) quickAnswer(q, true); return; }
+      if (q.entry) {
+        const kind = catalog.items[q.entry], ms = memberFields(q.entry);
+        if (LISTED.includes(kind)) { const kf = ms.find(x => x.rel === ITEM_KEY[kind]), e = kf && quickBubbles(kf, listOf(kf.l), null).list[0]; if (e) quickListToggle(q.entry, e.id); return; }
+        if (!quickEntryNeeded(q)) return;
+        const it = item(q.entry, pi);
+        if (kind === 'vital') { quickOrdinary(it); for (const [rel, v] of [['bloodPressure.bloodPressureSystolic', '120'], ['bloodPressure.bloodPressureDiastolic', '80'], ['pulse.pulseRate', '80'], ['respiration.respirationRate', '16'], ['etCO2SPO2CO.spO2', '98']]) { const m = ms.find(x => x.rel === rel); if (m) it.fields[rel] = { r: m.r, t: m.t, v }; } }
+        return;
+      }
+      if (q.crew) { for (const c of quickCrew()) if (!c.roles.length) qk.roles[c.itemId] = [String(CREW_ROLES[0][2])]; return; }
+      if (q.mins) return quickAnswer(q, '2');
+      if (q.when) { quickAnswer(q, { k: 'scene', m: 3 }); return quickWhenSync(); }
+      if (q.clock) return quickAnswer(q, { t: '0830' });
+      if (q.dob) { const d = q.days ? callDay() : new Date(new Date().getFullYear() - (A.age === 'child' ? 6 : 70), 2, 14); return quickAnswer(q, { m: String(d.getMonth() + 1), d: String(d.getDate()), y: String(d.getFullYear()) }); }
+      if (q.line) return quickAnswer(q, { pFirst: 'TEST', pLast: 'PATIENT', addr: '100 TEST ST' }[q.id] || 'TEST');
+      if (q.zip) { quickAnswer(q, '62401'); const r = await pageAsk('places', { zip: '62401' }, 16000); if (r && Array.isArray(r.list) && r.list.length) { qk.places['62401'] = r.list; qk.ans.place = r.list[0]; } return; }
+      if (q.weight) return quickAnswer(q, A.age === 'child' ? '45' : '180');
+      if (q.height) return quickAnswer(q, A.age === 'child' ? { ft: '3', in: '10' } : { ft: '5', in: '10' });
+      if (q.pl) { const list = q.pl(qk.ans).filter(([key]) => key !== 'none'); return quickAnswer(q, { p: list.slice(0, 2).map(x => x[0]) }); }
+      if (q.text) return quickAnswer(q, 'Test call.');
+      if (q.field) { const f = quickField(q.field), u = q.under && quickField(q.under); if (f) fieldSet(f, q, F[q.id]); if (u) fieldSet(u, q, null); return quickSettle(); }
+      if (q.opts) {
+        const shown = q.opts.filter(([val]) => !q.optShow || q.optShow(val, qk.ans)).map(o => o[0]); let v = q.id in A ? A[q.id] : TEST_DEFAULT[q.id];
+        if (v === undefined || (Array.isArray(v) ? !v.every(x => shown.includes(x)) : !shown.includes(v))) v = q.many ? shown.slice(0, 1) : shown[0];
+        quickAnswer(q, v); if (q.id === 'alerts') quickAlertsChanged(q);
+      }
+    };
+    for (let pass = 0; pass < 8; pass++) {
+      let did = false;
+      for (const { ph, pi, q } of quickAll()) {
+        if (tried.has(q.id) || !quickShown(ph, q) || !quickOn(pi).includes(q) || quickAnswered(q)) continue;
+        tried.add(q.id); await fill(ph, pi, q); did = true;
+        if (!ed || ed.quick !== qk) return;
+      }
+      if (!did) break;
+    }
+    quickSettle();
+    qk.test = { k, name: sc[1], at: Date.now() }; qk.testReport = null; qk.testPick = false; qk.step = QPCR.findIndex(ph => ph.review);
+  }
+  // what the send of a test call came to: what ESO refused, and what its own validation still wants on the run
+  async function quickTestReport(recordId, p) {
+    const key = 'qpcr:' + recordId; let d = (await sget(key))[key]; if (!d || !d.test) return;
+    await new Promise(r => setTimeout(r, 3000)); // ESO validates the run again after the saves
+    const v = await pageAsk('valIssues', { recordId }, 5000);
+    const wants = v && Array.isArray(v.issues) ? v.issues.filter(i => i.err).map(i => ({ ref: i.ref, msg: i.msg, row: !!i.row })) : null;
+    const rep = { scenario: d.test.name, k: d.test.k, version: chrome.runtime.getManifest().version, at: Date.now(), total: p.total || 0, held: !!p.held, refused: (p.refused || []).map(r => ({ name: r.name, scope: r.scope, address: r.address, error: r.error })), wants };
+    d = (await sget(key))[key] || d; d.testReport = rep; await sset({ [key]: d });
+    if (ed && ed.quick && ed.quick.recordId === recordId) { ed.quick.testReport = rep; if (tplWin) renderEditor(); }
+  }
+  function quickTestBox() {
+    const r = ed.quick.testReport, t = ed.quick.test;
+    if (!r) return t ? `<div class="aihead" data-testbox><b>Test call: ${esc(t.name)}</b><div class="muted" style="font-weight:400">Filled for you with a made-up patient. Look it over and press Send to ESO; what ESO refuses and what it still wants will be listed here.</div></div>` : '';
+    const li = (x) => `<div class="fact"><span>${esc(x)}</span></div>`;
+    return `<div class="aihead" data-testbox data-testreport><b>Test call result: ${esc(r.scenario)}</b> <span class="muted" style="font-weight:400">· ${r.total} fields written${r.held ? ' (held until ESO answers)' : ''} · version ${esc(r.version)}</span>
+      <div style="margin-top:8px"><b style="color:${r.refused.length ? '#b91c1c' : '#15803d'}">ESO refused ${r.refused.length}</b>${r.refused.map(x => li(`${x.name} (${x.scope} tab): ${x.error}`)).join('')}</div>
+      <div style="margin-top:8px"><b style="color:${r.wants && r.wants.length ? '#b91c1c' : '#15803d'}">${r.wants ? `ESO still requires ${r.wants.length}` : 'ESO\'s validation did not answer'}</b>${(r.wants || []).map(x => li(x.msg)).join('')}</div>
+      <button type="button" class="tb sec" data-testsave style="margin-top:10px">Save this report</button></div>`;
+  }
   // ---- what must be answered, whatever ESO's own validation says of it yet (the owner's rules, 2026-12-04): shown red, like
   // what ESO requires, so nothing is passed over for being yellow. Requested by and first unit on scene always. On the scene tab,
   // once anything about the patient is answered there, everything else on it; and then everything on the Patient tab. Once the
@@ -4443,7 +4562,7 @@
   }
   function quickFrame(content, tabs, modal) {
     const qk = ed.quick, ph = QPCR[qk.step];
-    return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button><button class="tb pri" data-qact="send">Send to ESO</button><button class="tb sec" data-qact="close">Close</button></div>
+    return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button>${isAdmin() ? '<button class="tb sec" data-qact="test" title="Fill the form for a kind of call, to test it">Test call</button>' : ''}<button class="tb pri" data-qact="send">Send to ESO</button><button class="tb sec" data-qact="close">Close</button></div>
       <div class="qhead"><div class="qcol"><div class="pages">${tabs}</div>${quickTimes()}</div></div>
       <div class="body"><div class="qcol">${content}</div></div>${modal}${quickMore()}`;
   }
@@ -4993,6 +5112,11 @@
   function quickContent() {
     const qk = ed.quick, ph = QPCR[qk.step];
     quickMinsCheck();
+    if (qk.testPick) {
+      return `<h2>Test call</h2><div class="muted">One tap answers the whole form for that kind of call, with a made-up patient (TEST, PATIENT), so it can be sent to a run you keep for testing. What is on the form now is replaced; what was already sent stays. Nothing goes to ESO until you press Send to ESO.</div>
+        <div class="qa" style="margin:12px 0">${TEST_CALLS.map(([k, name]) => `<button type="button" class="bub" data-testsc="${k}">${esc(name)}</button>`).join('')}</div>
+        <div class="stepnav"><button class="tb sec" data-qact="untest">Back to the form</button><span></span></div>`;
+    }
     if (qk.pick) {
       const all = [...tpls.mine, ...tpls.shared, ...tpls.everyone];
       return `<h2>Use a template</h2><div class="muted">Its fields are put into this form over what is here; its vitals, treatments and other entries are added under ${esc(ph.n)}. Nothing goes to ESO until you press Send to ESO.</div>
@@ -5109,6 +5233,7 @@
           : `<button type="button" class="bub more" data-utoq-open ${small} title="Unable to obtain: pick why">UTO</button>`}</span>`;
       const ins = at + `data-q="${esc(q.id)}"><div class="qt">`.length; html = html.slice(0, ins) + ctl + html.slice(ins);
     }
+    if (ph.review && (qk.test || qk.testReport)) html = quickTestBox() + html;
     if (html) html = `<div class="qgrid">${html}</div>`;
     if (ph.review) {
       const b = quickBody(); const nf = Object.keys(b.fields).length, ni = b.items.length, sent = ed.items.filter(it => it.sent).length;
@@ -5129,7 +5254,7 @@
     if (!ed || !ed.quick) return Promise.resolve();
     const qk = ed.quick;
     const items = ed.items.map(it => { const { _open, _cat, ...rest } = it; return rest; });
-    return sset({ ['qpcr:' + qk.recordId]: { v: 5, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
+    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
   }
   // a new entry under the open tab, its window opened
   const VITAL_READ = /^(bloodPressure\.(bloodPressureSystolic|bloodPressureDiastolic|shockIndex)|pulse\.pulseRate|respiration\.respirationRate|etCO2SPO2CO\.(spO2|etCO2\w*|co|coDecimal)|glucoseAndTemp\.(glucose|temperature[FC])|revisedTraumaScore\.\w+)$/;
@@ -5248,6 +5373,12 @@
       if (qk.ans.place && placeKey(qk.ans.place) === placeKey(p)) delete qk.ans.place;
       else { qk.ans.place = p; const k = '*|ZIP:' + z, t = quickUse.delta[k] = quickUse.delta[k] || {}; t[placeKey(p)] = (t[placeKey(p)] || 0) + 1; useStore(); clearTimeout(useTimer); useTimer = setTimeout(usePush, 4000); }
       renderEditor();
+    }));
+    W.querySelectorAll('[data-testsc]').forEach(b => b.addEventListener('click', async () => { await quickTestFill(b.dataset.testsc); if (ed && ed.quick) { await quickSave(); renderEditor(); } }));
+    W.querySelectorAll('[data-testsave]').forEach(b => b.addEventListener('click', () => {
+      const r = qk.testReport; if (!r) return;
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ kind: 'esosave-test-call', ...r, answers: qk.ans }, null, 1)], { type: 'application/json' }));
+      a.download = `esosave-test-${r.k}-${new Date(r.at).toISOString().slice(0, 19).replace(/[-:T]/g, '')}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     }));
     const dobPut = (el, fn) => { const q = qOf(el); const d = { ...(qk.ans[q.id] || {}) }; fn(d); quickAnswer(q, d.m || d.d || d.y ? d : null); renderEditor(); };
     W.querySelectorAll('[data-dobm]').forEach(b => b.addEventListener('click', () => dobPut(b, d => { d.m = String(d.m) === b.dataset.dobm ? '' : b.dataset.dobm; })));
@@ -5435,6 +5566,8 @@
       else if (act === 'closeitem') { quickCloseItem(); renderEditor(); }
       else if (act === 'use') { qk.pick = true; qk.modal = null; renderEditor(); tplLoad().then(() => { if (tplWin && ed && ed.quick && ed.quick.pick) renderEditor(); }).catch(() => {}); }
       else if (act === 'unpick') { qk.pick = false; renderEditor(); }
+      else if (act === 'test') { if (isAdmin()) { qk.testPick = true; renderEditor(); } }
+      else if (act === 'untest') { qk.testPick = false; renderEditor(); }
       else if (act === 'send') { quickCloseItem(true); quickSend(); }
       else if (act === 'astpl') {
         quickCloseItem(true);
@@ -5464,6 +5597,7 @@
     ed = { quick: { recordId: run.recordId, incident: run.incidentNumber || '', step: 0, pick: false, modal: null, ans: d.ans || {}, set: d.set || {}, miss: d.miss || {}, roles: d.roles && typeof d.roles === 'object' ? d.roles : {} },
       id: null, name: '', desc: '', share: 'private', people: [], page: 'incident', q: '', from: null, offered: null, note: '',
       fields: onlyOffered({ fields: d.fields || {} }).fields, items: Array.isArray(d.items) ? d.items : [] };
+    ed.quick.test = d.test || null; ed.quick.testReport = d.testReport || null;
     const step = Number(d.step) || 0; ed.quick.step = QPCR[step] && quickShown(QPCR[step]) ? step : 0;
     // what the agency picks most, for the bubbles: the order is set as the form opens (a read that comes back at once is used; a slow
     // one waits for the next opening, so nothing moves under the medic's finger)
@@ -5554,7 +5688,7 @@
   async function onTemplateFilled(p) {
     const name = tplFilling ? tplFilling.name : 'the template'; const quickFor = tplFilling && tplFilling.quick; tplFilling = null;
     hideVeil();
-    if (p.ok && quickFor) await quickSent(quickFor);
+    if (p.ok && quickFor) { await quickSent(quickFor); quickTestReport(quickFor, p); }
     if (!p.ok) { const m = /^ESO refused the (\w+) tab: (HTTP \d+)(.*)$/.exec(p.error || ''); const w = p.written || []; alert(m ? `ESO Save: ESO would not take the ${m[1]} tab from "${name}" (${m[2]}${m[3] || ''}). ${w.length ? `Written before it: ${w.join(', ')}. Nothing after it was written.` : 'Nothing was written.'} Tell Michael which template it was; the details are in the ESO Save log.` : `ESO Save: could not fill from "${name}". ${p.error || ''}`); return; }
     if (p.refused && p.refused.length) alert(`ESO Save: ESO would not take ${p.refused.length} thing${p.refused.length === 1 ? '' : 's'} from "${name}" and ${p.refused.length === 1 ? 'it was' : 'they were'} left out:\n${p.refused.map(r => `• ${r.name} (${r.scope} tab): ${r.error}`).join('\n')}\nEverything else went in. Tell Michael; the details are in the ESO Save log.`);
     // the app shows what it has loaded: step off the open tab and back so it re-reads it

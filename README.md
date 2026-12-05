@@ -181,7 +181,17 @@ to bad signal or a hung page.
 - **New features are off for the crews until the owner turns them on.** Under Management, **New
   features** has a switch for Quick PCR and one for Make a Template. Off (as they start), a
   feature is there only for the agency's owner and for a manager given "Try new features", so it
-  can be tried before it is released; on, everyone has it. Only the owner changes the switches.
+  can be tried before it is released; on, everyone has it. Under each switch the owner can
+  also name people: **On for them** gives one person the feature while it is off for the crews,
+  **Off for them** keeps it from one person while it is on for everyone, and Remove puts them
+  back with everyone. Only the owner changes the switches and the names.
+- **Test call** (the owner's own button in the Quick PCR's header). It lists kinds of call
+  (two refusals, no patient found, canceled, medical, child, stroke by region, STEMI, cardiac
+  arrest, trauma, the four transfers, mutual aid); one tap answers the whole form for that kind
+  with a made-up patient (TEST, PATIENT), every question its path reaches, so it can be sent to
+  a run kept for testing without tapping it in by hand. Nothing goes to ESO until Send to ESO
+  is pressed. After the send the review shows what ESO refused and what its own validation
+  still requires on the run, and **Save this report** keeps that as a file.
 - **Quick PCR.** A Quick PCR button on the open run under Current Runs (the run open in ESO is
   always listed there, saved to yet or not): the call as an interview, built to be fast. The
   tabs are the stretches of the call (Dispatched → On Scene, On Scene → Transport, Patient,

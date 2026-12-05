@@ -248,6 +248,18 @@ ESO's Unable to obtain for the patient's own fields: `uto:` on a question names 
 never carries), `ans['uto:<id>']` is the reason, written by `quickOwnFields`. ESO has none for
 the date of birth, gender, height, ethnicity or advance directives. Not seen accepted by real
 ESO yet.
+Per-person features (0.15.66): `features.people[<feature>][<person id>] = { on, name }` in the
+agency row, written only by the owner from Management (`feat-on`, `feat-off`, `feat-clear`); it
+is part of the owner-only New features switch, not a setting of its own, and `featureOn` puts it
+ahead of the switch for everyone (the owner always has every feature). The owner asked for it in
+those words on 2026-12-05.
+Test call (the owner only, `isAdmin()`): `TEST_CALLS` are `[key, name, path answers, particular
+choices]`; `quickTestFill` clears the form (sent entries stay) and answers every question the
+path reaches, pass after pass, with `TEST_DEFAULT` or the first likely choice; `qk.test` marks
+the draft, and after a send `quickTestReport` keeps `{ refused, wants }` (what ESO refused, and
+`valIssues` three seconds later) in the draft as `testReport`, shown on the review. It never
+opens a run, pulls CAD or sends by itself, and it writes to whatever run is open: runs kept for
+testing only.
 The alerts (`alerts`, `ALERTS`, `alertPick`; the owner's design, from the chart he built
 elsewhere): each alert opens its own `field` questions (`hasAlert`). A stroke is picked by region
 because the regions' protocols differ (3 and 6: FAST, then LAMS when `fastPositive`; 4: FAST-ED;
