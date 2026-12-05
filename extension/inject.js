@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.66';
+  const VERSION = '0.15.67';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -583,7 +583,9 @@
     const s = String(scope || '').toLowerCase();
     return PAGE_SCOPES.find(p => p.toLowerCase() === s) || 'incident';
   }
-  async function restoreInto(sourceId, targetId, pages) {
+  // `hand`: only what was put in on ESO's own pages (not what a template, the Quick PCR or a facesheet wrote), and never the
+  // run's number: a run kept as the baseline for test calls, pulled into another
+  async function restoreInto(sourceId, targetId, pages, hand) {
     const src = S.runs[sourceId];
     if (!src) return;
     const wanted = Array.isArray(pages) && pages.length ? new Set(pages) : null; // null = every page
@@ -609,14 +611,17 @@
     // ESO (a CAD import) is written as the one save the recorded changes do not carry
     const carriesNumber = src.batches.some(b => b.status !== 'dropped' && Array.isArray(b.ops) && b.ops.some(op => op && op.address === 'incident.response.incidentNumber'));
     const num = src.incidentNumber && !/^PENDING/i.test(src.incidentNumber) ? src.incidentNumber : null;
-    if (num && !carriesNumber && targetId !== sourceId && (!wanted || wanted.has('incident'))) {
+    if (num && !hand && !carriesNumber && targetId !== sourceId && (!wanted || wanted.has('incident'))) {
       tgt.batches.push({ seq: tgt.nextSeq++, ts: Date.now(), origTs: Date.now(), scope: 'incident', ops: [{ verb: 'EDIT', address: 'incident.response.incidentNumber', fieldRef: 'INCIDENTNUMBER', value: num, dataType: 'string' }], status: 'held', attempts: 0, restored: true });
       n++;
     }
     for (const b of src.batches) {
       if (b.status === 'dropped') continue;
       if (wanted && !wanted.has(pageOf(b.scope))) continue;
-      tgt.batches.push({ seq: tgt.nextSeq++, ts: Date.now(), origTs: b.ts, scope: b.scope, ops: b.ops, status: 'held', attempts: 0, restored: true });
+      if (hand && b.synthetic) continue;
+      const ops = hand && Array.isArray(b.ops) ? b.ops.filter(op => !(op && op.address === 'incident.response.incidentNumber')) : b.ops;
+      if (hand && Array.isArray(ops) && !ops.length) continue;
+      tgt.batches.push({ seq: tgt.nextSeq++, ts: Date.now(), origTs: b.ts, scope: b.scope, ops, status: 'held', attempts: 0, restored: true });
       n++;
     }
     if (targetId !== sourceId) for (const b of tgt.batches) if (b.restored && Array.isArray(b.ops)) noteIncidentNumber(tgt, b.ops);
@@ -2097,6 +2102,7 @@
         if (a.name === 'pushNow') { probe().then(() => kick(0)); }
         else if (a.name === 'pushIntoCurrent') { if (S.currentRecordId) restoreInto(a.recordId, S.currentRecordId, a.pages); else log(S.runs[a.recordId], 'Open a run in ESO first, then push into it.', 'warn'); }
         else if (a.name === 'pushIntoNew') { restoreInto(a.recordId, null, a.pages); }
+        else if (a.name === 'pushBaseline') { if (S.currentRecordId && S.runs[a.recordId] && a.recordId !== S.currentRecordId) restoreInto(a.recordId, S.currentRecordId, null, true); }
         else if (a.name === 'retryRejected') { const run = S.runs[a.recordId]; if (run) { for (const b of run.batches) if (b.status === 'rejected') { b.status = 'held'; b.error = null; } persist(run); kick(0); } }
         else if (a.name === 'dropRejected') { const run = S.runs[a.recordId]; if (run) { for (const b of run.batches) if (b.status === 'rejected') b.status = 'dropped'; persist(run); emit(); } }
         else if (a.name === 'forget') { delete S.runs[a.recordId]; if (S.currentRecordId === a.recordId) S.currentRecordId = null; emit(); }

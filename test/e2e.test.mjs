@@ -3615,6 +3615,26 @@ test('new features are off for the crews until the owner turns them on under Man
   assert.deepEqual([rep.k, rep.refused], ['stroke36', []], 'nothing refused');
   assert.ok(Array.isArray(rep.wants) && rep.total > 20);
   assert.equal((await T.record(id)).tree.patient.demographics.lastName, 'PATIENT');
+  // the baseline: what was put into a run by hand on ESO's own pages is kept, and pulled into another run; not what the form wrote
+  await app(() => window.app.edit('incident', 'incident.response.unitId', 3002, 'singleselect'));
+  await waitFor(async () => (await T.record(id)).tree.incident?.response?.unitId === 3002, { label: 'a unit, put in by hand' });
+  await openRunCard(id); await runClick(id, 'quick');
+  await waitFor(() => twHas('[data-qact=test]'), { label: 'the form again' });
+  await twClick('[data-qact=test]');
+  await waitFor(() => twHas('[data-testbase="set"]'), { label: 'the baseline, to keep' });
+  await twClick('[data-testbase="set"]');
+  await waitFor(async () => (await T.storage()).qpcrTestBase?.recordId === id, { label: 'this run kept as the baseline' });
+  await twClick('[data-qact=close]');
+  const base = id; id = await freshRun(); await card(id);
+  await runClick(id, 'quick');
+  await waitFor(() => twHas('[data-qact=test]'), { label: 'another run\'s form' });
+  await twClick('[data-qact=test]');
+  await waitFor(() => twHas('[data-testbase="put"]'), { label: 'the baseline, to pull' });
+  await twClick('[data-testbase="put"]');
+  await waitFor(async () => (await T.record(id)).tree.incident?.response?.unitId === 3002, { label: 'the unit, pulled into the other run', timeout: 30000 });
+  assert.equal((await T.record(id)).tree.patient?.demographics?.lastName, undefined, 'what the form wrote to the baseline run is not pulled');
+  assert.notEqual((await T.record(id)).incidentNumber, (await T.record(base)).incidentNumber, 'the run keeps its own number');
+  await twClick('[data-qact=close]');
   // by name: on for one medic while it is off for the crews
   const mgmt = async () => { await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; if (!r.querySelector('.mgmt [data-feature=quickPcr]')) r.querySelector('.panel [data-act=management]').click(); }); await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-fk=quickPcr] [data-featsel]')), { label: 'the switches' }); };
   const byName = (act) => shEval((a) => { const box = document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-fk=quickPcr]'); if (a !== 'feat-clear') box.querySelector('[data-featsel]').value = 'person-1'; box.querySelector(`[data-act=${a}]`).click(); }, act);

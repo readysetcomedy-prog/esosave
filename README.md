@@ -191,7 +191,12 @@ to bad signal or a hung page.
   with a made-up patient (TEST, PATIENT), every question its path reaches, so it can be sent to
   a run kept for testing without tapping it in by hand. Nothing goes to ESO until Send to ESO
   is pressed. After the send the review shows what ESO refused and what its own validation
-  still requires on the run, and **Save this report** keeps that as a file.
+  still requires on the run, and **Save this report** keeps that as a file. The same screen
+  keeps a **baseline**: a run into which the unit, the scene and destination addresses,
+  signatures and the like were put once by hand on ESO's own pages. **Pull the baseline into
+  this run** writes those same things to the run that is open (never its run number, and
+  nothing a template or the Quick PCR wrote), so each test call starts from what a real call
+  already has. The baseline run must stay unlocked to stay on the device.
 - **Quick PCR.** A Quick PCR button on the open run under Current Runs (the run open in ESO is
   always listed there, saved to yet or not): the call as an interview, built to be fast. The
   tabs are the stretches of the call (Dispatched → On Scene, On Scene → Transport, Patient,

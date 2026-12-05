@@ -4328,6 +4328,7 @@
     ['n2h', 'Nursing home or home to hospital · BLS', { type: 'n2h', end: 'bls', age: 'adult', injured: 'no', alerts: ['none'] }],
     ['aid', 'Mutual aid given · BLS', { type: 'aid', aidWay: 'given', end: 'bls', age: 'adult', injured: 'no', alerts: ['none'] }],
   ];
+  let testBase = null; // { recordId, incident, at }: the run kept as the baseline for test calls (this device)
   const TEST_DEFAULT = { injured: 'no', factors: 'no', delays: 'no', lights: 'no', lights2: 'no', age: 'adult', alerts: ['none'], pcs: 'yes', handoff: ['rn'], withChild: 'parent', aidWay: 'given', sched: 'no' };
   async function quickTestFill(k) {
     const sc = TEST_CALLS.find(x => x[0] === k); if (!sc || !isAdmin()) return;
@@ -5115,6 +5116,11 @@
     if (qk.testPick) {
       return `<h2>Test call</h2><div class="muted">One tap answers the whole form for that kind of call, with a made-up patient (TEST, PATIENT), so it can be sent to a run you keep for testing. What is on the form now is replaced; what was already sent stays. Nothing goes to ESO until you press Send to ESO.</div>
         <div class="qa" style="margin:12px 0">${TEST_CALLS.map(([k, name]) => `<button type="button" class="bub" data-testsc="${k}">${esc(name)}</button>`).join('')}</div>
+        ${(() => { // the baseline: a run with what a real call already has before the form (the unit, the addresses, signatures...), put in once by hand on ESO's own pages and pulled into each test run
+          const b = testBase, here = b && b.recordId === qk.recordId, has = b && lastStatus && (lastStatus.runs || []).some(r => r.recordId === b.recordId);
+          return `<h2 style="margin-top:18px">What a call already has</h2><div class="muted">Put the unit, the scene and destination addresses, signatures and the like into one run by hand, on ESO's own pages, and keep it as the baseline. Pulling it into another run writes those same things there (not its run number, and nothing the Quick PCR or a template wrote), so a test call's report shows only what that kind of call is missing. Keep the baseline run unlocked: a locked run is cleared from this device.</div>
+            <div class="qa" style="margin:12px 0;align-items:center">${here ? '<b>This run is the baseline.</b>' : `<button type="button" class="bub" data-testbase="set">Keep this run as the baseline</button>`}
+            ${b && !here ? (has ? `<button type="button" class="bub" data-testbase="put">Pull the baseline (${esc(b.incident || 'run')}) into this run</button>` : `<span class="muted">The baseline (${esc(b.incident || 'run')}) is no longer on this device: keep another.</span>`) : ''}</div>`; })()}
         <div class="stepnav"><button class="tb sec" data-qact="untest">Back to the form</button><span></span></div>`;
     }
     if (qk.pick) {
@@ -5375,6 +5381,14 @@
       renderEditor();
     }));
     W.querySelectorAll('[data-testsc]').forEach(b => b.addEventListener('click', async () => { await quickTestFill(b.dataset.testsc); if (ed && ed.quick) { await quickSave(); renderEditor(); } }));
+    W.querySelectorAll('[data-testbase]').forEach(b => b.addEventListener('click', async () => {
+      if (!isAdmin()) return;
+      if (b.dataset.testbase === 'set') { testBase = { recordId: qk.recordId, incident: qk.incident || '', at: Date.now() }; await sset({ qpcrTestBase: testBase }); renderEditor(); return; }
+      if (!testBase || testBase.recordId === qk.recordId) return;
+      toPage('action', { name: 'pushBaseline', recordId: testBase.recordId });
+      qk.testPick = false; renderEditor();
+      notice('Baseline pulled in', `What was put into ${testBase.incident || 'the baseline run'} by hand is being written to this run. Switch tabs in ESO to see it.`, 6000);
+    }));
     W.querySelectorAll('[data-testsave]').forEach(b => b.addEventListener('click', () => {
       const r = qk.testReport; if (!r) return;
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ kind: 'esosave-test-call', ...r, answers: qk.ans }, null, 1)], { type: 'application/json' }));
@@ -5566,7 +5580,7 @@
       else if (act === 'closeitem') { quickCloseItem(); renderEditor(); }
       else if (act === 'use') { qk.pick = true; qk.modal = null; renderEditor(); tplLoad().then(() => { if (tplWin && ed && ed.quick && ed.quick.pick) renderEditor(); }).catch(() => {}); }
       else if (act === 'unpick') { qk.pick = false; renderEditor(); }
-      else if (act === 'test') { if (isAdmin()) { qk.testPick = true; renderEditor(); } }
+      else if (act === 'test') { if (isAdmin()) { testBase = (await sget('qpcrTestBase')).qpcrTestBase || null; qk.testPick = true; renderEditor(); } }
       else if (act === 'untest') { qk.testPick = false; renderEditor(); }
       else if (act === 'send') { quickCloseItem(true); quickSend(); }
       else if (act === 'astpl') {

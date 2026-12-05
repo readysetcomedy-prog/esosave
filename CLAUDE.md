@@ -259,7 +259,9 @@ path reaches, pass after pass, with `TEST_DEFAULT` or the first likely choice; `
 the draft, and after a send `quickTestReport` keeps `{ refused, wants }` (what ESO refused, and
 `valIssues` three seconds later) in the draft as `testReport`, shown on the review. It never
 opens a run, pulls CAD or sends by itself, and it writes to whatever run is open: runs kept for
-testing only.
+testing only. The baseline (`qpcrTestBase` in local storage, `pushBaseline`) is the restore of
+a recorded run into the open one (`restoreInto` with `hand`): only batches not marked
+`synthetic`, without the incident number.
 The alerts (`alerts`, `ALERTS`, `alertPick`; the owner's design, from the chart he built
 elsewhere): each alert opens its own `field` questions (`hasAlert`). A stroke is picked by region
 because the regions' protocols differ (3 and 6: FAST, then LAMS when `fastPositive`; 4: FAST-ED;
