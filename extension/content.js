@@ -2925,41 +2925,75 @@
     if (!Array.isArray(pages) || !pages.length) return null;
     try { const c = thumbOf(await photoCanvas(dataBlob(pages[0]), 300)); attThumbs.set(d.id, c); return c; } catch (e) { return null; }
   }
-  // the camera, opened in the tap itself (a file chooser on a desktop): the picture comes back onto the form
+  // where the paperwork comes from: the camera (a photo is straightened and shown before it is kept) or a file (pictures and
+  // PDFs, kept as they are). A computer has no camera sheet, so it starts on the file.
+  const attFrom = () => ed.quick.attFrom || (navigator.maxTouchPoints > 0 ? 'camera' : 'file');
+  const PDF_MAX = 20 * 1024 * 1024;
+  // the camera or the file chooser, opened in the tap itself: what is picked comes back onto the form
   function attCapture(type, docId, replace) {
-    const qk = ed.quick;
+    const qk = ed.quick, file = attFrom() === 'file', single = (DOC_TYPES.find(t => t[0] === type) || [])[1];
     shadow.querySelectorAll('input[data-attinput]').forEach(x => x.remove());
-    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('capture', 'environment'); inp.dataset.attinput = '1'; inp.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    const inp = document.createElement('input'); inp.type = 'file'; inp.dataset.attinput = '1'; inp.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    if (file) { inp.accept = docId ? 'image/*' : 'image/*,application/pdf,.pdf'; if (!single) inp.multiple = true; }
+    else { inp.accept = 'image/*'; inp.setAttribute('capture', 'environment'); }
     shadow.appendChild(inp);
     inp.addEventListener('change', async () => {
-      const f = inp.files && inp.files[0]; inp.remove();
-      if (!f || !ed || ed.quick !== qk) return;
-      try { const c = await photoCanvas(f); const quad = findPage(c); qk.shot = { type, docId: docId || null, replace: replace || null, src: c, quad, found: !!quad, out: quad ? warpPage(c, quad) : c }; }
+      const fs = Array.from(inp.files || []); inp.remove();
+      if (!fs.length || !ed || ed.quick !== qk) return;
+      if (file) { qk.attAsk = null; qk.attView = true; await attFiles(type, docId, replace, single ? fs.slice(0, 1) : fs); return; }
+      try { const c = await photoCanvas(fs[0]); const quad = findPage(c); qk.shot = { type, docId: docId || null, replace: replace || null, src: c, quad, found: !!quad, out: quad ? warpPage(c, quad) : c }; }
       catch (e) { alert('ESO Save: that picture could not be read. Take it again.'); return; }
       qk.attAsk = null; qk.attView = true;
       renderEditor();
     });
     inp.click();
   }
-  // the page is kept: with the document it adds to, or as a new one (the one it replaces, where it was still waiting, goes)
+  // pages onto a document of this run: the one they add to, or a new one (the one it replaces, where it was still waiting, goes)
+  async function attPut(type, docId, replace, urls, more) {
+    const qk = ed.quick;
+    await attLoad();
+    const list = attIndex[qk.recordId] = attIndex[qk.recordId] || [];
+    let doc = docId ? list.find(d => d.id === docId && !d.sent && !d.queued && !d.pdf) : null, pages = [];
+    if (doc) { const key = attKey(qk.recordId, doc.id); pages = (await sget(key))[key] || []; }
+    else {
+      if (replace) { const gone = list.filter(d => d.type === type && !d.sent && !d.queued); for (const d of gone) { list.splice(list.indexOf(d), 1); attThumbs.delete(d.id); } if (gone.length) await sremove(gone.map(d => attKey(qk.recordId, d.id))); }
+      doc = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, type, n: 0, at: Date.now(), replace: !!replace, ...(more || {}) };
+      list.push(doc);
+    }
+    pages = pages.concat(urls).slice(0, DOC_PAGES); doc.n = pages.length; doc.at = Date.now();
+    await sset({ [attKey(qk.recordId, doc.id)]: pages }); await attStore();
+    return doc;
+  }
+  // the photographed page is kept
   async function attKeep() {
     const qk = ed.quick, s = qk.shot; if (!s) return;
     const jpeg = fitCanvas(s.out, 2000).toDataURL('image/jpeg', 0.85);
-    await attLoad();
-    const list = attIndex[qk.recordId] = attIndex[qk.recordId] || [];
-    let doc = s.docId ? list.find(d => d.id === s.docId && !d.sent && !d.queued) : null, pages = [];
-    if (doc) { const key = attKey(qk.recordId, doc.id); pages = (await sget(key))[key] || []; }
-    else {
-      if (s.replace) { const gone = list.filter(d => d.type === s.type && !d.sent && !d.queued); for (const d of gone) { list.splice(list.indexOf(d), 1); attThumbs.delete(d.id); } if (gone.length) await sremove(gone.map(d => attKey(qk.recordId, d.id))); }
-      doc = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, type: s.type, n: 0, at: Date.now(), replace: !!s.replace };
-      list.push(doc);
-    }
-    pages.push(jpeg); doc.n = pages.length; doc.at = Date.now();
-    await sset({ [attKey(qk.recordId, doc.id)]: pages }); await attStore();
+    const doc = await attPut(s.type, s.docId, s.replace, [jpeg]);
     if (doc.n === 1) attThumbs.set(doc.id, thumbOf(s.out));
     qk.shot = null;
     renderEditor();
     if (s.type === 'Facesheet') attReadFacesheet(jpeg);
+  }
+  // files: the pictures become the pages of one document, as they are (nothing is straightened and nothing is asked); a PDF is
+  // a document by itself and goes to ESO as the file it is, under its own name
+  async function attFiles(type, docId, replace, files) {
+    const qk = ed.quick, urls = [], pdfs = [], said = []; let first = null;
+    for (const f of files) {
+      if (/pdf$/i.test(f.type || '') || /\.pdf$/i.test(f.name || '')) {
+        if (f.size > PDF_MAX) { said.push(`${f.name}: larger than 20 MB`); continue; }
+        try { const u = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(new Error('read')); r.readAsDataURL(f); }); pdfs.push([u.replace(/^data:[^;,]*/, 'data:application/pdf'), f.name || 'document.pdf']); }
+        catch (e) { said.push(`${f.name}: could not be read`); }
+      } else {
+        try { const c = await photoCanvas(f); if (!first) first = c; urls.push(fitCanvas(c, 2000).toDataURL('image/jpeg', 0.85)); } catch (e) { said.push(`${f.name}: not a picture or a PDF`); }
+      }
+    }
+    if (!ed || ed.quick !== qk) return;
+    let rep = replace;
+    if (urls.length) { const doc = await attPut(type, docId, rep, urls); rep = null; if (!attThumbs.has(doc.id) && first) attThumbs.set(doc.id, thumbOf(first)); }
+    for (const [u, name] of pdfs) { await attPut(type, null, rep, [u], { pdf: true, names: [name] }); rep = null; }
+    renderEditor();
+    if (said.length) alert(`ESO Save: left out:\n${said.map(x => '• ' + x).join('\n')}`);
+    if (type === 'Facesheet' && urls.length) attReadFacesheet(urls[0]);
   }
   async function attRemove(id) {
     const qk = ed.quick; await attLoad();
@@ -3082,7 +3116,7 @@
           const p = await new Promise(resolve => {
             attWait.set(scanId, resolve);
             setTimeout(() => { if (attWait.get(scanId) === resolve) { attWait.delete(scanId); resolve({ ok: false, net: true, pages: 0, error: 'No answer.' }); } }, 130000 * rest.length);
-            toPage('action', { name: 'attachUpload', recordId: rid, label, type: doc.type, replace: !!doc.replace && !doc.done, pages: rest.map(dataBlob), ext: 'jpg', scanId });
+            toPage('action', { name: 'attachUpload', recordId: rid, label, type: doc.type, replace: !!doc.replace && !doc.done, pages: rest.map(dataBlob), ext: doc.pdf ? 'pdf' : 'jpg', names: doc.names ? doc.names.slice(doc.done || 0) : null, scanId });
           });
           await attLoad();
           const d = attOf(rid).find(x => x.id === doc.id); if (!d) continue;
@@ -3120,16 +3154,17 @@
     const row = (d) => { const single = (DOC_TYPES.find(t => t[0] === d.type) || [])[1], open = !d.sent && !d.queued;
       return `<div class="attdoc" data-attdoc="${esc(d.id)}" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;border:1px solid ${d.failed ? '#dc2626' : '#cbd5e1'};border-radius:12px;padding:10px;margin:8px 0;background:#fff">
         <div data-attthumb="${esc(d.id)}" style="width:90px;min-height:60px;display:flex;align-items:center;justify-content:center;background:#f1f5f9;border-radius:8px;overflow:hidden"></div>
-        <div style="flex:1;min-width:160px"><b>${esc(d.type)}</b><div class="muted" data-attstate>${d.n} page${d.n === 1 ? '' : 's'} · ${esc(state(d))}</div></div>
-        ${open && !single && d.n < DOC_PAGES && !d.failed ? `<button type="button" class="bub" data-attpage="${esc(d.id)}" ${small}>＋ Add a page</button>` : ''}${open ? `<button type="button" class="bub more" data-attdel="${esc(d.id)}" ${small}>Remove</button>` : ''}</div>`; };
+        <div style="flex:1;min-width:160px"><b>${esc(d.type)}</b><div class="muted" data-attstate>${d.pdf ? `PDF · ${esc((d.names || [])[0] || '')}` : `${d.n} page${d.n === 1 ? '' : 's'}`} · ${esc(state(d))}</div></div>
+        ${open && !single && !d.pdf && d.n < DOC_PAGES && !d.failed ? `<button type="button" class="bub" data-attpage="${esc(d.id)}" ${small}>＋ Add a page</button>` : ''}${open ? `<button type="button" class="bub more" data-attdel="${esc(d.id)}" ${small}>Remove</button>` : ''}</div>`; };
     const fs = qk.fsBusy ? '<div class="qq" data-fsbox><div class="qt">Reading the facesheet…</div></div>'
       : qk.fs ? `<div class="qq" data-fsbox><div class="qt">${qk.fs.lines.length ? 'Read from the facesheet' : 'The facesheet could not be read'}</div>
           ${qk.fs.lines.length ? `<div class="muted">These go onto the form (the Patient tab), over what is there for them. Check them there.</div><ul style="margin:6px 0 8px 18px;padding:0;line-height:1.5">${qk.fs.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : '<div class="muted">Nothing on it could be read into the form. It is still attached; the Patient tab is yours to fill, or take it again (the whole page in the frame, no glare).</div>'}
           ${qk.fs.skipped.length ? `<div class="muted" style="margin:0 0 8px">Left blank: ${esc(qk.fs.skipped.join('; '))}.</div>` : ''}
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 0">${qk.fs.lines.length ? '<button type="button" class="tb pri" data-att="fsyes">Put these on the form</button>' : ''}<button type="button" class="tb sec" data-att="fsno">${qk.fs.lines.length ? 'Not now' : 'OK'}</button></div></div>` : '';
     const eso = run && Array.isArray(run.attachments) ? run.attachments.length : null;
-    return `<h2>Attachments</h2><div class="muted">Tap what the paperwork is and the camera opens. Each page is straightened and kept on this tablet; they go onto the run with <b>Send to ESO</b>, named for what they are.</div>
-      <div class="qq" data-atttypes style="margin:12px 0"><div class="qt">What is this paperwork?</div><div class="qa">${DOC_TYPES.map(([t]) => `<button type="button" class="bub ${ask === t ? 'on' : ''}" data-atttype="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+    const from = attFrom();
+    return `<h2>Attachments</h2><div class="muted">${from === 'file' ? 'Tap what the paperwork is and pick the file: pictures or a PDF, kept as they are.' : 'Tap what the paperwork is and the camera opens. Each page is straightened.'} They are kept on this device and go onto the run with <b>Send to ESO</b>, named for what they are.</div>
+      <div class="qq" data-atttypes style="margin:12px 0"><div class="qa" style="margin-bottom:12px"><button type="button" class="bub ${from === 'camera' ? 'on' : ''}" data-attfrom="camera" ${small}>📷 Take a photo</button><button type="button" class="bub ${from === 'file' ? 'on' : ''}" data-attfrom="file" ${small}>📁 From a file</button></div><div class="qt">What is this paperwork?</div><div class="qa">${DOC_TYPES.map(([t]) => `<button type="button" class="bub ${ask === t ? 'on' : ''}" data-atttype="${esc(t)}">${esc(t)}</button>`).join('')}</div>
         ${ask ? `<div style="margin-top:10px"><b>This run already has a ${esc(ask)}.</b><div class="qa" style="margin-top:8px"><button type="button" class="bub" data-attask="replace">Replace it</button><button type="button" class="bub" data-attask="keep">Keep both</button><button type="button" class="bub more" data-attask="cancel">Cancel</button></div></div>` : ''}</div>
       ${fs}
       ${docs.length ? docs.map(row).join('') : '<div class="muted" style="margin:10px 0">Nothing attached from this form yet.</div>'}
@@ -3160,7 +3195,8 @@
     }
     W.querySelectorAll('[data-attthumb]').forEach(el => { const id = el.dataset.attthumb, d = attOf(qk.recordId).find(x => x.id === id); if (!d) return;
       const put = (c) => { if (c && el.isConnected && !el.firstChild) { c.style.cssText = 'max-width:90px;max-height:110px;display:block'; el.appendChild(c); } };
-      if (attThumbs.has(id)) put(attThumbs.get(id)); else if (!d.sent) attThumb(qk.recordId, d).then(put); else el.textContent = '✓'; });
+      if (d.pdf) { el.textContent = 'PDF'; el.style.fontWeight = '700'; } else if (attThumbs.has(id)) put(attThumbs.get(id)); else if (!d.sent) attThumb(qk.recordId, d).then(put); else el.textContent = '✓'; });
+    W.querySelectorAll('[data-attfrom]').forEach(b => b.addEventListener('click', () => { qk.attFrom = b.dataset.attfrom; renderEditor(); }));
     W.querySelectorAll('[data-atttype]').forEach(b => b.addEventListener('click', () => {
       const type = b.dataset.atttype, single = (DOC_TYPES.find(t => t[0] === type) || [])[1], run = currentRun();
       const has = single && (attOf(qk.recordId).some(d => d.type === type) || (run && (run.attachments || []).some(a => a.description === docLabel(run, type))));

@@ -176,7 +176,14 @@ to bad signal or a hung page.
   to go and go by themselves when ESO answers again, from whichever ESO page is open (a run
   with paperwork still to go is not cleared from the device); a page of a document that did go
   is never sent twice. One ESO refuses is shown as refused, in red, and is not tried again by
-  itself. Once ESO has a document its pages are gone from the tablet. A run that has nothing
+  itself. Once ESO has a document its pages are gone from the tablet.
+  **From a file** (0.15.69): a switch above the kinds, **📷 Take a photo** / **📁 From a file**. A
+  computer starts on the file, a tablet on the camera. From a file, the chooser takes pictures
+  and PDFs (several at once for a Med List, a Monitor Printout or an Other; on an iPad it is
+  the Photos library or the Files app). Pictures become the pages of one document as they are:
+  nothing is straightened and nothing is asked. A PDF (up to 20 MB) is a document by itself and
+  goes to ESO as the file it is, under its own name. A facesheet picture is read the same way
+  (a PDF is not read). Anything else is left out and named. A run that has nothing
   saved to ESO yet is no longer cleared from the tablet while the Quick PCR holds a draft or a
   page for it (the form is filled before its first send).
   A **Facesheet** is read as soon as it is kept, by the iPad's own text recognition (the ESO

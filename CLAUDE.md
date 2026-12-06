@@ -423,6 +423,12 @@ an awaited dialog). `photoCanvas` → `findPage` (Otsu, the largest bright patch
 extreme points; null unless the patch is clearly a four-sided page, and then the whole photo is
 kept) → `warpPage` (`homography`, bilinear). Corners by hand: `s.adjust`, four dots on an SVG.
 Pictures are drawn on canvases, never `<img>` (ESO's page decides what an image may load).
+From a file (0.15.69): `attFrom()` (`qk.attFrom`, else the camera on a touch device and the file on
+a computer); the same input without `capture`, `image/*,application/pdf`, `multiple` unless the
+kind is one a run. `attFiles`: pictures → the pages of one document as they are (re-encoded JPEG,
+no `findPage`, no preview); each PDF → a document by itself (`pdf: true`, `names: [its name]`, the
+data URL kept whole, 20 MB at most) uploaded with `ext: 'pdf'` and `names` (`uploadScan` uses a
+page's own name where one is given). `attPut` is the one place a page joins a document.
 Storage: the index `qpcrAtt` (`{ run: [{ id, type, n, at, replace, queued, sent, failed,
 error, done }] }`) and the pages `qpcrAttP:<run>:<id>` (JPEG data URLs, 0.85, long side at most
 2000), apart from the draft so it is not rewritten at every tap. PHI: this device only; the

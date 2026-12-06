@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.68';
+  const VERSION = '0.15.69';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1544,7 +1544,8 @@
       post('event', { name: 'attachProgress', recordId: a.recordId, label: a.label, page: done + 1, pages: pages.length });
       const fd = new FormData();
       fd.append('description', a.label);
-      fd.append('file', page, `${run.incidentNumber || 'run'}Photo${++n}.${a.ext || 'jpg'}`);
+      const own = Array.isArray(a.names) && typeof a.names[done] === 'string' ? a.names[done].replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(-120) : ''; // a file picked from the device keeps its own name, as in ESO's dialog
+      ++n; fd.append('file', page, own || `${run.incidentNumber || 'run'}Photo${n}.${a.ext || 'jpg'}`);
       const res = await rawRequest({ method: 'POST', url: apiUrl(`/PatientCareRecords/${id}/Attachments`), headers: headersFor(false), body: fd, timeout: 120000 });
       const o = outcome(res);
       if (o === 'ok' && noteAttached(run, res.text)) { done++; continue; }

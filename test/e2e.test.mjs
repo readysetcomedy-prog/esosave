@@ -3403,6 +3403,10 @@ test('Quick PCR: the camera is in the form. A page is photographed, straightened
   await waitFor(() => twHas('[data-atttypes]'), { label: 'the Attachments page' });
   assert.deepEqual(await sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-atttype]')).map(b => b.textContent)), ['Facesheet', 'Physician Certification', 'Med List', 'Monitor Printout', 'Other']);
   assert.match(await tw('[data-attEso]'), /ESO shows 1 file on this run/);
+  // a computer starts on "From a file"; the camera is the other choice (here a chooser stands in for it)
+  assert.ok(await twHas('.bub.on[data-attfrom=file]') && !(await twHas('.bub.on[data-attfrom=camera]')));
+  await twClick('[data-attfrom=camera]');
+  await waitFor(() => twHas('.bub.on[data-attfrom=camera]'), { label: 'the camera chosen' });
   await shoot(() => twClick('[data-atttype="Med List"]'), pagePng);
   await waitFor(() => twHas('[data-shotview] canvas'), { label: 'the page, shown' });
   assert.match(await tw('.body'), /Med List.*The page was found and straightened\./s);
@@ -3452,15 +3456,27 @@ test('Quick PCR: the camera is in the form. A page is photographed, straightened
   await waitFor(async () => { const l = await docs(); return l.filter(x => x.type === 'Facesheet').length === 1 && l.find(x => x.type === 'Facesheet').id !== firstFs; }, { label: 'the first one went, the new one stays' });
   assert.equal((await T.storage())[`qpcrAttP:${id}:${firstFs}`], undefined, 'its page too');
   await waitFor(() => twHas('[data-att=fsno]'), { label: 'read again' }); await twClick('[data-att=fsno]');
+  // ---- from a file: pictures become the pages of one document as they are (no straightening, nothing asked), a PDF is a
+  // document by itself under its own name
+  await twClick('[data-attfrom=file]');
+  await waitFor(() => twHas('.bub.on[data-attfrom=file]'), { label: 'from a file' });
+  const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(3000, 0x20), Buffer.from('\n%%EOF\n')]);
+  { const [chooser] = await Promise.all([T.page.waitForEvent('filechooser'), twClick('[data-atttype="Other"]')]);
+    assert.ok(chooser.isMultiple(), 'several files at once');
+    await chooser.setFiles([{ name: 'scan one.png', mimeType: 'image/png', buffer: pagePng }, { name: 'pcs: signed.pdf', mimeType: 'application/pdf', buffer: pdf }, { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('no') }]); }
+  await waitFor(async () => (await docs()).length === 4, { label: 'a document of pictures and a PDF' });
+  assert.ok(!(await twHas('[data-att=keep]')), 'a file is kept as it is: no straightening, nothing to confirm');
+  { const l = await docs(), img = l[2], pd = l[3];
+    assert.ok(img.type === 'Other' && img.n === 1 && !img.pdf); assert.ok(pd.type === 'Other' && pd.pdf && pd.names[0] === 'pcs: signed.pdf');
+    const [w, h, type] = await pageSize(`qpcrAttP:${id}:${img.id}`, 0); assert.ok(w === 1200 && h === 1600 && type === 'image/jpeg', `the picture whole: ${w}x${h} ${type}`);
+    assert.match((await T.storage())[`qpcrAttP:${id}:${pd.id}`][0], /^data:application\/pdf;base64,/); }
+  assert.match(await tw('.body'), /OtherPDF · pcs: signed\.pdf · goes with Send to ESO/);
   // a document can be taken back while it waits
-  await shoot(() => twClick('[data-atttype="Other"]'), fullPng);
-  await waitFor(() => twHas('[data-att=keep]'), { label: 'another' }); await twClick('[data-att=keep]');
-  await waitFor(async () => (await docs()).length === 3, { label: 'three documents' });
-  await sh(() => { const r = document.getElementById('esosave-host').shadowRoot; Array.from(r.querySelectorAll('.tplwin [data-attdoc]')).find(x => /^Other/.test(x.querySelector('b').textContent)).querySelector('[data-attdel]').click(); });
-  await waitFor(async () => (await docs()).length === 2, { label: 'removed' });
+  await sh(() => { const r = document.getElementById('esosave-host').shadowRoot; Array.from(r.querySelectorAll('.tplwin [data-attdoc]')).find(x => /^Other1 page/.test(x.textContent.replace(/\s+/g, ' ').trim().replace(/^.*?Other/, 'Other'))).querySelector('[data-attdel]').click(); });
+  await waitFor(async () => (await docs()).length === 3 && (await docs())[2].pdf, { label: 'removed' });
   await twClick('[data-qact=unatt]');
   await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'back on the form' });
-  assert.equal(await tw('.tophead [data-qact=att]'), '📷 Attach (2)', 'the count on the button');
+  assert.equal(await tw('.tophead [data-qact=att]'), '📷 Attach (3)', 'the count on the button');
   // ---- the patient's address: Copy from scene, where they are the same
   await sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .pages [data-step]')).find(b => /^Patient/.test(b.textContent)).click());
   await waitFor(() => twHas('.qq[data-q="addr"] [data-scenecopy]'), { label: 'the Patient tab' });
@@ -3476,41 +3492,43 @@ test('Quick PCR: the camera is in the form. A page is photographed, straightened
   assert.ok(!(await twHas('[data-scenenote]')));
   // ---- Send: the fields, what the facesheet gave besides, and the paperwork
   await twClick('.tophead [data-qact=send]');
-  await waitFor(async () => /and 2 attachments from the Quick PCR/.test(await sh(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox') || {}).textContent || '')), { label: 'the question counts the paperwork' }).catch(async (e) => { throw new Error(e.message + ' | veil: ' + await sh(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '(none)') + ' | dialogs: ' + JSON.stringify((T.dialogs || []).slice(-3)) + ' | form open: ' + await twHas('.tophead')); });
+  await waitFor(async () => /and 3 attachments from the Quick PCR/.test(await sh(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox') || {}).textContent || '')), { label: 'the question counts the paperwork' }).catch(async (e) => { throw new Error(e.message + ' | veil: ' + await sh(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '(none)') + ' | dialogs: ' + JSON.stringify((T.dialogs || []).slice(-3)) + ' | form open: ' + await twHas('.tophead')); });
   await askChoose('Yes, send it');
-  await waitFor(async () => (await list()).length === 4, { label: 'the pages are on the run', timeout: 30000 });
+  await waitFor(async () => (await list()).length === 5, { label: 'the pages are on the run', timeout: 30000 });
   { const l = (await list()).slice(1);
-    assert.deepEqual(l.map(a => a.description), [`${inc}:Med List`, `${inc}:Med List`, `${inc}:Facesheet`]);
-    assert.deepEqual(l.map(a => a.name), [`${inc}Photo2.jpg`, `${inc}Photo3.jpg`, `${inc}Photo4.jpg`]);
-    assert.ok(l.every(a => a.bytes > 1000 && /image\/jpeg/.test(a.contentType)), 'JPEG pages'); }
-  await waitFor(async () => { const l = await docs(); return l.length === 2 && l.every(x => x.sent && !x.queued); }, { label: 'marked sent' });
+    assert.deepEqual(l.map(a => a.description), [`${inc}:Med List`, `${inc}:Med List`, `${inc}:Facesheet`, `${inc}:Other`]);
+    assert.deepEqual(l.map(a => a.name), [`${inc}Photo2.jpg`, `${inc}Photo3.jpg`, `${inc}Photo4.jpg`, 'pcs_ signed.pdf'], 'a file keeps its own name');
+    assert.ok(l.slice(0, 3).every(a => a.bytes > 1000 && /image\/jpeg/.test(a.contentType)), 'JPEG pages');
+    assert.ok(l[3].bytes === pdf.length && /application\/pdf/.test(l[3].contentType), 'the PDF as the file it is'); }
+  await waitFor(async () => { const l = await docs(); return l.length === 3 && l.every(x => x.sent && !x.queued); }, { label: 'marked sent' });
   assert.ok(!Object.keys(await T.storage()).some(k => k.startsWith('qpcrAttP:' + id)), 'the pages are off the tablet once ESO has them');
   { const t = (await T.record(id)).tree, dm = t.patient.demographics, c = t.patient.contact;
     assert.equal(dm.lastName, 'DOE'); assert.equal(dm.firstName, 'JANE'); assert.equal(dm.middleName, 'Q'); assert.equal(dm.sexId, 15359); assert.equal(dm.dob, '09/22/1947 00:00:00');
     assert.equal(c.address.address1, '500 W MAIN ST'); assert.equal(c.address.address2, 'RM 12'); assert.equal(c.address.zip, '62414'); assert.equal(c.address.placeId.county, 'Fayette'); assert.equal(c.address.city, 'Beecher City');
     assert.deepEqual(Object.values(c.patientPhoneNumbers?.items || {}).map(p => [p.phoneTypeId, p.phoneNumber]), [[12830, '6186991518']]); }
-  await waitFor(() => sh(() => /2 attachments on the run/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '')), { label: 'the notice says so' });
+  await waitFor(() => sh(() => /3 attachments on the run/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '')), { label: 'the notice says so' });
   await waitFor(() => sh(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.veil')), { label: 'notice gone', timeout: 15000 });
   assert.deepEqual((await draft()).fsExtra, [], 'what the facesheet gave has gone, once');
   // ---- no answer from ESO: the page stays on the tablet, marked to go, and goes by itself when ESO answers again
   await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('.tophead [data-qact=att]'), { label: 'the form again' });
-  assert.equal(await tw('.tophead [data-qact=att]'), '📷 Attach (2)');
+  assert.equal(await tw('.tophead [data-qact=att]'), '📷 Attach (3)');
   await twClick('[data-qact=att]');
   await waitFor(() => twHas('[data-atttypes]'), { label: 'the Attachments page' });
   assert.match(await tw('.body'), /Med List2 pages · on the run · sent \d\d:\d\d/);
+  await twClick('[data-attfrom=camera]');
   await shoot(() => twClick('[data-atttype="Monitor Printout"]'), pagePng);
   await waitFor(() => twHas('[data-att=keep]'), { label: 'a printout' }); await twClick('[data-att=keep]');
-  await waitFor(async () => (await docs()).length === 3, { label: 'kept' });
+  await waitFor(async () => (await docs()).length === 4, { label: 'kept' });
   await T.control({ failAttachments: 1 });
   await twClick('.tophead [data-qact=send]');
   await waitFor(async () => /and 1 attachment from the Quick PCR/.test(await sh(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox') || {}).textContent || '')), { label: 'the one new document' });
   await askChoose('Yes, send it');
   await waitFor(async () => { const x = (await docs()).find(y => y.type === 'Monitor Printout'); return x && x.queued && !x.sent && /did not answer/.test(x.error || ''); }, { label: 'kept, marked to go' });
   await waitFor(() => sh(() => /kept on this tablet/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '')), { label: 'the crew is told' });
-  assert.equal((await list()).length, 4);
-  await waitFor(async () => (await list()).length === 5 && (await docs()).every(x => x.sent), { label: 'it went by itself', timeout: 40000 });
-  assert.equal((await list())[4].description, `${inc}:Monitor Printout`);
+  assert.equal((await list()).length, 5);
+  await waitFor(async () => (await list()).length === 6 && (await docs()).every(x => x.sent), { label: 'it went by itself', timeout: 40000 });
+  assert.equal((await list())[5].description, `${inc}:Monitor Printout`);
   assert.ok(!Object.keys(await T.storage()).some(k => k.startsWith('qpcrAttP:')), 'nothing left on the tablet');
 });
 
