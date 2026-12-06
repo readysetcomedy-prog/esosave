@@ -3558,6 +3558,59 @@ test('Quick PCR: the camera is in the form. A page is photographed, straightened
   assert.ok(!Object.keys(await T.storage()).some(k => k.startsWith('qpcrAttP:')), 'nothing left on the tablet');
 });
 
+test('Quick PCR: each box the AI narrative is written from has a Speak button; what is said is added to the box a sentence at a time, typed words stay, and only one box listens at once', async () => {
+  await fetch(T.base + '/__db_tpl_reset', { method: 'POST' });
+  await featuresOn();
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+  const id = await freshRun();
+  await featuresReached();
+  await app(() => window.app.openTab('Incident'));
+  await waitFor(async () => !!(await T.storage()).catalog, { label: 'catalog' });
+  const draft = async () => (await T.storage())['qpcr:' + id];
+  const say = (kind, text) => app(([k, t]) => window.postMessage({ __esosaveSpeech: k, text: t }, location.origin), [kind, text]);
+  const card = (qid, sel) => shEval(([q, s]) => { const c = document.getElementById('esosave-host').shadowRoot.querySelector(`.tplwin [data-q="${q}"]`); const el = c && (s ? c.querySelector(s) : c); return el ? el.textContent : null; }, [qid, sel || '']);
+  const tap = (qid, sel) => shEval(([q, s]) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector(`.tplwin [data-q="${q}"] ${s}`); if (!el) throw new Error(`no ${q} ${s}`); el.click(); }, [qid, sel]);
+  await openRunCard(id); await runClick(id, 'quick');
+  await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' });
+  await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .pages [data-step]')).find(b => /^Review/.test(b.textContent)).click());
+  await waitFor(() => twHas('[data-q="nar:toScene"] [data-mic]'), { label: 'the review, with a microphone on the AI box' });
+  assert.equal(await card('nar:toScene', '[data-mic]'), '🎤 Speak');
+  assert.equal(await card('note', '[data-mic]'), '🎤 Speak', 'and on "Anything else"');
+  assert.ok(!(await twHas('[data-q="necessity"] [data-mic]')) && !(await twHas('[data-q="narrative"] [data-mic]')), 'only on the boxes the AI narrative is written from');
+  // spoken: what is being heard shows beside the button, and each finished phrase joins the box as a sentence
+  await tap('nar:toScene', '[data-mic]');
+  await waitFor(async () => (await card('nar:toScene', '[data-mic]')) === '■ Stop' && (await card('nar:toScene', '[data-micsay]')) === 'Listening…', { label: 'listening' });
+  await say('interim', 'the son informed');
+  await waitFor(async () => (await card('nar:toScene', '[data-micsay]')) === 'the son informed', { label: 'what is being heard' });
+  assert.equal((await draft())?.ans?.['nar:toScene'], undefined, 'nothing kept until the phrase is finished');
+  await say('final', 'the son informed that she has not been taking her insulin for the last 3 days');
+  await waitFor(async () => (await draft())?.ans?.['nar:toScene']?.t === 'The son informed that she has not been taking her insulin for the last 3 days.', { label: 'the phrase, as a sentence' });
+  await say('final', ' delayed by a train at the crossing ');
+  await waitFor(async () => (await draft())?.ans?.['nar:toScene']?.t === 'The son informed that she has not been taking her insulin for the last 3 days. Delayed by a train at the crossing.', { label: 'the next phrase after it' });
+  assert.match(await card('nar:toScene'), /The son informed that she has not been taking her insulin for the last 3 days\. Delayed by a train at the crossing\./, 'shown on the card');
+  assert.equal(await card('nar:toScene', '[data-mic]'), '■ Stop', 'still listening');
+  assert.ok(await twHas('.qq[data-q="nar:toScene"].done') || !(await twHas('.qq[data-q="nar:toScene"].need')), 'the box counts as answered');
+  // another box: the first stops, the second listens; typed words stay in front of what is said
+  await shEval(() => { const t = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-q="note"] textarea'); t.value = 'Family will follow in their car.'; t.dispatchEvent(new Event('change', { bubbles: true })); });
+  await tap('note', '[data-mic]');
+  await waitFor(async () => (await card('note', '[data-mic]')) === '■ Stop' && (await card('nar:toScene', '[data-mic]')) === '🎤 Speak', { label: 'one box at a time' });
+  await say('final', 'patient asked that her daughter be called');
+  await waitFor(async () => (await draft())?.ans?.note === 'Family will follow in their car. Patient asked that her daughter be called.', { label: 'added after what was typed' });
+  assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-q="note"] textarea').value), 'Family will follow in their car. Patient asked that her daughter be called.');
+  // Stop: the button goes back, and what was still being heard is kept
+  await say('interim', 'no further complaints');
+  await tap('note', '[data-mic]');
+  await waitFor(async () => (await card('note', '[data-mic]')) === '🎤 Speak' && /No further complaints\.$/.test((await draft())?.ans?.note || ''), { label: 'stopped, the last words kept' });
+  await say('final', 'this is not heard');
+  await sleep(500);
+  assert.ok(!/not heard/.test(JSON.stringify((await draft()).ans)), 'nothing is taken once it has stopped');
+  // the open card (the sentences to tap) has the microphone beside Done too
+  await tap('nar:toScene', '[data-plopen]');
+  await waitFor(() => twHas('[data-q="nar:toScene"] [data-pldone]'), { label: 'the card opened' });
+  assert.equal(await card('nar:toScene', '[data-mic]'), '🎤 Speak');
+  assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-q="nar:toScene"] textarea').value), 'The son informed that she has not been taking her insulin for the last 3 days. Delayed by a train at the crossing.');
+});
+
 test('Settings and Management are kept in folders that stay the way they are left; a person saves their signature under Settings and, ticked, it is put on a provider line of a run that has them as personnel, once, never over another', async () => {
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', partner: null });
   const db = () => fetch(T.base + '/__db_dump').then(r => r.json());

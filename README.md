@@ -121,6 +121,15 @@ to bad signal or a hung page.
   template in the agency (by who made them once there are more than six). A folder shows how
   many settings it holds and how many are locked. All start shut; a tap opens one, and what is
   open stays open on that device, through redraws and the next time the panel is opened.
+- **Say it instead of typing it** (0.15.72). Each box the AI narrative is written from (the box
+  on every "AI narrative" card of the Quick PCR's review, and "Anything else the narrative should
+  say?") has a **🎤 Speak** button. Tap it and talk: what is being heard shows beside the button,
+  and each finished phrase is added to the box as a sentence of its own, after whatever is
+  already there, typed or spoken. **■ Stop** (or a tap on another box's Speak, or leaving the tab)
+  ends it; one box listens at a time. The listening is the browser's own speech recognition: on
+  an iPad the dictation its keyboard's microphone key uses, in Chrome on a computer Google's.
+  ESO Save keeps only the words. A browser with no speech recognition shows no button; the
+  microphone must be allowed for ESO's page the first time.
 - **Every setting has both controls** (0.15.71 closes the last gaps). Under Management, Settings
   locks, the owner (or a manager with that permission) locks or opens each one; a locked one takes
   the agency's value on every tablet and is greyed out for the crew, an open one is each person's

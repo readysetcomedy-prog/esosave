@@ -3079,6 +3079,59 @@
   // PDFs, kept as they are). A computer has no camera sheet, so it starts on the file.
   const attFrom = () => ed.quick.attFrom || (navigator.maxTouchPoints > 0 ? 'camera' : 'file');
   const PDF_MAX = 20 * 1024 * 1024;
+  // ---- speaking instead of typing (the owner's design, 2026-12-06): a microphone on every box the AI narrative is written
+  // from. The browser's own speech recognition does the listening (on an iPad the same dictation its keyboard's microphone key
+  // uses; in Chrome, Google's), each finished phrase is added to the box as a sentence, and nothing of it is kept but the words.
+  // With no speech recognition in the browser there is no button. Outside ESO (the tests) a stand-in takes its words from the page.
+  class StandInSpeech {
+    start() { StandInSpeech.cur = this; setTimeout(() => { if (this.onstart) this.onstart(); }, 0); }
+    stop() { if (StandInSpeech.cur === this) StandInSpeech.cur = null; setTimeout(() => { if (this.onend) this.onend(); }, 0); }
+    abort() { this.stop(); }
+  }
+  if (!ON_ESO) addEventListener('message', (e) => {
+    const d = e.data, r = StandInSpeech.cur; if (e.source !== window || !d || typeof d.__esosaveSpeech !== 'string' || !r) return;
+    if (d.__esosaveSpeech === 'error') { if (r.onerror) r.onerror({ error: d.text }); r.stop(); return; }
+    if (d.__esosaveSpeech === 'end') { r.stop(); return; }
+    if (r.onresult) r.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: d.text }], { isFinal: d.__esosaveSpeech === 'final' })] });
+  });
+  const SpeechCtor = (() => { try { return ON_ESO ? (window.SpeechRecognition || window.webkitSpeechRecognition || null) : StandInSpeech; } catch (e) { return null; } })();
+  let mic = null; // { rec, qid, interim } while a box is being spoken into
+  const micText = (q) => q.pl ? ((ed.quick.ans[q.id] || {}).t || '') : String(ed.quick.ans[q.id] || '');
+  // a finished phrase joins what the box holds, as a sentence of its own
+  function micCommit(q, said) {
+    const add = String(said || '').replace(/\s+/g, ' ').trim(); if (!add || !ed || !ed.quick) return;
+    const cur = micText(q).replace(/\s+$/, ''), next = (cur ? cur + ' ' : '') + add.charAt(0).toUpperCase() + add.slice(1) + (/[.!?]$/.test(add) ? '' : '.');
+    if (q.pl) { const a = { p: [], ...(ed.quick.ans[q.id] || {}) }; a.t = next; quickAnswer(q, a); } else quickAnswer(q, next);
+    clearTimeout(quickSaveTimer); quickSaveTimer = setTimeout(quickSave, 400);
+  }
+  function micStop() { const m = mic; if (!m) return; try { m.rec.stop(); } catch (e) { mic = null; } }
+  function micStart(q) {
+    if (mic) { const same = mic.qid === q.id; micStop(); if (same) return; mic = null; }
+    let rec = null;
+    try { rec = new SpeechCtor(); } catch (e) { rec = null; }
+    if (!rec) { alert('ESO Save: this browser cannot take dictation here. Use the microphone key on the keyboard instead.'); return; }
+    rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+    const m = mic = { rec, qid: q.id, interim: '' };
+    rec.onresult = (e) => {
+      if (mic !== m || !ed || !ed.quick) return;
+      let interim = '', said = false;
+      for (let i = e.resultIndex || 0; i < e.results.length; i++) { const r = e.results[i], t = r && r[0] ? r[0].transcript : ''; if (r.isFinal) { micCommit(q, t); said = true; } else interim += t; }
+      m.interim = interim;
+      if (said && tplWin) renderEditor();
+      else { const el = tplWin && tplWin.querySelector('[data-micsay]'); if (el) el.textContent = interim || 'Listening…'; }
+    };
+    rec.onerror = (e) => {
+      const why = e && e.error;
+      if (why === 'not-allowed' || why === 'service-not-allowed') alert('ESO Save: the microphone is not allowed for this page. Allow the microphone (and speech recognition) for ESO in the browser\'s settings, then tap Speak again.');
+      else if (why === 'audio-capture') alert('ESO Save: no microphone was found.');
+      else if (why === 'network') alert('ESO Save: dictation could not reach its service (no signal). Type it, or try again with signal.');
+    };
+    rec.onend = () => { if (mic !== m) return; if (m.interim.trim()) micCommit(q, m.interim); mic = null; if (tplWin && ed && ed.quick) renderEditor(); };
+    try { rec.start(); } catch (e) { mic = null; alert('ESO Save: dictation could not start. Use the microphone key on the keyboard instead.'); return; }
+    renderEditor();
+  }
+  const micHtml = (q) => { if (!SpeechCtor) return ''; const on = !!mic && mic.qid === q.id;
+    return `<span data-micbox style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap"><button type="button" class="bub ${on ? 'on' : ''}" data-mic style="padding:8px 14px;min-height:40px;font-size:15px;${on ? 'background:#b91c1c;border-color:#b91c1c;color:#fff' : ''}" title="${on ? 'Stop listening' : 'Say it instead of typing it: each thing you say is added to this box'}">${on ? '■ Stop' : '🎤 Speak'}</button>${on ? `<span class="muted" data-micsay>${esc(mic.interim || 'Listening…')}</span>` : ''}</span>`; };
   // The tip beside Attach. For now only a facesheet fills anything (the Patient tab, on an iPad). UPDATE THIS TEXT when the AI
   // reads the paperwork: say what each kind really fills by then (the owner's instruction, 2026-12-06).
   const ATTACH_TIP = 'Adding your paperwork can fill many fields automatically. Be sure to attach things like the facesheet, PCS and monitor strips when you get them to take advantage.';
@@ -3459,7 +3512,7 @@
     if (!catalog) toPage('action', { name: 'catalog' });
     tplLoad().then(() => { if (tplWin && tplView === 'list') renderTemplates(); }).catch(() => { if (tplWin && tplView === 'list') renderTemplates('No signal: showing the templates last seen.'); });
   }
-  function closeTemplates() { if (tplWin) { tplWin.remove(); tplWin = null; } ed = null; }
+  function closeTemplates() { micStop(); if (tplWin) { tplWin.remove(); tplWin = null; } ed = null; }
   function renderTemplates(note) {
     if (!tplWin) return;
     if (tplView === 'edit') return renderEditor();
@@ -5616,15 +5669,15 @@
           ${note ? `<div class="minsnote" data-minsnote>${esc(note)}</div>` : !minsBase(q) && v !== undefined && !isTime ? `<div class="muted" style="margin-top:8px">The time it is counted from is not on the run yet: the time is filled in once it is.</div>` : ''}</div>`;
         continue;
       }
-      if (q.text) { html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div><textarea data-qtext placeholder="${esc(AI_NUDGE)}">${esc(qk.ans[q.id] || '')}</textarea></div>`; continue; }
+      if (q.text) { html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div><textarea data-qtext placeholder="${esc(AI_NUDGE)}">${esc(qk.ans[q.id] || '')}</textarea><div style="margin-top:8px">${micHtml(q)}</div></div>`; continue; }
       if (q.check) { html += `<div class="aihead" data-q="${esc(q.id)}"><div>${esc(qText(q))}</div><label><input type="checkbox" data-qcheck ${qk.ans[q.id] ? 'checked' : ''}> ${esc(q.check)}</label></div>`; continue; }
       if (q.pl) {
         // a list of sentences: closed it shows what was picked; opened, every sentence to tap (and a box for what none of them says)
         const list = q.pl(qk.ans), a = qk.ans[q.id] || {}, picked = a.p || [], open = qk.plOpen === q.id;
         const chip = ([k, label]) => `<button type="button" class="bub phr ${picked.includes(k) ? 'on' : ''}" data-plk="${esc(k)}">${kwHtml(label)}</button>`;
         html += `<div class="${cls}${q.need && !answered ? ' need' : ''}" data-q="${esc(q.id)}"${q.need && !answered ? ' title="Needed to use the AI narrative writer"' : ''}><div class="qt">${esc(qText(q))}${open ? ' <span class="muted" style="font-weight:400">(all that apply)</span>' : ''}</div>${open
-          ? `<div class="qa">${list.map(chip).join('')}</div>${q.box ? `<textarea data-pltext placeholder="${esc(q.ai ? AI_NUDGE : q.box)}" style="margin-top:10px">${esc(a.t || '')}</textarea>` : ''}<button type="button" class="tb pri" data-pldone style="margin-top:10px">Done</button>`
-          : `${picked.length ? `<div class="qa">${list.filter(([k]) => picked.includes(k)).map(chip).join('')}</div>` : ''}${a.t ? `<div style="margin:8px 0 0">${esc(a.t)}</div>` : ''}<button type="button" class="tb sec" data-plopen style="margin-top:${picked.length || a.t ? 10 : 0}px">${answered ? 'Change…' : 'Choose…'}</button>`}${q.id === 'necessity' && quickJustification() ? `<div class="muted" data-plnote style="margin-top:8px">Goes to ESO as Justification for Transfer: ${esc(quickJustification())}</div>` : ''}</div>`;
+          ? `<div class="qa">${list.map(chip).join('')}</div>${q.box ? `<textarea data-pltext placeholder="${esc(q.ai ? AI_NUDGE : q.box)}" style="margin-top:10px">${esc(a.t || '')}</textarea>` : ''}<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px"><button type="button" class="tb pri" data-pldone>Done</button>${q.ai && q.box ? micHtml(q) : ''}</div>`
+          : `${picked.length ? `<div class="qa">${list.filter(([k]) => picked.includes(k)).map(chip).join('')}</div>` : ''}${a.t ? `<div style="margin:8px 0 0">${esc(a.t)}</div>` : ''}<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:${picked.length || a.t ? 10 : 0}px"><button type="button" class="tb sec" data-plopen>${answered ? 'Change…' : 'Choose…'}</button>${q.ai && q.box ? micHtml(q) : ''}</div>`}${q.id === 'necessity' && quickJustification() ? `<div class="muted" data-plnote style="margin-top:8px">Goes to ESO as Justification for Transfer: ${esc(quickJustification())}</div>` : ''}</div>`;
         continue;
       }
       if (q.field) {
@@ -5743,7 +5796,7 @@
     if (!W._draft) { W._draft = true; for (const ev of ['change', 'click', 'input']) W.addEventListener(ev, () => { if (!ed || !ed.quick) return; clearTimeout(quickSaveTimer); quickSaveTimer = setTimeout(quickSave, 400); }, true); }
     quickSave();
     const qk = ed.quick;
-    const goto = (i) => { qk.step = i; qk.pick = false; qk.attView = false; qk.shot = null; qk.attAsk = null; qk.modal = null; qk.more = null; renderEditor(); tplWin.querySelector('.body').scrollTop = 0; };
+    const goto = (i) => { micStop(); qk.step = i; qk.pick = false; qk.attView = false; qk.shot = null; qk.attAsk = null; qk.modal = null; qk.more = null; renderEditor(); tplWin.querySelector('.body').scrollTop = 0; };
     W.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => goto(Number(b.dataset.step))));
     W.querySelectorAll('[data-qnav]').forEach(b => b.addEventListener('click', () => { if (b.dataset.qnav !== '') goto(Number(b.dataset.qnav)); }));
     const qOf = (el) => { const id = el.closest('[data-q]').dataset.q; return quickAll().find(x => x.q.id === id).q; };
@@ -5939,6 +5992,7 @@
       box.querySelectorAll('[data-sclear]').forEach(b => b.addEventListener('click', () => put('', '')));
     });
     // a list of sentences: opened, picked from, closed (an AI part closed opens the next one not done yet)
+    W.querySelectorAll('[data-mic]').forEach(b => b.addEventListener('click', () => micStart(qOf(b))));
     W.querySelectorAll('[data-plopen]').forEach(b => b.addEventListener('click', () => { qk.plOpen = qOf(b).id; renderEditor(); }));
     W.querySelectorAll('[data-pldone]').forEach(b => b.addEventListener('click', () => { const q = qOf(b), nxt = q.ai ? quickQs(qk.step).find(x => x.ai && x !== q && !quickAnswered(x)) : null; qk.plOpen = nxt ? nxt.id : null; renderEditor(); }));
     const plPut = (q, fn) => { const a = { p: [], ...(qk.ans[q.id] || {}) }; fn(a); if (!a.t) delete a.t; quickAnswer(q, a.p.length || a.t ? a : null); };

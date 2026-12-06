@@ -428,6 +428,15 @@ is every quick button on the Scene and Destination locations (the saved-facility
 type rows `scenetype`/`desttype`), so locking it off leaves the CAD import as their source;
 `quickVitals` is the copy button on saved vitals (0.15.71).
 
+Speak (0.15.72): `micHtml(q)` puts a button on every `ai` box (`pl` questions with `ai` and a
+`box`, and the `text` question `note`); `micStart` runs the browser's `SpeechRecognition` /
+`webkitSpeechRecognition` (`continuous`, `interimResults`, en-US), `micCommit` adds each final
+phrase to the answer as a sentence. Not verified on a real iPad: whether Safari gives a web
+extension's content script speech recognition on ESO's page, and its permission prompt. The
+audio goes to the browser's speech service (Apple's on an iPad, Google's in Chrome): say so if
+asked; nothing but the words is kept. Outside ESO `StandInSpeech` takes words from
+`postMessage({ __esosaveSpeech: 'interim' | 'final' | 'error' | 'end', text })`, for the tests.
+
 `ATTACH_TIP` (content.js) is the text of the **ⓘ Tip** beside Attach in the Quick PCR's tab row.
 **Update that text when the AI reads the paperwork**: say what each kind of paperwork really
 fills by then (the owner's instruction, 2026-12-06). Today only a facesheet fills anything.
