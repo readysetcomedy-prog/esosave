@@ -35,6 +35,7 @@ async function captureTab(tab) {
   out.storage = {};
   for (const [k, v] of Object.entries(all)) {
     if (k.startsWith('sigs:')) { out.storage[k] = `[${Array.isArray(v) ? v.length : 0} signature images left out]`; continue; }
+    if (k.startsWith('qpcrAttP:')) { out.storage[k] = `[${Array.isArray(v) ? v.length : 0} photographed pages left out]`; continue; }
     let val = v;
     // ESO's field list as this agency has it (names, types, what each list holds), without the lists themselves
     if (k === 'catalog' && v && typeof v === 'object') { out.storage[k] = { version: v.version, at: v.at, items: v.items, fields: v.fields, lists: Object.fromEntries(Object.entries(v.lists || {}).map(([ref, l]) => [ref, { n: l.length, first: l.slice(0, 15).map(e => e.n), ...(l.length > 15 && l.length <= 1500 ? { names: l.map(e => e.n) } : {}), parents: l.filter(e => e.p != null).length, ...(l.some(e => e.cat) ? { treatments: l.slice(0, 400).map(e => ({ n: e.n, cat: e.cat, ff: e.ff, ls: e.ls, off: e.off })) } : {}) }])) }; continue; }
@@ -49,17 +50,6 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   captureTab(msg.tab).then(sendResponse, (e) => sendResponse({ kind: 'esosave-capture', error: String(e && e.message || e) }));
   return true;
 });
-// After a scan, iOS's own "◀ Safari" link returns to the tab the scan left from; should the run
-// ever come back in a second tab on the same page, the other one is closed so tabs do not pile up.
-api.runtime.onMessage.addListener((msg, sender) => {
-  if (!msg || msg.type !== 'closeTwins' || !msg.url || !sender || !sender.tab || !api.tabs) return;
-  const same = (a, b) => String(a || '').replace(/\/+$/, '') === String(b || '').replace(/\/+$/, '');
-  const done = (tabs) => { for (const t of tabs || []) if (t.id !== sender.tab.id && same(t.url, msg.url)) { try { const p = api.tabs.remove(t.id, () => { void api.runtime.lastError; }); if (p && p.catch) p.catch(() => {}); } catch (e) { /* ignore */ } } };
-  try {
-    const p = api.tabs.query({ url: ['https://www.esosuite.net/*'] }, done);
-    if (p && typeof p.then === 'function') p.then(done, () => {});
-  } catch (e) { /* no tabs permission */ }
-});
 api.runtime.onMessage.addListener((msg) => {
   if (!msg || msg.type !== 'badge') return;
   const held = Number(msg.held || 0), rejected = Number(msg.rejected || 0);
@@ -73,11 +63,16 @@ async function purge() {
   const hours = Number((all.settings && all.settings.purgeHoursAfterLock) ?? 0);
   const cutoff = Date.now() - Math.max(0, hours) * 3600 * 1000;
   const keys = [];
+  const att = all.qpcrAtt && typeof all.qpcrAtt === 'object' ? all.qpcrAtt : {}; let attChanged = false;
   for (const [k, r] of Object.entries(all)) {
     if (!k.startsWith('run:') || !r || !r.locked || !r.lockedAt || r.lockedAt > cutoff) continue;
     if ((r.batches || []).some(b => b.status === 'held')) continue; // a refusal does not keep a locked run
+    if ((att[r.recordId] || []).some(d => d.queued && !d.sent)) continue; // paperwork sent with no signal still has to go
     keys.push(k, 'sigs:' + r.recordId, 'qpcr:' + r.recordId);
+    for (const d of att[r.recordId] || []) keys.push(`qpcrAttP:${r.recordId}:${d.id}`);
+    if (att[r.recordId]) { delete att[r.recordId]; attChanged = true; }
   }
+  if (attChanged) await new Promise(res => api.storage.local.set({ qpcrAtt: att }, () => res()));
   if (keys.length) await new Promise(res => api.storage.local.remove(keys, () => res()));
 }
 try {

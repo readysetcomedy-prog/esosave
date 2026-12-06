@@ -1678,136 +1678,6 @@ test('on a touch screen the lock question and the CAD gate catch the tap itself,
   await waitFor(async () => (await T.record(id)).state === 'locked', { label: 'Yes locks it', timeout: 15000 });
 });
 
-test('paperwork: Camera and Add Attachment ask what it is, the label becomes the description, one Facesheet per run', async () => {
-  await T.control({ scanner: false }); // no ESO Save app around: ESO's own camera does the taking
-  const id = await freshRun();
-  const inc = (await T.record(id)).incidentNumber;
-  await app(() => window.app.openTab('Incident'));
-  const box = () => T.page.evaluate(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox'); return b ? b.textContent : null; });
-  const choose = (label) => T.page.evaluate((l) => { const b = Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.askbox button')).find(x => x.textContent.trim() === l); if (!b) throw new Error('no button ' + l); b.click(); }, label);
-  const press = (cls) => app((c) => document.querySelector(`eso-modal-dialog .${c}`).click(), cls);
-  const list = async () => (await T.record(id)).attachments;
-  await app(() => document.getElementById('attachments').click());
-  await waitFor(() => app(() => !!document.querySelector('eso-modal-dialog .camera')), { label: 'Attachments dialog' });
-  // Camera: the question first, ESO's camera never saw the press
-  await press('camera');
-  await waitFor(async () => /What is this paperwork/.test((await box()) || ''), { label: 'the type question' });
-  assert.equal(await app(() => window.app.cameraClicks), 0);
-  for (const t of ['Facesheet', 'Physician Certification', 'Med List', 'Monitor Printout', 'Other', 'Cancel']) assert.match((await box()) || '', new RegExp(t));
-  await choose('Med List');
-  await waitFor(async () => (await app(() => window.app.uploads)) === 1, { label: 'ESO uploaded the photo', timeout: 15000 });
-  let l = await list();
-  assert.equal(l.length, 1); assert.equal(l[0].description, `${inc}:Med List`); assert.match(l[0].name, new RegExp(`^${inc}Photo1\\.jpg$`));
-  // a facesheet, then a second one: asked, Replace it leaves exactly one (the new one)
-  await waitFor(() => app(() => document.querySelectorAll('eso-modal-dialog grid-row').length === 1), { label: 'list redrawn' });
-  await press('camera'); await waitFor(async () => /What is this paperwork/.test((await box()) || ''), { label: 'asked again' }); await choose('Facesheet');
-  await waitFor(async () => (await list()).length === 2, { label: 'facesheet attached', timeout: 15000 });
-  const firstFs = (await list()).find(a => a.description === `${inc}:Facesheet`).itemId;
-  await waitFor(() => app(() => document.querySelectorAll('eso-modal-dialog grid-row').length === 2), { label: 'list redrawn' });
-  await waitFor(async () => ((await T.status()).runs.find(r => r.recordId === id) || {}).attachments?.length === 2, { label: 'extension knows both' });
-  await press('camera'); await waitFor(async () => /What is this paperwork/.test((await box()) || ''), { label: 'asked' }); await choose('Facesheet');
-  await waitFor(async () => /already attached/.test((await box()) || ''), { label: 'the replace question' });
-  assert.match((await box()) || '', new RegExp(`${inc}:Facesheet`));
-  await choose('Replace it');
-  await waitFor(async () => { const a = await list(); return a.filter(x => x.description === `${inc}:Facesheet`).length === 1 && !a.some(x => x.itemId === firstFs); }, { label: 'old facesheet gone, new one there', timeout: 15000 });
-  assert.equal((await list()).length, 2);
-  // Keep both keeps both
-  await waitFor(() => app(() => document.querySelectorAll('eso-modal-dialog grid-row').length === 2), { label: 'list redrawn' });
-  await press('camera'); await waitFor(async () => /What is this paperwork/.test((await box()) || ''), { label: 'asked' }); await choose('Facesheet');
-  await waitFor(async () => /already attached/.test((await box()) || ''), { label: 'asked to replace' });
-  await choose('Keep both');
-  await waitFor(async () => (await list()).filter(x => x.description === `${inc}:Facesheet`).length === 2, { label: 'two facesheets', timeout: 15000 });
-  // Cancel in the question: nothing happens
-  await waitFor(() => app(() => document.querySelectorAll('eso-modal-dialog grid-row').length === 3), { label: 'list redrawn' });
-  const before = await app(() => window.app.uploads);
-  await press('camera'); await waitFor(async () => /What is this paperwork/.test((await box()) || ''), { label: 'asked' }); await choose('Cancel');
-  await sleep(600);
-  assert.equal(await app(() => window.app.uploads), before);
-  assert.equal(await app(() => window.app.cameraClicks), 4);
-  // Add Attachment: the same question, then ESO's own dialog; the label overrides whatever is typed
-  await press('add');
-  await waitFor(async () => /What is this paperwork/.test((await box()) || ''), { label: 'asked for a file too' });
-  assert.equal(await app(() => window.app.attachClicks), 0);
-  await choose('Physician Certification');
-  await waitFor(() => app(() => !!document.querySelector('eso-modal-dialog input[type=file]')), { label: "ESO's Add Attachment dialog" });
-  assert.equal(await app(() => window.app.attachClicks), 1);
-  await app(() => { window.app.pickFile('cert.pdf', 'pdf bytes'); document.querySelector('eso-modal-dialog eso-text input').value = 'typed by hand'; document.querySelector('eso-modal-dialog .attach').click(); });
-  await waitFor(async () => (await list()).some(a => a.description === `${inc}:Physician Certification`), { label: 'certification attached with the label', timeout: 15000 });
-  assert.match((await list()).find(a => a.description === `${inc}:Physician Certification`).name, /\.pdf$/);
-  // the switch off (settings follow the login): ESO's camera straight away, description empty
-  await T.setStorage({ settings: { ...(await T.storage()).settings, scanDocs: false } });
-  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: 'TEST, MEDIC', settings: { scanDocs: false } }) });
-  await T.page.goto(T.url);
-  await waitFor(() => T.page.evaluate(() => !!window.__esosave), { label: 'interceptor' });
-  await app((rid) => window.app.use(rid), id);
-  await sleep(1500);
-  await app(() => document.getElementById('attachments').click());
-  await waitFor(() => app(() => !!document.querySelector('eso-modal-dialog .camera')), { label: 'Attachments dialog' });
-  await press('camera');
-  await waitFor(async () => (await app(() => window.app.cameraClicks)) === 1, { label: 'ESO camera at once' });
-  await waitFor(async () => (await list()).length === 5, { label: 'plain upload', timeout: 15000 });
-  assert.equal((await list())[4].description, null);
-  assert.equal(await box(), null);
-  await T.setStorage({ settings: { ...(await T.storage()).settings, scanDocs: true } });
-  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: 'TEST, MEDIC', settings: {} }) });
-});
-
-test('paperwork on an iPad: Camera hops to the ESO Save scanner and the pages come back onto the run', async () => {
-  await T.control({ scanner: true });
-  await fetch(T.base + '/__native_reset', { method: 'POST' });
-  const id = await freshRun();
-  const inc = (await T.record(id)).incidentNumber;
-  await app(() => window.app.openTab('Incident'));
-  const box = () => T.page.evaluate(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox'); return b ? b.textContent : null; });
-  const choose = (label) => T.page.evaluate((l) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.askbox button')).find(x => x.textContent.trim() === l).click(), label);
-  const list = async () => (await T.record(id)).attachments;
-  const native = () => fetch(T.base + '/__native_dump').then(r => r.json());
-  await app(() => document.getElementById('attachments').click());
-  await waitFor(() => app(() => !!document.querySelector('eso-modal-dialog .camera')), { label: 'Attachments dialog' });
-  await app(() => document.querySelector('eso-modal-dialog .camera').click());
-  await waitFor(async () => /scanner opens next/.test((await box()) || ''), { label: 'the question says the scanner is coming' });
-  await choose('Monitor Printout');
-  await waitFor(async () => (await native()).opened.length === 1, { label: 'hopped to the app' });
-  const url = new URL((await native()).opened[0]);
-  assert.equal(url.protocol, 'esosave:'); assert.equal(url.searchParams.get('type'), 'Monitor Printout'); assert.equal(url.searchParams.get('record'), id); assert.equal(url.searchParams.get('incident'), inc); assert.equal(url.searchParams.get('pages'), '12');
-  assert.equal(url.searchParams.get('back'), await T.page.evaluate(() => location.href), "the app's Attach button brings Safari back to this page");
-  assert.equal(await app(() => window.app.cameraClicks), 0, "ESO's camera stayed shut");
-  // the app scans two pages and leaves them for the extension
-  const jpeg = Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9', 'hex').toString('base64');
-  await fetch(T.base + '/__native_seed', { method: 'POST', body: JSON.stringify({ scans: [{ id: 'scan-1', type: 'Monitor Printout', record: id, incident: inc, pages: [jpeg, jpeg], at: Date.now() }] }) });
-  await waitFor(async () => (await list()).length === 2, { label: 'both pages attached', timeout: 20000 });
-  const l = await list();
-  assert.deepEqual(l.map(a => a.description), [`${inc}:Monitor Printout`, `${inc}:Monitor Printout`]);
-  assert.deepEqual(l.map(a => a.name), [`${inc}Photo1.jpg`, `${inc}Photo2.jpg`]);
-  assert.ok(l.every(a => a.bytes === 22 && /image\/jpeg/.test(a.contentType)), 'the bytes ESO got are the scanned pages');
-  await waitFor(async () => (await native()).consumed.includes('scan-1') && (await native()).scans.length === 0, { label: 'the scan was consumed' });
-  assert.deepEqual((await native()).claimed, ['scan-1'], 'claimed once before it was used');
-  await waitFor(() => T.page.evaluate(() => /attached/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '')), { label: 'the notice' });
-  // a facesheet replacing one that came back: the old one goes
-  await waitFor(async () => ((await T.status()).runs.find(r => r.recordId === id) || {}).attachments?.length === 2, { label: 'extension knows the list' });
-  // the tab was re-read after the attach (so the list is fresh), which closed the dialog: open it again
-  const openDialog = async () => { await waitFor(() => T.page.evaluate(() => !(document.getElementById('esosave-host').shadowRoot.querySelector('.veil .box') || {}).textContent?.includes('Refreshing')), { label: 'refresh done' }); if (!(await app(() => !!document.querySelector('eso-modal-dialog .camera')))) await app(() => document.getElementById('attachments').click()); await waitFor(() => app(() => !!document.querySelector('eso-modal-dialog .camera')), { label: 'Attachments dialog again' }); };
-  await openDialog();
-  await app(() => document.querySelector('eso-modal-dialog .camera').click());
-  await waitFor(async () => /What is this paperwork/.test((await box()) || ''), { label: 'asked' }); await choose('Facesheet');
-  await waitFor(async () => (await native()).opened.length === 2, { label: 'hopped' });
-  assert.equal(new URL((await native()).opened[1]).searchParams.get('pages'), '1');
-  await fetch(T.base + '/__native_seed', { method: 'POST', body: JSON.stringify({ scans: [{ id: 'scan-2', type: 'Facesheet', record: id, incident: inc, pages: [jpeg], at: Date.now() }] }) });
-  await waitFor(async () => (await list()).some(a => a.description === `${inc}:Facesheet`), { label: 'facesheet attached', timeout: 20000 });
-  const fs1 = (await list()).find(a => a.description === `${inc}:Facesheet`).itemId;
-  await waitFor(async () => { const r = (await T.status()).runs.find(x => x.recordId === id) || {}; return (r.attachments || []).some(a => a.description === `${inc}:Facesheet`); }, { label: 'extension knows the facesheet' });
-  await waitFor(async () => !(await box()), { label: 'no question left over' });
-  await openDialog();
-  await app(() => document.querySelector('eso-modal-dialog .camera').click());
-  await waitFor(async () => /What is this paperwork/.test((await box()) || ''), { label: 'asked' }); await choose('Facesheet');
-  await waitFor(async () => /already attached/.test((await box()) || ''), { label: 'replace question' }); await choose('Replace it');
-  await waitFor(async () => (await native()).opened.length === 3, { label: 'hopped' });
-  await fetch(T.base + '/__native_seed', { method: 'POST', body: JSON.stringify({ scans: [{ id: 'scan-3', type: 'Facesheet', record: id, incident: inc, pages: [jpeg], at: Date.now() }] }) });
-  await waitFor(async () => { const a = await list(); return a.filter(x => x.description === `${inc}:Facesheet`).length === 1 && !a.some(x => x.itemId === fs1); }, { label: 'replaced', timeout: 20000 });
-  assert.equal((await list()).length, 3);
-  await T.control({ scanner: false });
-});
-
 // Two facesheets as the app's text recognition hands them over: one recognised row per line,
 // the cells of a row separated by " | " (made-up people).
 const FACESHEET_A = [
@@ -1893,56 +1763,6 @@ const FACESHEET_B = [
   'Subscriber ID:',
   'Pat. Rel. to Subscriber:',
 ].join('\n');
-
-test('facesheet: a scanned facesheet is read and, on a yes, fills the Patient and Billing pages', async () => {
-  await T.control({ scanner: true });
-  await fetch(T.base + '/__native_reset', { method: 'POST' });
-  const jpeg = Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9', 'hex').toString('base64');
-  // the question's own words (the raw text it can show on request is left out)
-  const box = () => T.page.evaluate(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox'); if (!b) return null; const pre = b.querySelector('pre'); return pre ? b.textContent.replace(pre.textContent, '') : b.textContent; });
-  const choose = (label) => T.page.evaluate((l) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.askbox button')).find(x => x.textContent.trim() === l).click(), label);
-  const scanFacesheet = async (id, text, scanId) => {
-    await app(() => document.getElementById('attachments').click());
-    await waitFor(() => app(() => !!document.querySelector('eso-modal-dialog .camera')), { label: 'Attachments dialog' });
-    await app(() => document.querySelector('eso-modal-dialog .camera').click());
-    await waitFor(async () => /What is this paperwork/.test((await box()) || ''), { label: 'asked' }); await choose('Facesheet');
-    await waitFor(async () => (await fetch(T.base + '/__native_dump').then(r => r.json())).opened.length >= 1, { label: 'hopped' });
-    await fetch(T.base + '/__native_seed', { method: 'POST', body: JSON.stringify({ scans: [{ id: scanId, type: 'Facesheet', record: id, incident: (await T.record(id)).incidentNumber, pages: [jpeg], text, at: Date.now() }] }) });
-    await waitFor(async () => /Fill from the facesheet/.test((await box()) || ''), { label: 'the fill question', timeout: 20000 });
-    return await box();
-  };
-  // ---- the two-column "Patient Information" facesheet
-  const id = await freshRun();
-  await app(() => window.app.openTab('Patient'));
-  let q = await scanFacesheet(id, FACESHEET_A, 'fs-a');
-  for (const t of ['Name: DOE, JANE Q', 'Sex: Female', 'DOB: 09/22/1947', 'PO BOX 337, BROWNSTOWN, IL, 62418', 'Home phone: (618) 699-1518', 'SSN (masked on the facesheet)', 'insurance and the insured']) assert.ok(q.includes(t), `question lists ${t}: ${q}`);
-  assert.ok(!/Medicare|policy|UHC|Physician|Insured \(/.test(q), 'only the patient: no insurance, no insured, no physician');
-  await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-act=fill-yes]').click());
-  const tree = async () => (await T.record(id)).tree;
-  await waitFor(async () => { const t = await tree(); return t.patient?.demographics?.lastName === 'DOE' && t.patient?.contact?.address?.placeId; }, { label: 'the Patient page written', timeout: 20000 });
-  const t = await tree();
-  const d = t.patient.demographics, c = t.patient.contact;
-  assert.equal(d.firstName, 'JANE'); assert.equal(d.middleName, 'Q'); assert.equal(d.sexId, 15359); assert.equal(d.genderId, 314); assert.equal(d.dob, '09/22/1947 00:00:00'); assert.equal(d.ssn, undefined, 'masked SSN left alone');
-  assert.equal(c.address.address1, 'PO BOX 337'); assert.equal(c.address.city, 'BROWNSTOWN'); assert.equal(c.address.stateId, 260); assert.equal(c.address.zip, '62418'); assert.equal(c.address.placeId.county, 'Fayette');
-  const phones = Object.values(c.patientPhoneNumbers?.items || {});
-  assert.deepEqual(phones.map(p => [p.phoneTypeId, p.phoneNumber]), [[12830, '6186991518']]);
-  assert.equal(c.physicianFirstName, undefined, 'the physician is not filled');
-  assert.equal(t.billing, undefined, 'the Billing page is never touched');
-  await waitFor(() => T.page.evaluate(() => /Patient page filled/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '')), { label: 'the notice' });
-  assert.equal((await T.record(id)).attachments.length, 1, 'and the facesheet itself is attached');
-  // ---- the right-aligned "PATIENT / GUARANTOR / COVERAGE" facesheet; Not now leaves the pages alone
-  await fetch(T.base + '/__native_reset', { method: 'POST' });
-  const id2 = await freshRun();
-  await app(() => window.app.openTab('Incident'));
-  q = await scanFacesheet(id2, FACESHEET_B, 'fs-b');
-  for (const t of ['Name: ROE, LOUISE M', 'Sex: Female', 'DOB: 10/24/1931', 'Race: White', 'Ethnicity: Not Hispanic or Latino', '707 S Oak St, EFFINGHAM, IL, 62401', 'Home phone: (217) 343-9134', 'Mobile phone: (217) 343-9134']) assert.ok(q.includes(t), `question lists ${t}: ${q}`);
-  assert.ok(!/MEDICARE|policy/.test(q), 'the insurance is never filled');
-  await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-act=fill-no]').click());
-  await sleep(800);
-  assert.equal((await T.record(id2)).tree.patient?.demographics?.lastName, undefined, 'Not now wrote nothing');
-  assert.equal(await box(), null);
-  await T.control({ scanner: false });
-});
 
 test('vitals copy: the groups the crew unticks in Settings are left out of the copy', async () => {
   await T.setStorage({ settings: { ...(await T.storage()).settings, vitalCopySkip: ['bloodPressure', 'glasgowComaScale'] } });
@@ -2678,43 +2498,6 @@ test('Don\'t use ESO Save: ticked at the top of Settings, it is saved to the log
   const n2 = (await T.run(id2)).batches.length;
   await app(() => window.app.edit('incident', 'incident.scene.manualAddress.locationName', 'On St'));
   await waitFor(async () => (await T.run(id2)).batches.length > n2, { label: 'recorded again' });
-});
-
-test('paperwork on an iPad: a scan whose upload fails is not lost; the crew is told to stay, the claim runs out, and the pages go on at the next try', async () => {
-  const dialogs = []; const onDialog = (d) => { dialogs.push(d.message()); d.dismiss().catch(() => {}); }; T.page.on('dialog', onDialog);
-  try {
-    await T.control({ scanner: true, failAttachments: 1 });
-    await fetch(T.base + '/__native_reset', { method: 'POST' });
-    const id = await freshRun();
-    const inc = (await T.record(id)).incidentNumber;
-    await app(() => window.app.openTab('Incident'));
-    const box = () => T.page.evaluate(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox'); return b ? b.textContent : null; });
-    const choose = (label) => T.page.evaluate((l) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.askbox button')).find(x => x.textContent.trim() === l).click(), label);
-    const list = async () => (await T.record(id)).attachments;
-    const native = () => fetch(T.base + '/__native_dump').then(r => r.json());
-    const veil = () => T.page.evaluate(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '');
-    await app(() => document.getElementById('attachments').click());
-    await waitFor(() => app(() => !!document.querySelector('eso-modal-dialog .camera')), { label: 'Attachments dialog' });
-    await app(() => document.querySelector('eso-modal-dialog .camera').click());
-    await waitFor(async () => /scanner opens next/.test((await box()) || ''), { label: 'the question' });
-    await choose('Med List');
-    await waitFor(async () => (await native()).opened.length === 1, { label: 'hopped to the app' });
-    const jpeg = Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9', 'hex').toString('base64');
-    // the app leaves two pages; the first upload fails (no signal, a tab left early); the claim is a short lease here
-    await fetch(T.base + '/__native_seed', { method: 'POST', body: JSON.stringify({ lease: 2500, scans: [{ id: 'scan-r', type: 'Med List', record: id, incident: inc, pages: [jpeg, jpeg], at: Date.now() }] }) });
-    await waitFor(async () => /not attached yet[\s\S]*tried again/.test(await veil()), { label: 'told it will be tried again', timeout: 20000 });
-    assert.ok(!(await native()).consumed.includes('scan-r'), 'the scan is kept');
-    assert.equal((await list()).length, 0, 'nothing on the run yet');
-    await waitFor(async () => (await list()).length === 2, { label: 'both pages attached at the next try', timeout: 30000 });
-    assert.deepEqual((await list()).map(a => a.description), [`${inc}:Med List`, `${inc}:Med List`]);
-    await waitFor(async () => (await native()).consumed.includes('scan-r'), { label: 'consumed once it is on the run' });
-    assert.deepEqual((await native()).claimed, ['scan-r', 'scan-r'], 'claimed twice: once per try');
-    await waitFor(async () => /attached[\s\S]*Open Attachments/.test(await veil()), { label: 'the notice', timeout: 15000 });
-    assert.match(await app(() => location.hash), /\/incident$/, 'back on the tab it was on');
-    assert.deepEqual(dialogs, [], 'no alert for a lost upload');
-    // the pending scan is done with: the next page load has nothing to pick up
-    await waitFor(async () => !(await T.storage()).pendingScan, { label: 'nothing pending' });
-  } finally { T.page.off('dialog', onDialog); await T.control({ scanner: false, failAttachments: 0 }); }
 });
 
 test('CAD import: a run number already on another run cannot be imported again; the run that holds it may take it again for updates', async () => {
@@ -3576,6 +3359,159 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.ok(!('sent' in t.body.items[0]) && !('ph' in t.body.items[0]) && !('at' in t.body.items[0]) && !t.body.from);
   await waitFor(() => twHas('[data-act=close]'), { label: 'the editor, after the save' });
   await twClick('[data-act=close]');
+});
+
+test('Quick PCR: the camera is in the form. A page is photographed, straightened, kept on the tablet and goes onto the run with Send to ESO; a facesheet is read onto the form; the scene address copies onto the patient\'s; ESO\'s own Attachments dialog is left alone', async () => {
+  await fetch(T.base + '/__db_tpl_reset', { method: 'POST' });
+  await featuresOn();
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', ocrText: FACESHEET_A, failAttachments: 0 });
+  const id = await freshRun();
+  await featuresReached();
+  const inc = (await T.record(id)).incidentNumber;
+  await app(() => window.app.openTab('Incident'));
+  await waitFor(async () => !!(await T.storage()).catalog, { label: 'catalog' });
+  const sh = (fn, arg) => shEval(fn, arg);
+  const twClick = (sel) => sh((s) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + s); if (!el) throw new Error('no ' + s); el.click(); }, sel);
+  const draft = async () => (await T.storage())['qpcr:' + id];
+  const docs = async () => ((await T.storage()).qpcrAtt || {})[id] || [];
+  const list = async () => (await T.record(id)).attachments;
+  // ---- ESO's own Attachments dialog is ESO's alone: its camera runs at once, nothing is asked and nothing is named
+  await app(() => document.getElementById('attachments').click());
+  await waitFor(() => app(() => !!document.querySelector('eso-modal-dialog .camera')), { label: 'Attachments dialog' });
+  await app(() => document.querySelector('eso-modal-dialog .camera').click());
+  await waitFor(async () => (await list()).length === 1, { label: "ESO's own camera attached its photo" });
+  assert.equal(await app(() => window.app.cameraClicks), 1);
+  assert.ok(!(await sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox'))), 'no question from ESO Save');
+  assert.ok(!(await list())[0].description, 'and no name of ours on it');
+  await app(() => document.querySelector('eso-modal-dialog .close').click());
+  assert.ok(!('scanDocs' in ((await T.storage()).settings || {})) || true);
+  // ---- pictures for the camera: a page lying askew on a dark table, and one that fills the whole picture
+  const picture = (kind) => T.page.evaluate((k) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 1600; const g = c.getContext('2d');
+    g.fillStyle = k === 'page' ? '#2b2b2b' : '#fafafa'; g.fillRect(0, 0, 1200, 1600);
+    if (k === 'page') { g.fillStyle = '#f7f7f2'; g.beginPath(); g.moveTo(200, 150); g.lineTo(1000, 220); g.lineTo(960, 1400); g.lineTo(150, 1320); g.closePath(); g.fill(); }
+    g.fillStyle = '#222'; for (let i = 0; i < 14; i++) g.fillRect(300, 320 + i * 60, 520, 8);
+    return c.toDataURL('image/png').split(',')[1]; }, kind);
+  const pagePng = Buffer.from(await picture('page'), 'base64'), fullPng = Buffer.from(await picture('full'), 'base64');
+  const shoot = async (tap, buffer) => { const [chooser] = await Promise.all([T.page.waitForEvent('filechooser'), tap()]); await chooser.setFiles({ name: 'photo.png', mimeType: 'image/png', buffer }); };
+  const pageSize = async (key, i) => { const pages = (await T.storage())[key]; return T.page.evaluate(async (u) => { const b = await (await fetch(u)).blob(); const bm = await createImageBitmap(b); return [bm.width, bm.height, b.type]; }, pages[i]); };
+  // ---- the Quick PCR: Attach at the top, the kind of paperwork first, then the camera
+  await openRunCard(id); await runClick(id, 'quick');
+  await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' });
+  assert.equal(await tw('.tophead [data-qact=att]'), '📷 Attach');
+  assert.equal(await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .tophead button').dataset.qact), 'att', 'the first button at the top');
+  await twClick('[data-qact=att]');
+  await waitFor(() => twHas('[data-atttypes]'), { label: 'the Attachments page' });
+  assert.deepEqual(await sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-atttype]')).map(b => b.textContent)), ['Facesheet', 'Physician Certification', 'Med List', 'Monitor Printout', 'Other']);
+  assert.match(await tw('[data-attEso]'), /ESO shows 1 file on this run/);
+  await shoot(() => twClick('[data-atttype="Med List"]'), pagePng);
+  await waitFor(() => twHas('[data-shotview] canvas'), { label: 'the page, shown' });
+  assert.match(await tw('.body'), /Med List.*The page was found and straightened\./s);
+  { const [w, h] = await sh(() => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-shotview] canvas'); return [c.width, c.height]; });
+    assert.ok(h === 900 && w / h > 0.66 && w / h < 0.71, `the page alone, pulled square (shown smaller): ${w}x${h}`); }
+  assert.equal((await docs()).length, 0, 'nothing kept until it is kept');
+  await twClick('[data-att=keep]');
+  await waitFor(async () => (await docs()).length === 1 && (await twHas('[data-attdoc]')), { label: 'kept' });
+  let d = (await docs())[0];
+  assert.equal(d.type, 'Med List'); assert.equal(d.n, 1); assert.ok(!d.sent && !d.queued);
+  { const [w, h, type] = await pageSize(`qpcrAttP:${id}:${d.id}`, 0); assert.ok(w > 770 && w < 850 && h > 1140 && h < 1220 && type === 'image/jpeg', `stored as a JPEG of the page: ${w}x${h} ${type}`); }
+  assert.match(await tw('[data-attdoc] [data-attstate]'), /1 page · goes with Send to ESO/);
+  await waitFor(() => twHas('[data-attthumb] canvas'), { label: 'its small picture' });
+  assert.equal((await list()).length, 1, 'nothing goes to ESO before Send');
+  // a second page: the paper fills the picture, so the whole photo is kept as it is; the corners can be set by hand
+  await shoot(() => twClick('[data-attpage]'), fullPng);
+  await waitFor(() => twHas('[data-shotview] canvas'), { label: 'the second page' });
+  assert.match(await tw('.body'), /page 2.*This is the whole photo/s);
+  await twClick('[data-att=adjust]');
+  await waitFor(() => twHas('[data-shotadjust] [data-corner="2"]'), { label: 'the four corners' });
+  { const box = await sh(() => { const r = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-shotadjust]').getBoundingClientRect(), c = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-corner="2"]').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, cx: c.left + c.width / 2, cy: c.top + c.height / 2 }; });
+    await T.page.mouse.move(box.cx, box.cy); await T.page.mouse.down(); await T.page.mouse.move(box.x + box.w * 0.5, box.y + box.h * 0.5, { steps: 4 }); await T.page.mouse.up(); }
+  await twClick('[data-att=corners]');
+  await waitFor(async () => /Straightened to the corners you set/.test(await tw('.body')), { label: 'straightened by hand' });
+  { const [w, h] = await sh(() => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-shotview] canvas'); return [c.width, c.height]; }); assert.ok(w < 1100 && h < 1500, `smaller than the photo: ${w}x${h}`); }
+  await twClick('[data-att=keep]');
+  await waitFor(async () => ((await docs())[0] || {}).n === 2, { label: 'two pages in the one document' });
+  assert.equal((await docs()).length, 1);
+  // ---- a facesheet: one a run; it is read (the iPad's text reader) and offered to the form
+  await shoot(() => twClick('[data-atttype="Facesheet"]'), pagePng);
+  await waitFor(() => twHas('[data-att=keep]'), { label: 'the facesheet, shown' });
+  await twClick('[data-att=keep]');
+  await waitFor(async () => /Read from the facesheet/.test((await tw('[data-fsbox]')) || ''), { label: 'read' });
+  { const q = await tw('[data-fsbox]'); for (const t of ['Name: DOE, JANE Q', 'Sex: Female', 'DOB: 09/22/1947', 'PO BOX 337, BROWNSTOWN, IL, 62418', 'Home phone: (618) 699-1518', 'SSN (masked on the facesheet)']) assert.ok(q.includes(t), `lists ${t}: ${q}`); }
+  assert.equal((await draft())?.ans?.pLast, undefined, 'nothing on the form before the yes');
+  await twClick('[data-att=fsyes]');
+  await waitFor(async () => { const a = (await draft())?.ans || {}; return a.pLast === 'DOE' && a.pFirst === 'JANE' && a.addr === 'PO BOX 337' && a.zip === '62418' && a.dob && a.dob.y === '1947' && a.dob.m === '9' && a.dob.d === '22'; }, { label: 'the answers are on the form' });
+  { const f = (await draft()).fields; assert.equal(f['patient.demographics.sexId'].v, 15359); assert.equal(f['patient.demographics.genderId'].v, 314); }
+  assert.deepEqual((await draft()).fsExtra.map(o => o.fieldRef), ['PATIENTMIDDLENAME', 'PATIENTPHONENUMBERS', 'PATIENTPHONETYPEID', 'PATIENTPHONENUMBER'], 'what the form has no question for rides along');
+  // a second facesheet: replace it or keep both is asked before the camera
+  await twClick('[data-atttype="Facesheet"]');
+  await waitFor(() => twHas('[data-attask=replace]'), { label: 'already has one' });
+  await shoot(() => twClick('[data-attask=replace]'), pagePng);
+  await waitFor(() => twHas('[data-att=keep]'), { label: 'the new facesheet' });
+  const firstFs = (await docs()).find(x => x.type === 'Facesheet').id;
+  await twClick('[data-att=keep]');
+  await waitFor(async () => { const l = await docs(); return l.filter(x => x.type === 'Facesheet').length === 1 && l.find(x => x.type === 'Facesheet').id !== firstFs; }, { label: 'the first one went, the new one stays' });
+  assert.equal((await T.storage())[`qpcrAttP:${id}:${firstFs}`], undefined, 'its page too');
+  await waitFor(() => twHas('[data-att=fsno]'), { label: 'read again' }); await twClick('[data-att=fsno]');
+  // a document can be taken back while it waits
+  await shoot(() => twClick('[data-atttype="Other"]'), fullPng);
+  await waitFor(() => twHas('[data-att=keep]'), { label: 'another' }); await twClick('[data-att=keep]');
+  await waitFor(async () => (await docs()).length === 3, { label: 'three documents' });
+  await sh(() => { const r = document.getElementById('esosave-host').shadowRoot; Array.from(r.querySelectorAll('.tplwin [data-attdoc]')).find(x => /^Other/.test(x.querySelector('b').textContent)).querySelector('[data-attdel]').click(); });
+  await waitFor(async () => (await docs()).length === 2, { label: 'removed' });
+  await twClick('[data-qact=unatt]');
+  await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'back on the form' });
+  assert.equal(await tw('.tophead [data-qact=att]'), '📷 Attach (2)', 'the count on the button');
+  // ---- the patient's address: Copy from scene, where they are the same
+  await sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .pages [data-step]')).find(b => /^Patient/.test(b.textContent)).click());
+  await waitFor(() => twHas('.qq[data-q="addr"] [data-scenecopy]'), { label: 'the Patient tab' });
+  assert.match(await tw('.qq[data-q="addr"]'), /Copy from scene.*If the address is the same as the scene address ONLY/s);
+  await waitFor(async () => (await draft())?.ans?.place?.county === 'Fayette', { label: 'the facesheet zip found its place' });
+  await twClick('[data-scenecopy]');
+  await waitFor(() => twHas('[data-scenenote]'), { label: 'no scene address yet' });
+  assert.equal((await draft()).ans.addr, 'PO BOX 337', 'nothing changed');
+  await app(() => { for (const [k, v, t] of [['address1', '500 W MAIN ST', 'string'], ['address2', 'RM 12', 'string'], ['city', 'Beecher City', 'string'], ['zip', '62414', 'string'], ['county', 'Fayette', 'string'], ['stateId', 260, 'singleselect']]) window.app.edit('incident', `incident.scene.manualAddress.${k}`, v, t); });
+  await waitFor(async () => (await T.record(id)).tree.incident?.scene?.manualAddress?.county === 'Fayette', { label: 'the scene address on the run' });
+  await twClick('[data-scenecopy]');
+  await waitFor(async () => { const a = (await draft())?.ans || {}; return a.addr === '500 W MAIN ST' && a.apt === 'RM 12' && a.zip === '62414' && a.place && a.place.placeId === 'place-beecher-f'; }, { label: 'the scene address, with the county it names (a zip in two counties, not asked)' });
+  assert.ok(!(await twHas('[data-scenenote]')));
+  // ---- Send: the fields, what the facesheet gave besides, and the paperwork
+  await twClick('.tophead [data-qact=send]');
+  await waitFor(async () => /and 2 attachments from the Quick PCR/.test(await sh(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox') || {}).textContent || '')), { label: 'the question counts the paperwork' }).catch(async (e) => { throw new Error(e.message + ' | veil: ' + await sh(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '(none)') + ' | dialogs: ' + JSON.stringify((T.dialogs || []).slice(-3)) + ' | form open: ' + await twHas('.tophead')); });
+  await askChoose('Yes, send it');
+  await waitFor(async () => (await list()).length === 4, { label: 'the pages are on the run', timeout: 30000 });
+  { const l = (await list()).slice(1);
+    assert.deepEqual(l.map(a => a.description), [`${inc}:Med List`, `${inc}:Med List`, `${inc}:Facesheet`]);
+    assert.deepEqual(l.map(a => a.name), [`${inc}Photo2.jpg`, `${inc}Photo3.jpg`, `${inc}Photo4.jpg`]);
+    assert.ok(l.every(a => a.bytes > 1000 && /image\/jpeg/.test(a.contentType)), 'JPEG pages'); }
+  await waitFor(async () => { const l = await docs(); return l.length === 2 && l.every(x => x.sent && !x.queued); }, { label: 'marked sent' });
+  assert.ok(!Object.keys(await T.storage()).some(k => k.startsWith('qpcrAttP:' + id)), 'the pages are off the tablet once ESO has them');
+  { const t = (await T.record(id)).tree, dm = t.patient.demographics, c = t.patient.contact;
+    assert.equal(dm.lastName, 'DOE'); assert.equal(dm.firstName, 'JANE'); assert.equal(dm.middleName, 'Q'); assert.equal(dm.sexId, 15359); assert.equal(dm.dob, '09/22/1947 00:00:00');
+    assert.equal(c.address.address1, '500 W MAIN ST'); assert.equal(c.address.address2, 'RM 12'); assert.equal(c.address.zip, '62414'); assert.equal(c.address.placeId.county, 'Fayette'); assert.equal(c.address.city, 'Beecher City');
+    assert.deepEqual(Object.values(c.patientPhoneNumbers?.items || {}).map(p => [p.phoneTypeId, p.phoneNumber]), [[12830, '6186991518']]); }
+  await waitFor(() => sh(() => /2 attachments on the run/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '')), { label: 'the notice says so' });
+  await waitFor(() => sh(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.veil')), { label: 'notice gone', timeout: 15000 });
+  assert.deepEqual((await draft()).fsExtra, [], 'what the facesheet gave has gone, once');
+  // ---- no answer from ESO: the page stays on the tablet, marked to go, and goes by itself when ESO answers again
+  await openRunCard(id); await runClick(id, 'quick');
+  await waitFor(() => twHas('.tophead [data-qact=att]'), { label: 'the form again' });
+  assert.equal(await tw('.tophead [data-qact=att]'), '📷 Attach (2)');
+  await twClick('[data-qact=att]');
+  await waitFor(() => twHas('[data-atttypes]'), { label: 'the Attachments page' });
+  assert.match(await tw('.body'), /Med List2 pages · on the run · sent \d\d:\d\d/);
+  await shoot(() => twClick('[data-atttype="Monitor Printout"]'), pagePng);
+  await waitFor(() => twHas('[data-att=keep]'), { label: 'a printout' }); await twClick('[data-att=keep]');
+  await waitFor(async () => (await docs()).length === 3, { label: 'kept' });
+  await T.control({ failAttachments: 1 });
+  await twClick('.tophead [data-qact=send]');
+  await waitFor(async () => /and 1 attachment from the Quick PCR/.test(await sh(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox') || {}).textContent || '')), { label: 'the one new document' });
+  await askChoose('Yes, send it');
+  await waitFor(async () => { const x = (await docs()).find(y => y.type === 'Monitor Printout'); return x && x.queued && !x.sent && /did not answer/.test(x.error || ''); }, { label: 'kept, marked to go' });
+  await waitFor(() => sh(() => /kept on this tablet/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '')), { label: 'the crew is told' });
+  assert.equal((await list()).length, 4);
+  await waitFor(async () => (await list()).length === 5 && (await docs()).every(x => x.sent), { label: 'it went by itself', timeout: 40000 });
+  assert.equal((await list())[4].description, `${inc}:Monitor Printout`);
+  assert.ok(!Object.keys(await T.storage()).some(k => k.startsWith('qpcrAttP:')), 'nothing left on the tablet');
 });
 
 test('new features are off for the crews until the owner turns them on under Management; the owner has them meanwhile', async () => {

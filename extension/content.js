@@ -43,7 +43,7 @@
   const sget = (keys) => new Promise(res => storage.get(keys, (v) => res(v || {})));
   const sset = (obj) => new Promise(res => storage.set(obj, () => res()));
   const sremove = (keys) => new Promise(res => storage.remove(keys, () => res()));
-  const DEFAULT_SETTINGS = { optOut: false, newRecordOff: true, valHighlight: true, quickTreatments: true, purgeHoursAfterLock: 0, probeSec: 20, heldProbeSec: 8, warmTabs: true, cardCollapsed: false, showTimes: true, sendPrompt: true, unsentList: true, quickHistory: true, quickMeds: true, quickAllergies: true, quickAcuity: true, quickDelays: true, quickTransport: true, quickAssess: true, quickDisposition: true, autoResponse: true, quickIncident: true, quickMechanism: true, quickFacilities: true, quickNarrative: true, quickPatient: true, quickRefusal: true, autoMileage: true, askBeforeLock: true, cadGate: true, scanDocs: true, vitalCopySkip: [], tplLocks: [], facilitySending: [], facilityDestination: [] };
+  const DEFAULT_SETTINGS = { optOut: false, newRecordOff: true, valHighlight: true, quickTreatments: true, purgeHoursAfterLock: 0, probeSec: 20, heldProbeSec: 8, warmTabs: true, cardCollapsed: false, showTimes: true, sendPrompt: true, unsentList: true, quickHistory: true, quickMeds: true, quickAllergies: true, quickAcuity: true, quickDelays: true, quickTransport: true, quickAssess: true, quickDisposition: true, autoResponse: true, quickIncident: true, quickMechanism: true, quickFacilities: true, quickNarrative: true, quickPatient: true, quickRefusal: true, autoMileage: true, askBeforeLock: true, cadGate: true, vitalCopySkip: [], tplLocks: [], facilitySending: [], facilityDestination: [] };
   // The agency's standard facility chips (ids and names from ESO's saved facilities). Every install
   // starts with these; Settings can add or remove per device.
   const FAC = {
@@ -75,7 +75,7 @@
   // every tablet) is itself the agency's choice, made on the Management tab; today's agency block
   // starts locked, the rest open. A person's row carries the open ones; the agency row the locked
   // ones, the lock list, the template locks and the managers.
-  const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'scanDocs', 'vitalCopySkip', 'facilitySending', 'facilityDestination'];
+  const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'vitalCopySkip', 'facilitySending', 'facilityDestination'];
   const DEFAULT_LOCKS = ['purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff'];
   const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features']; // always the agency's: never a person's, never a Settings switch
   const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k)) : DEFAULT_LOCKS.slice();
@@ -148,16 +148,33 @@
     const stale = Date.now() - 30 * 24 * 3600 * 1000;
     // A refused change does not keep a run: once locked, the run can take no change, and a refusal
     // would otherwise keep it (and its signature images) on the device for good.
+    const att = all.qpcrAtt && typeof all.qpcrAtt === 'object' ? all.qpcrAtt : {};
     const dead = Object.values(runs).filter(r => {
       if (r.batches.some(b => b.status === 'held')) return false;
+      if ((att[r.recordId] || []).some(d => d.queued && !d.sent)) return false; // paperwork sent with no signal: it still has to go
       if ((r.sends || []).some(x => x.status === 'held')) return false;
       if (r.locked && r.lockedAt && r.lockedAt <= Math.min(cutoff, Date.now() - 10 * 60 * 1000)) return true;
-      if (!r.batches.length && !r.pendingCreate) return true;
+      // a run nothing was saved to goes, unless the Quick PCR is holding something for it (a draft, a page not on ESO yet): the
+      // form is filled before anything is sent, and what it holds must not go from under it
+      if (!r.batches.length && !r.pendingCreate && !all['qpcr:' + r.recordId] && !(att[r.recordId] || []).some(d => !d.sent)) return true;
       return (r.lastSeenAt || 0) < stale;
     });
     // a Quick PCR draft goes with its run, and one left untouched for 30 days goes by itself
     const oldDrafts = Object.entries(all).filter(([k, v]) => k.startsWith('qpcr:') && (!v || (v.at || 0) < stale)).map(([k]) => k);
     if (oldDrafts.length) await sremove(oldDrafts);
+    { // paperwork: pages of a run that is gone, and a page never sent in 30 days. The index is read again before it is changed, so a
+      // page photographed while this ran is never lost to an old copy
+      const gone = new Set(dead.map(r => r.recordId)), day = Date.now() - 24 * 3600 * 1000, drop = [];
+      for (const rid of Object.keys(att)) for (const d of att[rid] || []) {
+        if (gone.has(rid) || (!(('run:' + rid) in all) && (d.at || 0) < day) || (!d.sent && !d.queued && (d.at || 0) < stale)) drop.push([rid, d.id]);
+      }
+      if (drop.length) {
+        await attLoad();
+        for (const [rid, id] of drop) if (attIndex[rid]) attIndex[rid] = attIndex[rid].filter(d => d.id !== id);
+        await attStore();
+        await sremove(drop.map(([rid, id]) => attKey(rid, id)));
+      }
+    }
     if (!dead.length) return;
     const keys = [];
     for (const r of dead) { keys.push('run:' + r.recordId, 'sigs:' + r.recordId, 'qpcr:' + r.recordId); toPage('action', { name: 'forget', recordId: r.recordId }); }
@@ -214,14 +231,10 @@
       if (panelOpen && (panelView === 'settings' || panelView === 'management')) renderPanel(); layoutQuick();
     } else if (type === 'event' && payload && payload.name === 'attached') {
       onAttached(payload);
-    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels' || payload.name === 'valIssues' || payload.name === 'places')) {
+    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels' || payload.name === 'valIssues' || payload.name === 'places' || payload.name === 'sceneAddress')) {
       const w = pageWaits.get(payload.id); if (w) { pageWaits.delete(payload.id); w(payload); }
-    } else if (type === 'event' && payload && payload.name === 'attachStart') {
-      onAttachStart(payload);
     } else if (type === 'event' && payload && payload.name === 'attachProgress') {
       onAttachProgress(payload);
-    } else if (type === 'event' && payload && payload.name === 'facesheetFilled') {
-      onFacesheetFilled(payload);
     } else if (type === 'catalog' && payload && Array.isArray(payload.fields)) {
       catalog = payload; await sset({ catalog });
       if (tplWin) renderTemplates();
@@ -252,6 +265,7 @@
       if (panelOpen) renderPanel();
     } else if (type === 'status' && payload) {
       lastStatus = payload;
+      attRetry();
       // the Quick PCR's times follow ESO as they come in (a CAD import, a time entered on the page)
       if (tplWin && ed && ed.quick) { const el = tplWin.querySelector('[data-qtimes]'); if (el) { const t = document.createElement('template'); t.innerHTML = quickTimes(); if (t.content.firstElementChild && t.content.firstElementChild.outerHTML !== el.outerHTML) {
         // the call's times changed (CAD pulled): the whole form follows where nothing is being typed (a time asked as minutes is
@@ -941,7 +955,7 @@
     { k: 'quickRefusal', id: 'qrefusal', type: 'bool', label: 'Refusal form: chips for Legal, Decision-Making, Medical, Check All notifications and the four Patient Refusals inside ESO\'s Patient Refusal Form (Signatures tab)', short: 'Refusal form chips' },
     { k: 'autoMileage', id: 'qmileage', type: 'bool', label: 'Loaded mileage: press ESO\'s Calculate Mileage once the scene and destination both have an address (Incident tab)', short: 'Loaded mileage' },
     { k: 'valHighlight', id: 'valhl', type: 'bool', label: 'Show what the validation summary wants: every field on the open tab that ESO\'s validation summary names is outlined, red for an error and amber for a warning, with the reason when you hover or hold on it. It is checked again after each tab load and each save, so a field clears the moment it is filled and comes back if it is emptied. Turn it off if the outlines get in your way.', short: 'Validation outlines' },
-    { k: 'scanDocs', id: 'qscan', type: 'bool', label: 'Paperwork scanner: when you press Camera or Add Attachment in ESO\'s Attachments dialog, ESO Save first asks what the paperwork is (Facesheet, Physician Certification, Med List, Monitor Printout or Other) and names the attachment after it, for example "260918-021:Facesheet". A run keeps one Facesheet and one Physician Certification: adding a second asks whether to replace the first. On an iPad with the ESO Save app, Camera opens the app\'s document scanner, which straightens and crops each page; the pages come back and attach themselves. A facesheet, scanned or uploaded, is read and offered to fill the Patient and Billing pages. Off: ESO\'s own camera and Add Attachment work as they always have.', short: 'Paperwork scanner' },
+
     { k: 'vitalCopySkip', id: 'vcopy', type: 'vitals', short: 'What the vitals copy carries over' },
     { k: 'facilitySending', id: 'facs', type: 'facility', title: 'Sending facility chips (Scene)', short: 'Sending facility chips' },
     { k: 'facilityDestination', id: 'facd', type: 'facility', title: 'Destination facility chips', short: 'Destination facility chips' },
@@ -1021,7 +1035,8 @@
     else if (act === 'drop') { if (confirm('Drop the rejected changes? They will stay in the export but will not be pushed again.')) toPage('action', { name: 'dropRejected', recordId: id }); }
     else if (act === 'clear') {
       if (!confirm('Remove this run\'s recorded changes and signature images from this device? This cannot be undone.')) return;
-      await sremove(['run:' + id, 'sigs:' + id, 'qpcr:' + id]);
+      await sremove(['run:' + id, 'sigs:' + id, 'qpcr:' + id].concat(attOf(id).map(d => attKey(id, d.id))));
+      if (attIndex[id]) { await attLoad(); delete attIndex[id]; await attStore(); }
       toPage('action', { name: 'forget', recordId: id });
       openLogs.delete(id);
       renderPanel();
@@ -2738,7 +2753,7 @@
       sendResponse({
         url: location.href, title: document.title, viewport: { width: innerWidth, height: innerHeight, scrollX, scrollY, dpr: devicePixelRatio },
         html, htmlError, pageSide: page ? page.state : null,
-        card: { status: lastStatus, user, userId, settings, panelOpen, panelView, nativeScanner, pendingScan },
+        card: { status: lastStatus, user, userId, settings, panelOpen, panelView, nativeOcr, attachments: Object.fromEntries(Object.entries(attIndex).map(([k, l]) => [k, l.map(({ id, type, n, at, queued, sent, failed, error, done }) => ({ id, type, n, at, queued, sent, failed, error, done }))])) },
       });
     })();
     return true;
@@ -2782,18 +2797,14 @@
     endVeil();
     cadApproved = true; btn.click(); cadApproved = false;
   }
-  // ---- paperwork: the Camera and Add Attachment presses in ESO's Attachments dialog are caught
-  // on the way down and the type of paperwork asked first. The chosen label becomes ESO's
-  // description for the upload (ESO's own camera or Add Attachment dialog does the rest, as it
-  // always did). On an iPad carrying the ESO Save app, Camera hops to the app's document scanner
-  // instead; the scanned pages come back through the app and are uploaded exactly as ESO's
-  // dialog would upload them.
+  // ---- paperwork: the camera lives in the Quick PCR (the owner's ruling, 2026-12-06: none of it on ESO's own pages, whose
+  // Attachments dialog is ESO's alone again). A page is photographed without leaving the form, straightened, kept on this
+  // device, and goes onto the run with Send to ESO by the very request ESO's own dialog sends.
   const DOC_TYPES = [['Facesheet', true], ['Physician Certification', true], ['Med List', false], ['Monitor Printout', false], ['Other', false]]; // [type, only one per run]
-  const docLabel = (run, type) => `${run.incidentNumber || 'run'}:${type}`;
+  const DOC_PAGES = 12; // the most pages one of the others holds
+  const docLabel = (run, type) => `${(run && run.incidentNumber) || 'run'}:${type}`;
   const NATIVE_APP = 'com.ruralmedems.esosave';
-  let nativeScanner = false; // the ESO Save app is reachable and has a scanner (iPad)
-  let pendingScan = null;    // { recordId, label, type, replace, at } while the app is scanning
-  let scanPoll = null;
+  let nativeOcr = false; // the ESO Save app's text reader answers (an iPad carrying the app): a facesheet can be read
   async function nativeCall(msg) {
     try {
       if (!ON_ESO) { const r = await fetch(location.origin + '/__native', { method: 'POST', body: JSON.stringify(msg) }); return r.ok ? r.json() : null; }
@@ -2802,178 +2813,381 @@
   }
   async function probeNative() {
     const r = await nativeCall({ type: 'ping' });
-    nativeScanner = !!(r && r.native && r.scanner);
+    nativeOcr = !!(r && r.native);
   }
   probeNative();
-  let attachApproved = false;
-  const attachmentsDialog = (btn) => {
-    const dlg = btn.closest('eso-modal-dialog'); if (!dlg) return null;
-    const head = dlg.querySelector('header, h1');
-    return head && /^Attachments$/i.test(norm(head.textContent)) ? dlg : null;
-  };
-  guardTap((btn) => {
-    const mode = norm(btn.textContent);
-    if (off() || !/^(Camera|Add Attachment)$/i.test(mode) || settings.scanDocs === false || !attachmentsDialog(btn)) return null;
-    const run = currentRun(); if (!run || run.locked) return null;
-    if (attachApproved) { attachApproved = false; return 'through'; }
-    return /^Camera$/i.test(mode) ? 'camera' : 'file';
-  }, (btn, mode) => askDocType(btn, mode));
   const askChoice = (title, text, buttons) => new Promise(res => askBox(title, text, buttons, res));
-  async function askDocType(btn, mode) {
-    const run = currentRun(); if (!run) return;
-    const type = await askChoice('What is this paperwork?', mode === 'camera' && nativeScanner ? 'The ESO Save scanner opens next; the pages attach themselves when you come back.' : 'The attachment is named after your answer.', DOC_TYPES.map(([t]) => [t, t]).concat([['Cancel', null]]));
-    if (!type) return;
-    const single = DOC_TYPES.find(d => d[0] === type)[1];
-    const label = docLabel(run, type);
-    let replace = false;
-    if (single && (run.attachments || []).some(a => a.description === label)) {
-      const c = await askChoice(`A ${type} is already attached`, `This run already has an attachment named ${label}. Replace it with the new one, or keep both?`, [['Replace it', 'replace'], ['Keep both', 'keep'], ['Cancel', null]]);
-      if (!c) return;
-      replace = c === 'replace';
+  // a photo as a canvas, turned the way it was held, no bigger than `max` on its long side
+  async function photoCanvas(file, max = 2200) {
+    let bmp = null;
+    try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch (e) { try { bmp = await createImageBitmap(file); } catch (e2) { bmp = null; } }
+    if (!bmp) throw new Error('not a picture');
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    if (bmp.close) bmp.close();
+    return c;
+  }
+  const fitCanvas = (src, max) => { const k = Math.min(1, max / Math.max(src.width, src.height)); if (k >= 1) return src; const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(src.width * k)); c.height = Math.max(1, Math.round(src.height * k)); c.getContext('2d').drawImage(src, 0, 0, c.width, c.height); return c; };
+  // The page in a photo: the largest bright patch (paper on something darker) and its four corners, top-left first and
+  // clockwise. Null where that patch is not clearly a four-sided page (the paper fills the picture, a pale table, glare):
+  // the whole photo is kept and nothing is guessed; the corners can be set by hand.
+  function findPage(src) {
+    const k = 240 / Math.max(src.width, src.height), w = Math.max(8, Math.round(src.width * k)), h = Math.max(8, Math.round(src.height * k));
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.drawImage(src, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data, n = w * h, gray = new Uint8Array(n), hist = new Uint32Array(256);
+    for (let i = 0; i < n; i++) { const v = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8; gray[i] = v; hist[v]++; }
+    // the level that best parts the light from the dark (Otsu)
+    let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+    let sumB = 0, wB = 0, best = 0, T = 127, gap = 0;
+    for (let i = 0; i < 256; i++) { wB += hist[i]; if (!wB) continue; const wF = n - wB; if (!wF) break; sumB += i * hist[i]; const mB = sumB / wB, mF = (sum - sumB) / wF, v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; T = i; gap = mF - mB; } }
+    if (gap < 40) return null; // no real difference between the page and what is behind it
+    // the largest patch of light, grown from each light point not yet in one
+    const lab = new Int32Array(n), stack = new Int32Array(n); let bestId = 0, bestN = 0, id = 0;
+    for (let s = 0; s < n; s++) {
+      if (lab[s] || gray[s] <= T) continue;
+      id++; let top = 0, cnt = 0; stack[top++] = s; lab[s] = id;
+      while (top) { const p = stack[--top]; cnt++; const x = p % w;
+        if (x > 0 && !lab[p - 1] && gray[p - 1] > T) { lab[p - 1] = id; stack[top++] = p - 1; }
+        if (x < w - 1 && !lab[p + 1] && gray[p + 1] > T) { lab[p + 1] = id; stack[top++] = p + 1; }
+        if (p >= w && !lab[p - w] && gray[p - w] > T) { lab[p - w] = id; stack[top++] = p - w; }
+        if (p < n - w && !lab[p + w] && gray[p + w] > T) { lab[p + w] = id; stack[top++] = p + w; } }
+      if (cnt > bestN) { bestN = cnt; bestId = id; }
     }
-    if (mode === 'camera' && nativeScanner) { await startScan(run, type, label, replace, single ? 1 : 12); return; }
-    toPage('action', { name: 'attachTag', recordId: run.recordId, label, type, replace });
-    attachApproved = true; btn.click(); attachApproved = false;
+    if (bestN < n * 0.12 || bestN > n * 0.9) return null;
+    // its corners: the points furthest toward each corner of the picture
+    let tl = null, tr = null, br = null, bl = null, vtl = Infinity, vtr = -Infinity, vbr = -Infinity, vbl = Infinity;
+    for (let p = 0; p < n; p++) { if (lab[p] !== bestId) continue; const x = p % w, y = (p - x) / w, a = x + y, b = x - y;
+      if (a < vtl) { vtl = a; tl = [x, y]; } if (a > vbr) { vbr = a; br = [x, y]; } if (b > vtr) { vtr = b; tr = [x, y]; } if (b < vbl) { vbl = b; bl = [x, y]; } }
+    const q = [tl, tr, br, bl];
+    const area = Math.abs(q.reduce((s, p, i) => { const o = q[(i + 1) % 4]; return s + p[0] * o[1] - o[0] * p[1]; }, 0)) / 2;
+    if (!area || bestN / area < 0.75 || bestN / area > 1.15) return null; // the patch is not the shape its corners make
+    const side = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), least = Math.min(w, h) * 0.2;
+    if ([0, 1, 2, 3].some(i => side(q[i], q[(i + 1) % 4]) < least)) return null;
+    return q.map(([x, y]) => [Math.min(src.width, Math.max(0, (x + 0.5) / k)), Math.min(src.height, Math.max(0, (y + 0.5) / k))]);
   }
-  async function startScan(run, type, label, replace, pages) {
-    pendingScan = { recordId: run.recordId, label, type, replace, at: Date.now(), back: location.href };
-    await sset({ pendingScan });
-    // the page to come back to. iOS's own "◀ Safari" link returns to this very tab; should the
-    // run ever be opened in a second tab instead, the extension there closes this one
-    const url = `esosave://scan?type=${encodeURIComponent(type)}&record=${encodeURIComponent(run.recordId)}&incident=${encodeURIComponent(run.incidentNumber || '')}&pages=${pages}&back=${encodeURIComponent(location.href)}`;
-    if (ON_ESO) location.href = url; else nativeCall({ type: 'open', url });
-    watchScans();
-  }
-  function watchScans() {
-    if (scanPoll) return;
-    scanPoll = setInterval(pollScans, 1500);
-    pollScans();
-  }
-  let pollingScans = false;
-  async function pollScans() {
-    if (pollingScans) return;
-    if (!pendingScan) { clearInterval(scanPoll); scanPoll = null; return; }
-    if (Date.now() - pendingScan.at > 30 * 60 * 1000) { pendingScan = null; sset({ pendingScan: null }); clearInterval(scanPoll); scanPoll = null; return; }
-    pollingScans = true;
-    try {
-      const r = await nativeCall({ type: 'scans' });
-      const listed = r && Array.isArray(r.scans) ? r.scans : [];
-      for (const item of listed) {
-        if (!item || !item.id) continue;
-        if (pendingScan && pendingScan.uploading === item.id) continue; // its pages are on their way now
-        // claimed before it is used: two ESO tabs (the one the scan left from and the one the
-        // app's Attach button opened) never attach the same pages twice. The claim is a lease:
-        // a tab that dies mid-upload lets the scan be listed again, so no pages are ever lost
-        const c = await nativeCall({ type: 'claim', id: item.id });
-        const sc = c && c.scan; if (!sc) continue;
-        if (!Array.isArray(sc.pages) || !sc.pages.length) { nativeCall({ type: 'consume', id: sc.id }); continue; }
-        const p = pendingScan && (!sc.record || sc.record === pendingScan.recordId) ? pendingScan : null;
-        const type = sc.type || (p && p.type) || 'Other';
-        const run = p ? currentRun() : null;
-        const recordId = sc.record || (p && p.recordId);
-        if (!recordId) { nativeCall({ type: 'consume', id: sc.id }); continue; }
-        const label = (p && p.label) || `${(run && run.incidentNumber) || sc.incident || 'run'}:${type}`;
-        const pagesBlobs = sc.pages.map(b64 => { try { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: 'image/jpeg' }); } catch (e) { return null; } }).filter(Boolean);
-        showVeilMessage(`Attaching ${label}…`, `${pagesBlobs.length > 1 ? pagesBlobs.length + ' pages' : '1 page'} going onto the run. Stay on this page until it says attached.`);
-        const retry = !!(sc.takenAt && sc.takenBefore);
-        toPage('action', { name: 'attachUpload', recordId, label, type, replace: !!(p && p.replace), pages: pagesBlobs, text: sc.text || null, ext: 'jpg', scanId: sc.id, retry });
-        // the scan stays pending until ESO has every page, so a page left early is tried again
-        if (p) { pendingScan = { ...p, uploading: sc.id }; sset({ pendingScan }); }
-      }
-    } finally { pollingScans = false; }
-    if (!pendingScan) { clearInterval(scanPoll); scanPoll = null; }
-  }
-  for (const ev of ['visibilitychange', 'focus', 'pageshow']) addEventListener(ev, () => { if (pendingScan && (document.visibilityState !== 'hidden')) pollScans(); });
-  (async () => {
-    const st = await sget('pendingScan');
-    if (!st.pendingScan || Date.now() - st.pendingScan.at > 30 * 60 * 1000) return;
-    pendingScan = st.pendingScan;
-    // back on the page the scan left from: any second tab on the same page goes, so tabs do not pile up
-    if (pendingScan.back && pendingScan.back === location.href && ON_ESO) { try { api.runtime.sendMessage({ type: 'closeTwins', url: location.href }, () => { void api.runtime.lastError; }); } catch (e) { /* ignore */ } }
-    watchScans();
-  })();
-  function onAttachStart(p) { if (off()) return; showVeilMessage('Attaching…', `${p.label || 'the attachment'} is going onto the run. Stay on this page until it says attached.`); }
-  function onAttachProgress(p) { if (off()) return; showVeilMessage(`Attaching ${p.label}…`, `Page ${p.page} of ${p.pages}. Stay on this page until it says attached.`); }
-  async function onAttached(p) {
-    if (off()) return;
-    endVeil();
-    if (!p.ok) {
-      // the scan is kept: it is tried again when the claim runs out (a lost signal, a tab that was left)
-      if (p.source === 'scan') { if (pendingScan && pendingScan.uploading === p.scanId) { pendingScan = { ...pendingScan, uploading: null }; sset({ pendingScan }); } notice(`${p.label} not attached yet`, `${p.error || 'ESO did not take it.'} It will be tried again shortly; stay on this page.`, 6000); }
-      else alert(`ESO Save: could not attach ${p.label}. ${p.error || ''}`);
-      return;
+  // eight numbers that carry a point of one four-cornered shape onto another
+  function homography(from, to) {
+    const A = [];
+    for (let i = 0; i < 4; i++) { const [x, y] = from[i], [u, v] = to[i]; A.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]); A.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]); }
+    for (let c = 0; c < 8; c++) {
+      let piv = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+      if (Math.abs(A[piv][c]) < 1e-9) return null;
+      [A[c], A[piv]] = [A[piv], A[c]];
+      for (let r = 0; r < 8; r++) { if (r === c) continue; const f = A[r][c] / A[c][c]; if (f) for (let j = c; j < 9; j++) A[r][j] -= f * A[c][j]; }
     }
-    if (p.scanId) nativeCall({ type: 'consume', id: p.scanId });
-    if (pendingScan && (pendingScan.uploading === p.scanId || pendingScan.recordId === p.recordId)) { pendingScan = null; sset({ pendingScan: null }); }
-    if (p.source === 'scan') {
-      // ESO's Attachments list is what it loaded when the dialog opened: the tab is re-read so the
-      // list is fresh when the dialog is opened again (the page comes back where it was)
-      showVeilMessage(`${p.label} attached`, 'Refreshing the page so it shows…');
-      try { const dlg = document.querySelector('eso-modal-dialog'); const x = dlg && dlg.querySelector('button.close, .close-btn, [aria-label="Close"], header .close'); if (x && visible(x)) x.click(); } catch (e) { /* no dialog */ }
-      const here = Object.keys(TAB_LABELS).find(v => onTab(v));
-      if (here) await reloadTab(here);
-      hideVeil();
-      notice(`${p.label} attached`, `${p.pages > 1 ? p.pages + ' pages are' : 'It is'} on the run. Open Attachments to see ${p.pages > 1 ? 'them' : 'it'}.`, 4000);
-    }
-    if (p.type === 'Facesheet' && p.file) onFacesheet(p);
+    return A.map((row, i) => row[8] / row[i]);
   }
-  // ---- the facesheet: read (the app's text recognition on an iPad: a scan carries its text, an
-  // uploaded picture is read on request), the labels on it mapped to ESO's fields, and the crew
-  // asked before the Patient and Billing pages are written.
-  async function onFacesheet(p) {
-    let text = p.text || null;
-    if (!text && p.file && nativeScanner) {
-      lateVeil('Reading the facesheet…', p.label, 0);
-      try {
-        const b64 = await blobBase64(p.file);
-        const r = await nativeCall({ type: 'ocr', image: b64 });
-        text = r && r.text ? r.text : null;
-      } catch (e) { text = null; }
-      endVeil();
+  // the page pulled square: what lies inside the four corners, as if photographed straight on
+  function warpPage(src, q) {
+    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    let W = Math.round(Math.max(dist(q[0], q[1]), dist(q[3], q[2]))), H = Math.round(Math.max(dist(q[0], q[3]), dist(q[1], q[2])));
+    const cap = 2200 / Math.max(W, H); if (cap < 1) { W = Math.round(W * cap); H = Math.round(H * cap); }
+    if (W < 8 || H < 8) return src;
+    const m = homography([[0, 0], [W, 0], [W, H], [0, H]], q); if (!m) return src;
+    const sw = src.width, sh = src.height, S = src.getContext('2d').getImageData(0, 0, sw, sh).data;
+    const out = document.createElement('canvas'); out.width = W; out.height = H;
+    const og = out.getContext('2d'), od = og.createImageData(W, H), O = od.data;
+    for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o += 4) {
+      const z = m[6] * x + m[7] * y + 1; let u = (m[0] * x + m[1] * y + m[2]) / z, v = (m[3] * x + m[4] * y + m[5]) / z;
+      u = u < 0 ? 0 : u > sw - 1.001 ? sw - 1.001 : u; v = v < 0 ? 0 : v > sh - 1.001 ? sh - 1.001 : v;
+      const x0 = u | 0, y0 = v | 0, fx = u - x0, fy = v - y0, i = (y0 * sw + x0) * 4, j = i + sw * 4;
+      for (let ch = 0; ch < 3; ch++) O[o + ch] = (S[i + ch] * (1 - fx) + S[i + 4 + ch] * fx) * (1 - fy) + (S[j + ch] * (1 - fx) + S[j + 4 + ch] * fx) * fy;
+      O[o + 3] = 255;
     }
-    if (!text) { if (p.source === 'scan') notice('Facesheet attached', 'It could not be read, so the Patient and Billing pages were left alone.', 4000); return; }
-    const parsed = parseFacesheet(text);
-    const plan = facesheetPlan(parsed, (facilityTypes && facilityTypes.lists) || null);
-    plan.text = text;
-    const run = currentRun(); if (!run) return;
-    if (!plan.patient.length && !plan.billing.length) { plan.lines = []; askFill(run, plan); return; }
-    askFill(run, plan);
+    og.putImageData(od, 0, 0);
+    return out;
   }
-  const blobBase64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(new Error('read failed')); r.readAsDataURL(blob); });
-  function askFill(run, plan) {
-    hideVeil();
-    if (!shadow) return;
-    veil = document.createElement('div');
-    veil.className = 'veil';
-    veil.style.cursor = 'default';
-    veil.innerHTML = `<div class="box askbox fillask" style="max-width:560px;text-align:left"><h2>Fill from the facesheet?</h2>
-      <div class="why" style="font-size:14px;margin:8px 0 4px">These go onto the Patient page, replacing what is there for these fields:</div>
-      <ul style="margin:4px 0 10px 18px;padding:0;font-size:14px;line-height:1.45">${plan.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>
-      ${plan.lines.length ? '' : '<div class="why" style="font-size:14px;margin:0 0 10px">Nothing on it could be read into the Patient page.</div>'}
-      ${plan.skipped.length ? `<div class="why" style="font-size:13px;margin:0 0 10px">Left blank: ${esc(plan.skipped.join('; '))}.</div>` : ''}
-      <details style="font-size:12px;margin:0 0 10px"><summary style="cursor:pointer">Show the text that was read</summary><pre style="white-space:pre-wrap;max-height:220px;overflow:auto;background:#f1f5f9;padding:8px;border-radius:6px;margin:6px 0 0">${esc(plan.text || '')}</pre></details>
-      <div class="actions">${plan.lines.length ? '<button class="a" data-act="fill-yes">Fill the Patient page</button>' : ''}<button class="a sec" data-act="fill-no">${plan.lines.length ? 'Not now' : 'Close'}</button></div></div>`;
-    veil.querySelector('[data-act=fill-no]').addEventListener('click', () => hideVeil());
-    const yes = veil.querySelector('[data-act=fill-yes]');
-    if (yes) yes.addEventListener('click', () => {
-      showVeilMessage('Filling the Patient page…', `${plan.patient.length} fields`);
-      toPage('action', { name: 'fillFacesheet', recordId: run.recordId, patient: plan.patient, billing: [], places: plan.places.filter(p => p.scope === 'patient') });
+  const dataBlob = (url) => { const m = /^data:([^;,]+)[^,]*,(.*)$/.exec(url || ''); if (!m) return new Blob([]); const bin = atob(m[2]), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type: m[1] }); };
+  // What is photographed: a small index for every run (qpcrAtt: { run: [{ id, type, n, at, replace, queued, sent, failed, error, done }] })
+  // and the pages by themselves (qpcrAttP:<run>:<id>: JPEG data URLs), so the draft is not rewritten with them at every tap.
+  // PHI: on this device only, gone once ESO has them or with the run.
+  const TAB_ID = Math.random().toString(36).slice(2);
+  let attIndex = {}, attQueued = false, attBusy = false, attFore = false, attTryAt = 0;
+  const attThumbs = new Map(); // a small picture of each document's first page, for the list
+  const attWait = new Map();   // an upload on its way: its id → what to do with ESO's answer
+  const attKey = (rid, id) => `qpcrAttP:${rid}:${id}`;
+  const attSeen = () => { attQueued = Object.values(attIndex).some(l => (l || []).some(d => d.queued && !d.sent)); };
+  async function attLoad() { const x = (await sget('qpcrAtt')).qpcrAtt; attIndex = x && typeof x === 'object' ? x : {}; attSeen(); return attIndex; }
+  const attStore = () => { for (const k of Object.keys(attIndex)) if (!attIndex[k] || !attIndex[k].length) delete attIndex[k]; attSeen(); return sset({ qpcrAtt: attIndex }); };
+  const attOf = (rid) => attIndex[rid] || [];
+  const attWaiting = (rid) => attOf(rid).filter(d => !d.sent);
+  const attButton = (rid) => { const n = attOf(rid).length; return `📷 Attach${n ? ` (${n})` : ''}`; };
+  attLoad();
+  // paperwork that got no answer is tried again, when ESO answers again and every little while, from whichever ESO page is open
+  function attRetry() { if (attQueued && !attBusy && lastStatus && lastStatus.online && !lastStatus.loggedOut && Date.now() - attTryAt > 15000 && !off()) attPump(); }
+  setInterval(attRetry, 5000);
+  const thumbOf = (src) => fitCanvas(src, 150);
+  async function attThumb(rid, d) {
+    if (attThumbs.has(d.id)) return attThumbs.get(d.id);
+    const key = attKey(rid, d.id), pages = (await sget(key))[key];
+    if (!Array.isArray(pages) || !pages.length) return null;
+    try { const c = thumbOf(await photoCanvas(dataBlob(pages[0]), 300)); attThumbs.set(d.id, c); return c; } catch (e) { return null; }
+  }
+  // the camera, opened in the tap itself (a file chooser on a desktop): the picture comes back onto the form
+  function attCapture(type, docId, replace) {
+    const qk = ed.quick;
+    shadow.querySelectorAll('input[data-attinput]').forEach(x => x.remove());
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('capture', 'environment'); inp.dataset.attinput = '1'; inp.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    shadow.appendChild(inp);
+    inp.addEventListener('change', async () => {
+      const f = inp.files && inp.files[0]; inp.remove();
+      if (!f || !ed || ed.quick !== qk) return;
+      try { const c = await photoCanvas(f); const quad = findPage(c); qk.shot = { type, docId: docId || null, replace: replace || null, src: c, quad, found: !!quad, out: quad ? warpPage(c, quad) : c }; }
+      catch (e) { alert('ESO Save: that picture could not be read. Take it again.'); return; }
+      qk.attAsk = null; qk.attView = true;
+      renderEditor();
     });
-    shadow.appendChild(veil);
+    inp.click();
   }
-  async function onFacesheetFilled(p) {
-    hideVeil();
-    if (!p.ok) { alert('ESO Save: could not fill from the facesheet. ' + (p.error || '')); return; }
-    // the app only shows what it has loaded: step off the tab and back so it re-reads the page
-    const id = lastStatus && lastStatus.currentRecordId;
-    const here = ['Patient'].find(v => onTab(v));
-    if (here && id) {
-      const away = tabElement('INCIDENT'), back = tabElement(TAB_LABELS[here]);
-      if (away && back) { away.click(); await waitViewLoaded('Incident', id, 1500).catch(() => {}); back.click(); await waitViewLoaded(here, id, 3000).catch(() => {}); }
+  // the page is kept: with the document it adds to, or as a new one (the one it replaces, where it was still waiting, goes)
+  async function attKeep() {
+    const qk = ed.quick, s = qk.shot; if (!s) return;
+    const jpeg = fitCanvas(s.out, 2000).toDataURL('image/jpeg', 0.85);
+    await attLoad();
+    const list = attIndex[qk.recordId] = attIndex[qk.recordId] || [];
+    let doc = s.docId ? list.find(d => d.id === s.docId && !d.sent && !d.queued) : null, pages = [];
+    if (doc) { const key = attKey(qk.recordId, doc.id); pages = (await sget(key))[key] || []; }
+    else {
+      if (s.replace) { const gone = list.filter(d => d.type === s.type && !d.sent && !d.queued); for (const d of gone) { list.splice(list.indexOf(d), 1); attThumbs.delete(d.id); } if (gone.length) await sremove(gone.map(d => attKey(qk.recordId, d.id))); }
+      doc = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, type: s.type, n: 0, at: Date.now(), replace: !!s.replace };
+      list.push(doc);
     }
-    notice('Patient page filled', `${p.patient} fields${p.held ? ', held until ESO answers' : ''}. Check them over.`, 4000);
+    pages.push(jpeg); doc.n = pages.length; doc.at = Date.now();
+    await sset({ [attKey(qk.recordId, doc.id)]: pages }); await attStore();
+    if (doc.n === 1) attThumbs.set(doc.id, thumbOf(s.out));
+    qk.shot = null;
+    renderEditor();
+    if (s.type === 'Facesheet') attReadFacesheet(jpeg);
   }
-  // the facesheet reader lives in facesheet.js, shared with the ESO Save app (its check-and-retake screen)
+  async function attRemove(id) {
+    const qk = ed.quick; await attLoad();
+    const list = attIndex[qk.recordId] || [], d = list.find(x => x.id === id); if (!d || d.sent || d.queued) return;
+    list.splice(list.indexOf(d), 1); attThumbs.delete(id);
+    await sremove([attKey(qk.recordId, id)]); await attStore();
+    renderEditor();
+  }
+  // ---- the facesheet: read by the iPad's own text recognition (the ESO Save app's reader), the labels on it matched to the
+  // form's questions, and the crew asked before anything is put on the form
+  async function attReadFacesheet(jpeg) {
+    const qk = ed.quick; if (!nativeOcr || !parseFacesheet) return;
+    qk.fsBusy = true; qk.fs = null; renderEditor();
+    let text = null;
+    try { const r = await nativeCall({ type: 'ocr', image: jpeg.split(',')[1] }); text = r && r.text ? r.text : null; } catch (e) { text = null; }
+    if (!ed || ed.quick !== qk) return;
+    qk.fsBusy = false;
+    const plan = text ? facesheetPlan(parseFacesheet(text), (facilityTypes && facilityTypes.lists) || null) : null;
+    qk.fs = plan ? { plan, lines: plan.lines, skipped: plan.skipped, text } : { lines: [], skipped: [], text: '' };
+    renderEditor();
+  }
+  // what was read goes onto the form as answers (the medic sees it, and can change it); what the form has no question for
+  // (a middle name, the SSN, the phones) rides along with the next Send as the Patient page's own saves
+  function attFacesheetApply() {
+    const qk = ed.quick, fs = qk.fs; if (!fs || !fs.plan) return;
+    const Q = (id) => (quickAll().find(x => x.q.id === id) || {}).q;
+    const line = (id, v) => { const q = Q(id); if (!q || !v) return; if (utoOf(q)) utoPick(q, null); quickAnswer(q, String(v).trim()); };
+    const extra = []; let zip = null, city = null, stateId = null;
+    for (const op of fs.plan.patient) {
+      const r = op.fieldRef;
+      if (r === 'PATIENTLASTNAME') line('pLast', op.value);
+      else if (r === 'PATIENTFIRSTNAME') line('pFirst', op.value);
+      else if (r === 'PATIENTDOB') { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(op.value)), q = Q('dob'); if (m && q) quickAnswer(q, { m: String(Number(m[1])), d: String(Number(m[2])), y: m[3] }); }
+      else if (r === 'PATIENTSEXID' || r === 'PATIENTGENDERID' || r === 'PATIENTETHNICITYID' || r === 'PATIENTRACEIDS') {
+        const f = quickField(r), q = quickAll().map(x => x.q).find(x => x.field === r); if (!f) { extra.push(op); continue; }
+        if (q && utoOf(q)) utoPick(q, null);
+        ed.fields[f.a] = { r: f.r, t: f.t, v: f.t === 'multiselect' ? [op.value] : op.value, l: f.l };
+        quickFieldPicked(f);
+      }
+      else if (r === 'PATIENTADDRESS1') line('addr', op.value);
+      else if (r === 'PATIENTZIP') zip = String(op.value || '').replace(/\D/g, '').slice(0, 5);
+      else if (r === 'PATIENTCITY') city = String(op.value || '');
+      else if (r === 'PATIENTSTATE') stateId = op.value;
+      else extra.push(op);
+    }
+    if (zip && zip.length === 5) quickSetZip(zip, { city, stateId });
+    qk.fsExtra = extra; qk.fs = null;
+    quickSettle(); renderEditor();
+  }
+  // the place of a zip: the only one ESO has, or, where the zip lies in several, the one a copied or a read address names
+  function placePick(zip, list) {
+    if (!Array.isArray(list) || !list.length) return null;
+    if (list.length === 1) return list[0];
+    const h = ed.quick.ans.placeHint; if (!h || h.zip !== zip) return null;
+    const low = (t) => String(t || '').trim().toLowerCase().replace(/\s+county$/, '');
+    if (h.placeId) { const p = list.find(x => String(x.placeId) === String(h.placeId)); if (p) return p; }
+    let c = h.county ? list.filter(x => low(x.county) === low(h.county)) : list;
+    if (c.length !== 1 && h.city) { const c2 = (c.length ? c : list).filter(x => low(x.city) === low(h.city)); if (c2.length) c = c2; }
+    return c.length === 1 ? c[0] : null;
+  }
+  // a zip put on the form from somewhere else (the scene, a facesheet): its place is looked up like a typed one, and what came
+  // with it (a city, a county) picks among several
+  function quickSetZip(zip, hint) {
+    const qk = ed.quick, q = (quickAll().find(x => x.q.zip) || {}).q; if (!q) return;
+    delete qk.ans.place; qk.placeFail = null;
+    quickAnswer(q, zip);
+    qk.ans.placeHint = { ...(hint || {}), zip };
+    const p = placePick(zip, (qk.places || {})[zip]); if (p) qk.ans.place = p;
+  }
+  // "Copy from scene": the run's scene address onto the patient's, one tap, where they are the same
+  async function quickSceneCopy(pick) {
+    const qk = ed.quick;
+    let list = qk.sceneList;
+    if (pick === undefined) {
+      const r = await pageAsk('sceneAddress', { recordId: qk.recordId }, 20000);
+      if (!ed || ed.quick !== qk) return;
+      list = r && Array.isArray(r.list) ? r.list : [];
+      // the same address under both of the scene's two forms is one address
+      list = list.filter((x, i) => list.findIndex(y => y.address1.toLowerCase() === x.address1.toLowerCase() && y.zip === x.zip) === i);
+      qk.sceneList = list.length > 1 ? list : null;
+      qk.sceneNote = list.length ? null : 'This run has no scene address yet (pull CAD, or enter it on ESO\'s Incident tab).';
+      if (list.length !== 1) { renderEditor(); return; }
+      pick = 0;
+    }
+    const s = (list || [])[pick]; if (!s) return;
+    qk.sceneList = null; qk.sceneNote = null;
+    const Q = (id) => (quickAll().find(x => x.q.id === id) || {}).q, aq = Q('addr'), pq = Q('apt');
+    if (aq) { if (utoOf(aq)) utoPick(aq, null); quickAnswer(aq, s.address1); }
+    if (pq) quickAnswer(pq, s.address2 || null);
+    const st = s.stateId != null ? s.stateId : (() => { const L = (facilityTypes && facilityTypes.lists && facilityTypes.lists.states) || (ESO_LISTS && ESO_LISTS.states) || []; const x = L.find(y => y.abbr === s.state || y.name === s.state); return x ? x.id : null; })();
+    if (s.zip && s.zip.length === 5) quickSetZip(s.zip, { placeId: s.placeId, county: s.county, city: s.city, stateId: st });
+    quickSettle(); renderEditor();
+  }
+  // ---- sending: every document not on the run yet is marked to go, then they go one at a time. One that gets no answer
+  // (no signal) stays marked and goes by itself when ESO answers again, from whichever ESO page is open; one ESO refuses is
+  // shown as refused and is not tried again by itself.
+  async function quickAttSend(recordId) {
+    await attLoad();
+    const list = attWaiting(recordId); if (!list.length) return null;
+    for (const d of list) { d.queued = true; d.failed = false; delete d.error; }
+    await attStore();
+    attFore = true;
+    try { return await attPump(); } finally { attFore = false; }
+  }
+  async function attPump() {
+    if (attBusy) return null;
+    attBusy = true; attTryAt = Date.now();
+    const res = { sent: 0, pages: 0, left: 0, refused: [] };
+    try {
+      await attLoad();
+      pump: for (const rid of Object.keys(attIndex)) {
+        const run = lastStatus && (lastStatus.runs || []).find(r => r.recordId === rid); if (!run) continue;
+        for (const doc of attOf(rid).slice()) {
+          if (!doc.queued || doc.sent) continue;
+          if (doc.lease && doc.leaseBy !== TAB_ID && Date.now() - doc.lease < 180000) continue; // another tab has it in hand
+          const key = attKey(rid, doc.id), pages = (await sget(key))[key];
+          if (!Array.isArray(pages) || !pages.length) { attIndex[rid] = attOf(rid).filter(x => x.id !== doc.id); await attStore(); continue; }
+          doc.lease = Date.now(); doc.leaseBy = TAB_ID; await attStore();
+          const label = docLabel(run, doc.type), scanId = 'q:' + doc.id, rest = pages.slice(doc.done || 0);
+          const p = await new Promise(resolve => {
+            attWait.set(scanId, resolve);
+            setTimeout(() => { if (attWait.get(scanId) === resolve) { attWait.delete(scanId); resolve({ ok: false, net: true, pages: 0, error: 'No answer.' }); } }, 130000 * rest.length);
+            toPage('action', { name: 'attachUpload', recordId: rid, label, type: doc.type, replace: !!doc.replace && !doc.done, pages: rest.map(dataBlob), ext: 'jpg', scanId });
+          });
+          await attLoad();
+          const d = attOf(rid).find(x => x.id === doc.id); if (!d) continue;
+          delete d.lease; delete d.leaseBy;
+          d.done = (d.done || 0) + (Number(p.pages) || 0);
+          if (p.ok) { d.sent = Date.now(); d.queued = false; d.label = label; delete d.error; await sremove([key]); res.sent++; res.pages += pages.length; }
+          else { d.error = p.error || 'ESO did not take it.'; if (!p.net) { d.queued = false; d.failed = true; res.refused.push(`${doc.type}: ${d.error}`); } }
+          await attStore();
+          if (!p.ok && p.net) break pump; // no signal: the rest wait with it
+        }
+      }
+      res.left = Object.values(attIndex).reduce((n, l) => n + l.filter(d => d.queued && !d.sent).length, 0);
+    } finally { attBusy = false; }
+    if (tplWin && ed && ed.quick) { if (ed.quick.attView && !ed.quick.shot) renderEditor(); else { const b = tplWin.querySelector('[data-qact=att]'); if (b) b.textContent = attButton(ed.quick.recordId); } }
+    return res;
+  }
+  // what a send did with the paperwork, in a few words
+  const attSays = (r) => !r ? '' : [r.sent ? `${r.sent} attachment${r.sent === 1 ? '' : 's'} on the run` : '', r.left ? `${r.left} attachment${r.left === 1 ? '' : 's'} kept on this tablet (no answer from ESO): ${r.left === 1 ? 'it goes' : 'they go'} by ${r.left === 1 ? 'itself' : 'themselves'} when the signal is back` : ''].filter(Boolean).join('; ');
+  function onAttachProgress(p) { if (off() || !attFore) return; showVeilMessage(`Attaching ${p.label}…`, `Page ${p.page} of ${p.pages}. Stay on this page until it says attached.`); }
+  function onAttached(p) { const w = attWait.get(p.scanId); if (w) { attWait.delete(p.scanId); w(p); } }
+  // the Attachments page of the Quick PCR: what is this paperwork, the camera, and what is here already
+  function quickAttView() {
+    const qk = ed.quick, run = currentRun(), docs = attOf(qk.recordId), s = qk.shot;
+    if (s) {
+      const doc = s.docId ? docs.find(d => d.id === s.docId) : null, title = `${esc(s.type)}${doc ? ` · page ${doc.n + 1}` : ''}`;
+      if (s.adjust) return `<h2>${title}: put the four corners on the page</h2><div class="muted">Drag each blue dot onto a corner of the paper.</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0"><button type="button" class="tb pri" data-att="corners">Use these corners</button><button type="button" class="tb sec" data-att="whole">Use the whole photo</button></div>
+        <div data-shotadjust style="position:relative;display:inline-block;margin:0 0 10px;touch-action:none;user-select:none;-webkit-user-select:none"></div>`;
+      return `<h2>${title}</h2><div class="muted">${s.found ? 'The page was found and straightened.' : s.byHand ? 'Straightened to the corners you set.' : 'This is the whole photo: the edges of the page could not be told from what is behind it (a darker surface under the paper helps).'}</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0"><button type="button" class="tb pri" data-att="keep">Keep it</button><button type="button" class="tb sec" data-att="retake">Take it again</button><button type="button" class="tb sec" data-att="adjust">Set the corners by hand</button><button type="button" class="tb sec" data-att="drop">Cancel</button></div>
+        <div data-shotview style="margin:0 0 10px"></div>`;
+    }
+    const ask = qk.attAsk, small = 'style="padding:8px 14px;min-height:40px;font-size:15px"';
+    const state = (d) => d.sent ? `on the run · sent ${hhmm(d.sent)}` : d.failed ? `ESO would not take it: ${d.error || ''}` : d.queued ? 'going to ESO when the signal is back' : 'goes with Send to ESO';
+    const row = (d) => { const single = (DOC_TYPES.find(t => t[0] === d.type) || [])[1], open = !d.sent && !d.queued;
+      return `<div class="attdoc" data-attdoc="${esc(d.id)}" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;border:1px solid ${d.failed ? '#dc2626' : '#cbd5e1'};border-radius:12px;padding:10px;margin:8px 0;background:#fff">
+        <div data-attthumb="${esc(d.id)}" style="width:90px;min-height:60px;display:flex;align-items:center;justify-content:center;background:#f1f5f9;border-radius:8px;overflow:hidden"></div>
+        <div style="flex:1;min-width:160px"><b>${esc(d.type)}</b><div class="muted" data-attstate>${d.n} page${d.n === 1 ? '' : 's'} · ${esc(state(d))}</div></div>
+        ${open && !single && d.n < DOC_PAGES && !d.failed ? `<button type="button" class="bub" data-attpage="${esc(d.id)}" ${small}>＋ Add a page</button>` : ''}${open ? `<button type="button" class="bub more" data-attdel="${esc(d.id)}" ${small}>Remove</button>` : ''}</div>`; };
+    const fs = qk.fsBusy ? '<div class="qq" data-fsbox><div class="qt">Reading the facesheet…</div></div>'
+      : qk.fs ? `<div class="qq" data-fsbox><div class="qt">${qk.fs.lines.length ? 'Read from the facesheet' : 'The facesheet could not be read'}</div>
+          ${qk.fs.lines.length ? `<div class="muted">These go onto the form (the Patient tab), over what is there for them. Check them there.</div><ul style="margin:6px 0 8px 18px;padding:0;line-height:1.5">${qk.fs.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : '<div class="muted">Nothing on it could be read into the form. It is still attached; the Patient tab is yours to fill, or take it again (the whole page in the frame, no glare).</div>'}
+          ${qk.fs.skipped.length ? `<div class="muted" style="margin:0 0 8px">Left blank: ${esc(qk.fs.skipped.join('; '))}.</div>` : ''}
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 0">${qk.fs.lines.length ? '<button type="button" class="tb pri" data-att="fsyes">Put these on the form</button>' : ''}<button type="button" class="tb sec" data-att="fsno">${qk.fs.lines.length ? 'Not now' : 'OK'}</button></div></div>` : '';
+    const eso = run && Array.isArray(run.attachments) ? run.attachments.length : null;
+    return `<h2>Attachments</h2><div class="muted">Tap what the paperwork is and the camera opens. Each page is straightened and kept on this tablet; they go onto the run with <b>Send to ESO</b>, named for what they are.</div>
+      <div class="qq" data-atttypes style="margin:12px 0"><div class="qt">What is this paperwork?</div><div class="qa">${DOC_TYPES.map(([t]) => `<button type="button" class="bub ${ask === t ? 'on' : ''}" data-atttype="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+        ${ask ? `<div style="margin-top:10px"><b>This run already has a ${esc(ask)}.</b><div class="qa" style="margin-top:8px"><button type="button" class="bub" data-attask="replace">Replace it</button><button type="button" class="bub" data-attask="keep">Keep both</button><button type="button" class="bub more" data-attask="cancel">Cancel</button></div></div>` : ''}</div>
+      ${fs}
+      ${docs.length ? docs.map(row).join('') : '<div class="muted" style="margin:10px 0">Nothing attached from this form yet.</div>'}
+      ${eso !== null ? `<div class="muted" data-attEso style="margin:8px 0">ESO shows ${eso} file${eso === 1 ? '' : 's'} on this run in all (each page is one file there).</div>` : ''}
+      <div class="stepnav"><button type="button" class="tb sec" data-qact="unatt">Back to the form</button><span></span></div>`;
+  }
+  // the pictures of the Attachments page are canvases, put in after the page is drawn (never an <img>: ESO's page decides
+  // what an image may load from)
+  function quickAttWire(W) {
+    const qk = ed.quick, s = qk.shot;
+    const view = W.querySelector('[data-shotview]');
+    if (view && s) { const c = fitCanvas(s.out, 900); c.style.cssText = 'max-width:100%;max-height:58vh;border:1px solid #cbd5e1;border-radius:8px;display:block'; view.appendChild(c); }
+    const adj = W.querySelector('[data-shotadjust]');
+    if (adj && s) {
+      const c = fitCanvas(s.src, 760); c.style.cssText = 'display:block;max-width:100%;max-height:58vh;border-radius:8px'; adj.appendChild(c);
+      const quad = (s.adjQuad = s.adjQuad || (s.quad ? s.quad.map(p => p.slice()) : [[0.08, 0.08], [0.92, 0.08], [0.92, 0.92], [0.08, 0.92]].map(([x, y]) => [x * s.src.width, y * s.src.height])));
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', `0 0 ${s.src.width} ${s.src.height}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none';
+      const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon'); poly.setAttribute('fill', 'rgba(37,99,235,.15)'); poly.setAttribute('stroke', '#2563eb'); poly.setAttribute('stroke-width', String(Math.max(2, s.src.width / 300)));
+      svg.appendChild(poly); adj.appendChild(svg);
+      const draw = () => { poly.setAttribute('points', quad.map(p => p.join(',')).join(' ')); dots.forEach((d, i) => { d.style.left = (quad[i][0] / s.src.width * 100) + '%'; d.style.top = (quad[i][1] / s.src.height * 100) + '%'; }); };
+      const dots = quad.map((_, i) => { const d = document.createElement('div'); d.dataset.corner = String(i); d.style.cssText = 'position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:rgba(37,99,235,.35);border:3px solid #2563eb;box-sizing:border-box;touch-action:none;cursor:grab'; adj.appendChild(d);
+        const move = (e) => { const r = adj.getBoundingClientRect(); quad[i] = [Math.min(s.src.width, Math.max(0, (e.clientX - r.left) / r.width * s.src.width)), Math.min(s.src.height, Math.max(0, (e.clientY - r.top) / r.height * s.src.height))]; draw(); };
+        d.addEventListener('pointerdown', (e) => { e.preventDefault(); try { d.setPointerCapture(e.pointerId); } catch (x) { /* no capture */ } d.addEventListener('pointermove', move); });
+        const end = () => d.removeEventListener('pointermove', move);
+        d.addEventListener('pointerup', end); d.addEventListener('pointercancel', end);
+        return d; });
+      draw();
+    }
+    W.querySelectorAll('[data-attthumb]').forEach(el => { const id = el.dataset.attthumb, d = attOf(qk.recordId).find(x => x.id === id); if (!d) return;
+      const put = (c) => { if (c && el.isConnected && !el.firstChild) { c.style.cssText = 'max-width:90px;max-height:110px;display:block'; el.appendChild(c); } };
+      if (attThumbs.has(id)) put(attThumbs.get(id)); else if (!d.sent) attThumb(qk.recordId, d).then(put); else el.textContent = '✓'; });
+    W.querySelectorAll('[data-atttype]').forEach(b => b.addEventListener('click', () => {
+      const type = b.dataset.atttype, single = (DOC_TYPES.find(t => t[0] === type) || [])[1], run = currentRun();
+      const has = single && (attOf(qk.recordId).some(d => d.type === type) || (run && (run.attachments || []).some(a => a.description === docLabel(run, type))));
+      if (has) { qk.attAsk = qk.attAsk === type ? null : type; renderEditor(); return; }
+      qk.attAsk = null; attCapture(type, null, null);
+    }));
+    W.querySelectorAll('[data-attask]').forEach(b => b.addEventListener('click', () => {
+      const how = b.dataset.attask, type = qk.attAsk; if (!type) return;
+      if (how === 'cancel') { qk.attAsk = null; renderEditor(); return; }
+      attCapture(type, null, how === 'replace' ? 'replace' : null);
+    }));
+    W.querySelectorAll('[data-attpage]').forEach(b => b.addEventListener('click', () => { const d = attOf(qk.recordId).find(x => x.id === b.dataset.attpage); if (d) attCapture(d.type, d.id, null); }));
+    W.querySelectorAll('[data-attdel]').forEach(b => b.addEventListener('click', () => attRemove(b.dataset.attdel)));
+    W.querySelectorAll('[data-att]').forEach(b => b.addEventListener('click', () => {
+      const act = b.dataset.att, s = qk.shot;
+      if (act === 'fsyes') { attFacesheetApply(); return; }
+      if (act === 'fsno') { qk.fs = null; renderEditor(); return; }
+      if (!s) return;
+      if (act === 'keep') attKeep();
+      else if (act === 'retake') attCapture(s.type, s.docId, s.replace);
+      else if (act === 'drop') { qk.shot = null; renderEditor(); }
+      else if (act === 'adjust') { s.adjust = true; renderEditor(); }
+      else if (act === 'whole') { s.adjust = false; s.adjQuad = null; s.found = false; s.byHand = false; s.out = s.src; renderEditor(); }
+      else if (act === 'corners') { s.adjust = false; s.quad = s.adjQuad; s.found = false; s.byHand = true; s.out = warpPage(s.src, s.quad); renderEditor(); }
+    }));
+  }
+  // the facesheet reader lives in facesheet.js
   const { RACES, parseFacesheet, splitName, dateOf, ESO_LISTS, facesheetPlan } = typeof ESOSAVE_FACESHEET !== 'undefined' ? ESOSAVE_FACESHEET : {};
   // a short notice in our overlay that goes by itself
   function notice(title, text, ms = 3000) {
@@ -4300,7 +4514,7 @@
       if (!ed || ed.quick !== qk) return;
       const list = r && Array.isArray(r.list) ? r.list : null;
       if (!list) delete qk.places[zip]; else { const cnt = quickUse.snap['*|ZIP:' + zip] || {}; qk.places[zip] = list.slice().sort((x, y) => (cnt[placeKey(y)] || 0) - (cnt[placeKey(x)] || 0)); }
-      if (qk.ans.zip === zip && list && list.length === 1) qk.ans.place = list[0];
+      if (qk.ans.zip === zip && list && !qk.ans.place) { const p = placePick(zip, qk.places[zip]); if (p) qk.ans.place = p; }
       if (qk.ans.zip === zip && !list) qk.placeFail = zip;
       if (tplWin) renderEditor();
     });
@@ -4533,6 +4747,9 @@
       out[OWN_PATIENT.zip.a] = { r: OWN_PATIENT.zip.r, t: 'string', v: String(A.zip) };
       if (A.place && A.place.city) out[OWN_PATIENT.city.a] = { r: OWN_PATIENT.city.r, t: 'string', v: String(A.place.city) };
       if (A.place && A.place.stateId != null) out[OWN_PATIENT.stateId.a] = { r: OWN_PATIENT.stateId.r, t: 'singleselect', v: A.place.stateId };
+      const h = !A.place && A.placeHint && A.placeHint.zip === A.zip ? A.placeHint : null; // an address copied or read, where ESO has no one place for its zip: its own city and state
+      if (h && h.city) out[OWN_PATIENT.city.a] = { r: OWN_PATIENT.city.r, t: 'string', v: String(h.city) };
+      if (h && h.stateId != null) out[OWN_PATIENT.stateId.a] = { r: OWN_PATIENT.stateId.r, t: 'singleselect', v: h.stateId };
     }
     for (const { ph, q } of quickAll()) { const d = quickShown(ph, q) && utoDef(q), e = d && utoOf(q); if (e) out[d.a] = { r: d.r, t: d.t, v: e.id }; }
     if (shown('dob') && dobDone(A.dob)) out[OWN_PATIENT.dob.a] = { r: OWN_PATIENT.dob.r, t: OWN_PATIENT.dob.t, v: `${dobDone(A.dob)} 00:00:00` };
@@ -4563,7 +4780,7 @@
   }
   function quickFrame(content, tabs, modal) {
     const qk = ed.quick, ph = QPCR[qk.step];
-    return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button>${isAdmin() ? '<button class="tb sec" data-qact="test" title="Fill the form for a kind of call, to test it">Test call</button>' : ''}<button class="tb pri" data-qact="send">Send to ESO</button><button class="tb sec" data-qact="close">Close</button></div>
+    return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="att" title="Photograph the paperwork: it goes onto the run with Send to ESO">${attButton(qk.recordId)}</button><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button>${isAdmin() ? '<button class="tb sec" data-qact="test" title="Fill the form for a kind of call, to test it">Test call</button>' : ''}<button class="tb pri" data-qact="send">Send to ESO</button><button class="tb sec" data-qact="close">Close</button></div>
       <div class="qhead"><div class="qcol"><div class="pages">${tabs}</div>${quickTimes()}</div></div>
       <div class="body"><div class="qcol">${content}</div></div>${modal}${quickMore()}`;
   }
@@ -5113,6 +5330,7 @@
   function quickContent() {
     const qk = ed.quick, ph = QPCR[qk.step];
     quickMinsCheck();
+    if (qk.attView) return quickAttView();
     if (qk.testPick) {
       return `<h2>Test call</h2><div class="muted">One tap answers the whole form for that kind of call, with a made-up patient (TEST, PATIENT), so it can be sent to a run you keep for testing. What is on the form now is replaced; what was already sent stays. Nothing goes to ESO until you press Send to ESO.</div>
         <div class="qa" style="margin:12px 0">${TEST_CALLS.map(([k, name]) => `<button type="button" class="bub" data-testsc="${k}">${esc(name)}</button>`).join('')}</div>
@@ -5140,7 +5358,8 @@
       const cls = `qq${few ? ' half' : ''}${!answered && next && ask ? ' next' : ''}${!answered && quickMust(qk.step, q, started) ? ' need' : ''}`; if (!answered && ask) next = false;
       if (q.flag) { html += `<div class="qflag" data-q="${esc(q.id)}"><button type="button" class="bub ${qk.ans[q.id] ? 'on' : ''}" data-qflag>${esc(qText(q))}</button>${qk.ans[q.id] ? '<span class="muted">No patient was reached: only how the call ended is asked here. Tap it again to take it back.</span>' : ''}</div>`; continue; }
       if (q.entry) { html += quickEntryCard(q, answered, !answered && cls.includes(' next')); continue; }
-      if (q.line) { html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div><input type="text" data-qline autocomplete="off" autocapitalize="characters" value="${esc(qk.ans[q.id] || '')}" style="width:100%;box-sizing:border-box;font:inherit;font-size:18px;font-weight:700;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px"></div>`; continue; }
+      if (q.line) { const scene = q.id !== 'addr' ? '' : `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 8px"><button type="button" class="bub" data-scenecopy style="padding:8px 14px;min-height:40px;font-size:15px">Copy from scene</button><span class="muted">If the address is the same as the scene address ONLY</span></div>${(qk.sceneList || []).length ? `<div class="qa" style="margin:0 0 8px">${qk.sceneList.map((x, i) => `<button type="button" class="bub" data-scenepick="${i}" style="padding:8px 14px;min-height:40px;font-size:15px">${esc([x.name, x.address1, x.zip].filter(Boolean).join(' · '))}</button>`).join('')}</div>` : ''}${qk.sceneNote ? `<div class="muted" data-scenenote style="margin:0 0 8px;color:#b45309">${esc(qk.sceneNote)}</div>` : ''}`;
+        html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div>${scene}<input type="text" data-qline autocomplete="off" autocapitalize="characters" value="${esc(qk.ans[q.id] || '')}" style="width:100%;box-sizing:border-box;font:inherit;font-size:18px;font-weight:700;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px"></div>`; continue; }
       if (q.dob) {
         const d = qk.ans[q.id] || {}; const pad = (part, extra) => `<div class="npad" data-dobpad="${part}">${extra || ''}${'1234567890'.split('').map(x => `<button type="button" data-dobk="${x}">${x}</button>`).join('')}<button type="button" class="fn" data-dobk="back" title="Delete the last digit">←</button><button type="button" class="fn" data-dobk="clear" title="Clear">C</button></div>`;
         const lab = (t) => `<span class="muted" style="font-weight:700;min-width:54px;display:inline-block">${t}</span>`;
@@ -5249,7 +5468,7 @@
         ${quickOwnMiss().length ? `<div class="muted" data-ownmiss style="color:#b45309;margin-top:6px">Not sent yet: ${esc(quickOwnMiss().join('; '))}.</div>` : ''}
         ${miss.length ? `<div class="muted" style="color:#b45309;margin-top:6px">Not set, because this ESO has no such choice: ${esc(miss.join('; '))}. Set ${miss.length === 1 ? 'it' : 'them'} in ESO.</div>` : ''}
         <div class="muted" style="margin:6px 0 10px">What is already on the run for these fields is replaced. With no signal it is held and goes when signal is back. The form stays here afterwards, so you can add to it and send again.</div>
-        <button class="tb pri" data-qact="send" style="margin-top:8px;font-size:18px;padding:16px 28px" ${nf || ni ? '' : 'disabled'}>Send to ESO</button>`;
+        <button class="tb pri" data-qact="send" style="margin-top:8px;font-size:18px;padding:16px 28px" ${nf || ni || attWaiting(qk.recordId).length || (qk.fsExtra || []).length ? '' : 'disabled'}>Send to ESO</button>${attWaiting(qk.recordId).length ? `<div class="muted" data-attgo style="margin-top:8px">${attWaiting(qk.recordId).length} attachment${attWaiting(qk.recordId).length === 1 ? ' goes' : 's go'} with it.</div>` : ''}`;
     } else if (!html) html = '<div class="muted">Nothing to ask here for this call.</div>';
     const tabs = QPCR.map((p, i) => i).filter(i => quickShown(QPCR[i])); const at = tabs.indexOf(qk.step);
     return `${html}<div class="stepnav"><button class="tb sec" data-qnav="${at > 0 ? tabs[at - 1] : ''}" ${at > 0 ? '' : 'disabled'}>◀ Back</button>${at < tabs.length - 1 ? `<button class="tb pri" data-qnav="${tabs[at + 1]}">Next: ${esc(QPCR[tabs[at + 1]].n)} ▶</button>` : '<span></span>'}</div>`;
@@ -5260,7 +5479,7 @@
     if (!ed || !ed.quick) return Promise.resolve();
     const qk = ed.quick;
     const items = ed.items.map(it => { const { _open, _cat, ...rest } = it; return rest; });
-    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
+    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
   }
   // a new entry under the open tab, its window opened
   const VITAL_READ = /^(bloodPressure\.(bloodPressureSystolic|bloodPressureDiastolic|shockIndex)|pulse\.pulseRate|respiration\.respirationRate|etCO2SPO2CO\.(spO2|etCO2\w*|co|coDecimal)|glucoseAndTemp\.(glucose|temperature[FC])|revisedTraumaScore\.\w+)$/;
@@ -5335,7 +5554,7 @@
     if (!W._draft) { W._draft = true; for (const ev of ['change', 'click', 'input']) W.addEventListener(ev, () => { if (!ed || !ed.quick) return; clearTimeout(quickSaveTimer); quickSaveTimer = setTimeout(quickSave, 400); }, true); }
     quickSave();
     const qk = ed.quick;
-    const goto = (i) => { qk.step = i; qk.pick = false; qk.modal = null; qk.more = null; renderEditor(); tplWin.querySelector('.body').scrollTop = 0; };
+    const goto = (i) => { qk.step = i; qk.pick = false; qk.attView = false; qk.shot = null; qk.attAsk = null; qk.modal = null; qk.more = null; renderEditor(); tplWin.querySelector('.body').scrollTop = 0; };
     W.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => goto(Number(b.dataset.step))));
     W.querySelectorAll('[data-qnav]').forEach(b => b.addEventListener('click', () => { if (b.dataset.qnav !== '') goto(Number(b.dataset.qnav)); }));
     const qOf = (el) => { const id = el.closest('[data-q]').dataset.q; return quickAll().find(x => x.q.id === id).q; };
@@ -5351,6 +5570,9 @@
     W.querySelectorAll('[data-qtext]').forEach(t => t.addEventListener('change', () => { quickAnswer(qOf(t), t.value.trim()); }));
     // the patient: a name typed, the date of birth tapped in part by part, the weight's unit, the height
     W.querySelectorAll('[data-qline]').forEach(t => t.addEventListener('change', () => { quickAnswer(qOf(t), t.value.trim()); }));
+    W.querySelectorAll('[data-scenecopy]').forEach(b => b.addEventListener('click', () => quickSceneCopy()));
+    W.querySelectorAll('[data-scenepick]').forEach(b => b.addEventListener('click', () => quickSceneCopy(Number(b.dataset.scenepick))));
+    if (qk.attView) quickAttWire(W);
     W.querySelectorAll('[data-qflag]').forEach(b => b.addEventListener('click', () => { const q = qOf(b); quickAnswer(q, qk.ans[q.id] ? null : true); renderEditor(); }));
     W.querySelectorAll('[data-dayrel]').forEach(b => b.addEventListener('click', () => { const q = qOf(b), x = callDay(); x.setDate(x.getDate() - Number(b.dataset.dayrel)); const v = { m: String(x.getMonth() + 1), d: String(x.getDate()), y: String(x.getFullYear()) }, cur = qk.ans[q.id] || {}; qk.dayOpen = null; quickAnswer(q, String(cur.m) === v.m && String(cur.d) === v.d && String(cur.y) === v.y ? null : v); renderEditor(); }));
     W.querySelectorAll('[data-dayother]').forEach(b => b.addEventListener('click', () => { const q = qOf(b); if (qk.dayOpen === q.id) qk.dayOpen = null; else { qk.dayOpen = q.id; quickAnswer(q, null); } renderEditor(); }));
@@ -5369,7 +5591,7 @@
     W.querySelectorAll('[data-zipk]').forEach(b => b.addEventListener('click', () => {
       const k = b.dataset.zipk, cur = qk.ans.zip || '', next = k === 'clear' ? '' : k === 'back' ? cur.slice(0, -1) : cur.length >= 5 ? cur : cur + k;
       if (next === cur) return;
-      delete qk.ans.place; qk.placeFail = null;
+      delete qk.ans.place; delete qk.ans.placeHint; qk.placeFail = null;
       quickAnswer(qOf(b), next || null);
       if (next.length === 5) { const list = (qk.places || {})[next]; if (Array.isArray(list) && list.length === 1) qk.ans.place = list[0]; }
       renderEditor();
@@ -5582,6 +5804,8 @@
       else if (act === 'unpick') { qk.pick = false; renderEditor(); }
       else if (act === 'test') { if (isAdmin()) { testBase = (await sget('qpcrTestBase')).qpcrTestBase || null; qk.testPick = true; renderEditor(); } }
       else if (act === 'untest') { qk.testPick = false; renderEditor(); }
+      else if (act === 'att') { quickCloseItem(true); await attLoad(); qk.attView = true; qk.pick = false; qk.testPick = false; renderEditor(); }
+      else if (act === 'unatt') { qk.attView = false; qk.shot = null; qk.attAsk = null; renderEditor(); }
       else if (act === 'send') { quickCloseItem(true); quickSend(); }
       else if (act === 'astpl') {
         quickCloseItem(true);
@@ -5611,7 +5835,8 @@
     ed = { quick: { recordId: run.recordId, incident: run.incidentNumber || '', step: 0, pick: false, modal: null, ans: d.ans || {}, set: d.set || {}, miss: d.miss || {}, roles: d.roles && typeof d.roles === 'object' ? d.roles : {} },
       id: null, name: '', desc: '', share: 'private', people: [], page: 'incident', q: '', from: null, offered: null, note: '',
       fields: onlyOffered({ fields: d.fields || {} }).fields, items: Array.isArray(d.items) ? d.items : [] };
-    ed.quick.test = d.test || null; ed.quick.testReport = d.testReport || null;
+    ed.quick.test = d.test || null; ed.quick.testReport = d.testReport || null; ed.quick.fsExtra = Array.isArray(d.fsExtra) ? d.fsExtra : [];
+    await attLoad();
     const step = Number(d.step) || 0; ed.quick.step = QPCR[step] && quickShown(QPCR[step]) ? step : 0;
     // what the agency picks most, for the bubbles: the order is set as the form opens (a read that comes back at once is used; a slow
     // one waits for the next opening, so nothing moves under the medic's finger)
@@ -5632,7 +5857,7 @@
     // the place of the patient's zip: looked up again here where it is not known yet (no signal when the zip was typed); only a
     // zip with one place is taken without being asked
     const zq = quickAll().find(x => x.q.zip), zip = zq && quickShown(zq.ph, zq.q) ? String(ed.quick.ans.zip || '') : '';
-    if (zip.length === 5 && !ed.quick.ans.place) { const r = await pageAsk('places', { zip }, 16000); if (ed && ed.quick && r && Array.isArray(r.list) && r.list.length === 1) ed.quick.ans.place = r.list[0]; }
+    if (zip.length === 5 && !ed.quick.ans.place) { const r = await pageAsk('places', { zip }, 16000); if (ed && ed.quick && r && Array.isArray(r.list)) { const p = placePick(zip, r.list); if (p) ed.quick.ans.place = p; } }
     const place = zip.length === 5 ? ed.quick.ans.place || null : null;
     const body = quickBody();
     for (const it of body.items) if (it.kind === 'assessment') it.findings = axComplete(it.findings);
@@ -5640,21 +5865,34 @@
     for (const a of Object.keys(body.fields)) body.fields[a] = blank(body.fields[a]);
     for (const it of body.items) { it.fields = { ...it.fields }; for (const k of Object.keys(it.fields)) it.fields[k] = blank(it.fields[k]); }
     const nf = Object.keys(body.fields).length, ni = body.items.length;
-    if (!nf && !ni) { alert('ESO Save: there is nothing new on the form to send.'); return; }
+    await attLoad();
+    const na = attWaiting(run.recordId).length, extra = (ed.quick.fsExtra || []).slice();
+    if (!nf && !ni && !na && !extra.length) { alert('ESO Save: there is nothing new on the form to send.'); return; }
     await quickSave();
     const recordId = run.recordId;
     closeTemplates();
-    askBox('Send this to ESO?', `${run.incidentNumber || 'This run'} gets ${nf} field${nf === 1 ? '' : 's'}${ni ? ` and ${ni} entr${ni === 1 ? 'y' : 'ies'}` : ''} from the Quick PCR. Anything already on the run for those fields is replaced.`, [['Yes, send it', true], ['Not yet', false]], (yes) => {
+    const what = [nf || extra.length ? `${nf} field${nf === 1 ? '' : 's'}` : '', ni ? `${ni} entr${ni === 1 ? 'y' : 'ies'}` : '', na ? `${na} attachment${na === 1 ? '' : 's'}` : ''].filter(Boolean);
+    askBox('Send this to ESO?', `${run.incidentNumber || 'This run'} gets ${what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0]} from the Quick PCR.${nf || ni ? ' Anything already on the run for those fields is replaced.' : ''}`, [['Yes, send it', true], ['Not yet', false]], async (yes) => {
       if (!yes) { openQuick(); return; }
-      tplFilling = { name: 'Quick PCR', at: Date.now(), quick: recordId };
-      showProgress('Sending the Quick PCR to ESO…', 'Starting', 0);
-      toPage('action', { name: 'fillTemplate', recordId, body, tplName: 'Quick PCR', tplId: null, items: true, place: place || null });
+      if (nf || ni || extra.length) {
+        tplFilling = { name: 'Quick PCR', at: Date.now(), quick: recordId };
+        showProgress('Sending the Quick PCR to ESO…', 'Starting', 0);
+        toPage('action', { name: 'fillTemplate', recordId, body, tplName: 'Quick PCR', tplId: null, items: true, place: place || null, extra });
+        return;
+      }
+      // only paperwork this time
+      showVeilMessage('Attaching…', 'The paperwork is going onto the run. Stay on this page until it says attached.');
+      const r = await quickAttSend(recordId);
+      hideVeil();
+      if (r && r.refused.length) alert(`ESO Save: ESO would not take ${r.refused.length === 1 ? 'an attachment' : r.refused.length + ' attachments'}:\n${r.refused.map(x => '• ' + x).join('\n')}\n${r.refused.length === 1 ? 'It is' : 'They are'} still on this tablet: open Attach in the Quick PCR.`);
+      await reReadOpenTab();
+      notice(r && r.sent && !r.left ? 'Attached' : 'Paperwork', attSays(r) || 'Nothing went.', 5000);
     });
   }
   // sent: the entries that went are marked, so the next send does not add them again
   async function quickSent(recordId) {
     const key = 'qpcr:' + recordId; const d = (await sget(key))[key]; if (!d) return;
-    d.items = (d.items || []).map(it => ({ ...it, sent: true })); d.sentAt = Date.now(); d.roles = {}; // the roles are the run's now
+    d.items = (d.items || []).map(it => ({ ...it, sent: true })); d.sentAt = Date.now(); d.roles = {}; d.fsExtra = []; // the roles are the run's now, and what the facesheet gave has gone
     await sset({ [key]: d });
   }
   // ---- the fill
@@ -5703,16 +5941,23 @@
     const name = tplFilling ? tplFilling.name : 'the template'; const quickFor = tplFilling && tplFilling.quick; tplFilling = null;
     hideVeil();
     if (p.ok && quickFor) { await quickSent(quickFor); quickTestReport(quickFor, p); }
+    // the paperwork goes with the form: after the fields, whatever came of them
+    let att = null;
+    if (quickFor && attWaiting(quickFor).length) { showVeilMessage('Attaching…', 'The paperwork is going onto the run. Stay on this page until it says attached.'); att = await quickAttSend(quickFor); hideVeil(); }
+    if (att && att.refused.length) alert(`ESO Save: ESO would not take ${att.refused.length === 1 ? 'an attachment' : att.refused.length + ' attachments'}:\n${att.refused.map(x => '• ' + x).join('\n')}\n${att.refused.length === 1 ? 'It is' : 'They are'} still on this tablet: open Attach in the Quick PCR.`);
     if (!p.ok) { const m = /^ESO refused the (\w+) tab: (HTTP \d+)(.*)$/.exec(p.error || ''); const w = p.written || []; alert(m ? `ESO Save: ESO would not take the ${m[1]} tab from "${name}" (${m[2]}${m[3] || ''}). ${w.length ? `Written before it: ${w.join(', ')}. Nothing after it was written.` : 'Nothing was written.'} Tell Michael which template it was; the details are in the ESO Save log.` : `ESO Save: could not fill from "${name}". ${p.error || ''}`); return; }
     if (p.refused && p.refused.length) alert(`ESO Save: ESO would not take ${p.refused.length} thing${p.refused.length === 1 ? '' : 's'} from "${name}" and ${p.refused.length === 1 ? 'it was' : 'they were'} left out:\n${p.refused.map(r => `• ${r.name} (${r.scope} tab): ${r.error}`).join('\n')}\nEverything else went in. Tell Michael; the details are in the ESO Save log.`);
-    // the app shows what it has loaded: step off the open tab and back so it re-reads it
+    await reReadOpenTab();
+    notice(`Filled from "${name}"`, `${p.total} fields across ${(p.scopes || []).length} tab${(p.scopes || []).length === 1 ? '' : 's'}${p.held ? ', held until ESO answers' : ''}${att && attSays(att) ? '; ' + attSays(att) : ''}. Check them over.`, att && att.left ? 7000 : 4500);
+  }
+  // the app shows what it has loaded: step off the open tab and back so it re-reads it
+  async function reReadOpenTab() {
     const id = lastStatus && lastStatus.currentRecordId;
     const here = lastStatus && lastStatus.lastView && lastStatus.lastView.recordId === id ? lastStatus.lastView.view : null;
     if (here && id && TAB_LABELS[here]) {
       const away = tabElement(here === 'Incident' ? 'PATIENT' : 'INCIDENT'), back = tabElement(TAB_LABELS[here]);
       if (away && back) { away.click(); await waitViewLoaded(here === 'Incident' ? 'Patient' : 'Incident', id, 1500).catch(() => {}); back.click(); await waitViewLoaded(here, id, 3000).catch(() => {}); }
     }
-    notice(`Filled from "${name}"`, `${p.total} fields across ${(p.scopes || []).length} tab${(p.scopes || []).length === 1 ? '' : 's'}${p.held ? ', held until ESO answers' : ''}. Check them over.`, 4500);
   }
   // ---- the unit's level, from ESO itself: the crew on the run and their certifications (the
   // agency's people in ESO's configuration bundle). A paramedic on the crew makes the unit ALS,

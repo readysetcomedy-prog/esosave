@@ -550,6 +550,8 @@ export function createMockEso() {
       if (path === '/__native' && req.method === 'POST') {
         const m = JSON.parse(body || '{}');
         if (m.type === 'ping') return send(200, { ok: true, native: true, scanner: control.scanner !== false });
+        // the app's text reader, as the handler answers for a picture: the text the test has set (none: nothing could be read)
+        if (m.type === 'ocr') { native.ocr = (native.ocr || 0) + 1; return send(200, m.image ? { ok: true, text: control.ocrText || null } : { ok: false }); }
         // a claim is a lease: a scan claimed but not consumed within the lease is listed again
         const free = (x) => !x.takenAt || Date.now() - x.takenAt > (native.lease || 180000);
         if (m.type === 'scans') return send(200, { scans: native.scans.filter(free).map(x => ({ id: x.id, type: x.type, record: x.record, incident: x.incident, at: x.at })) });

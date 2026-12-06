@@ -239,8 +239,12 @@ answer is written to FAST and to LAMS (`qk.set.lamsResolved`).
 The patient's address (0.15.65): `addr`, `apt` (`optional`: never a must), `zip` (a `zip:`
 question, `ans.zip`, `ans.place`). ESO's places for a zip come from `GET /placesSearch?zip=`
 (the page world's `places` action, `quickPlaces`); a zip can lie in several counties (62401 has
-four places), so only a single place is taken unasked and the facesheet's `placeLookup` no
-longer takes the first of several. The place is written as the app writes it
+four places), so only a single place is taken unasked (`placePick`): among several, only the one
+an address that came from somewhere else names (`ans.placeHint`: the scene's place or county, a
+facesheet's city; a zip typed on the pad drops the hint). **Copy from scene** (`quickSceneCopy`,
+the page world's `sceneAddress` action: `scene.predefinedAddress` / `scene.manualAddress` of the
+Incident view; both handed over where both are filled, and then the medic picks) fills `addr`,
+`apt` and the zip through `quickSetZip`. The place is written as the app writes it
 (`patient.contact.address.placeId`, scope none, after the patient tab; `fillTemplate`'s `place`),
 with the street, zip, city and state as own fields. Picks are counted under `*|ZIP:<zip>`.
 ESO's Unable to obtain for the patient's own fields: `uto:` on a question names the field
@@ -396,21 +400,47 @@ map and the Not sent list never do. The Supabase Management token lives in `.env
 `extension/facesheet.js` (a UMD file: the `ESOSAVE_FACESHEET` global for the content script, a
 module for the app; `scripts/build.mjs` copies it to `ios-app/facesheet.js`) holds
 `parseFacesheet`/`facesheetPlan`. The text reader (`enum OCR`, Swift) lives twice, identical: in
-the Safari handler (a claimed scan without text, and `ocr` for an uploaded picture) and in the
-app's local Expo module `ios-app/modules/esosave-ocr` (`EsosaveOcr.read(base64)`), which the app
-runs right after a facesheet scan for its check-and-retake screen; the text is saved with the
-scan so the handler does not read it again. Two reads per page (plain, then corrected with the
-labels as custom words) joined in that order; never fuzzy label matching (the owner's rule).
+the Safari handler (`ocr`: a picture in, its text out, asked by the Quick PCR for a facesheet it
+has just kept) and in the app's local Expo module `ios-app/modules/esosave-ocr`
+(`EsosaveOcr.read(base64)`, the app's old check-and-retake screen, no longer reached). Two reads
+per page (plain, then corrected with the labels as custom words) joined in that order; never
+fuzzy label matching (the owner's rule). In the Quick PCR the plan's ops become answers
+(`attFacesheetApply`: names, DOB, sex, gender, race, ethnicity, address, zip), and what the form
+has no question for (middle name, SSN, phones) is kept as `qk.fsExtra` (in the draft) and sent
+with `fillTemplate`'s `extra` (one `saveOps` on the patient scope), then cleared.
 
-## Attachments and the scanner
+## Attachments: the camera is in the Quick PCR
 
-ESO's attachment upload is one multipart POST (`description`, `file`) to
-`PatientCareRecords/{id}/Attachments`, delete is `DELETE …/Attachments/{itemId}`; both were
-recorded from the app. Desktop uploads stay ESO's own: the extension only sets the description.
-iPad scans are uploaded by the extension with that same request. The Patient and Billing pages are
-filled with the app's own autosave ops (recorded), never through the UI. Facesheet photos and
-recordings are PHI: they live in the scratchpad only, never in the repo. The parser's fixtures in
-`test/e2e.test.mjs` are made up.
+The owner's ruling (2026-12-06, 0.15.68): the paperwork camera is **not on ESO's own pages at
+all**, not even as an option. Nothing catches ESO's Camera or Add Attachment, nothing names its
+uploads; `sendAttachment` (inject.js) only keeps `run.attachments` current. Do not put a scanner,
+a type question or a facesheet fill back on ESO's pages. The setting `scanDocs` is gone.
+
+In the Quick PCR (`quickAttView`, `quickAttWire`, the `📷 Attach` button first in `quickFrame`):
+the type bubble's own tap opens `<input type=file accept="image/*" capture="environment">`
+(`attCapture`: it must be in the tap, so the one-per-run question is drawn on the page, never
+an awaited dialog). `photoCanvas` → `findPage` (Otsu, the largest bright patch, its four
+extreme points; null unless the patch is clearly a four-sided page, and then the whole photo is
+kept) → `warpPage` (`homography`, bilinear). Corners by hand: `s.adjust`, four dots on an SVG.
+Pictures are drawn on canvases, never `<img>` (ESO's page decides what an image may load).
+Storage: the index `qpcrAtt` (`{ run: [{ id, type, n, at, replace, queued, sent, failed,
+error, done }] }`) and the pages `qpcrAttP:<run>:<id>` (JPEG data URLs, 0.85, long side at most
+2000), apart from the draft so it is not rewritten at every tap. PHI: this device only; the
+capture leaves the pages out (background.js). `quickSend` counts them; `onTemplateFilled` (or
+`quickSend` itself when there is only paperwork) calls `quickAttSend` → `attPump`, which hands
+each document to the page world's `attachUpload` (`uploadScan`: ESO's own multipart POST,
+`description` = `<incident>:<type>`, `…PhotoN.jpg`) and waits for its `attached` event
+(`attWait`). `net: true` (no signal, 502/503/504, no session) leaves it `queued`: `attRetry`
+(every status and every 5 s, 15 s apart) sends it again from any ESO page, only the pages not
+gone yet (`done`), under a lease so two tabs do not both send. A refusal is `failed`, shown in
+red, not retried by itself. Sent: `sent` set, its pages removed. A run with a queued document
+is kept by both purges (content.js `purgeLocked`, background.js `purge`); pages go with their
+run, and one never sent goes after 30 days. `purgeLocked` used to clear a run nothing had been
+saved to yet (no batches), and with it the form's draft and pages: the Quick PCR is filled before
+its first send, so such a run is now kept while it has a draft (`qpcr:<run>`) or a page not on
+ESO yet; and the index is read again before the purge changes it (never an old copy written back). Desktop uploads through ESO's dialog stay ESO's
+own. Facesheet photos and recordings are PHI: they live in the scratchpad only, never in the
+repo. The parser's fixtures in `test/e2e.test.mjs` are made up.
 
 ## Validation outlines
 

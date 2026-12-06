@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.67';
+  const VERSION = '0.15.68';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -91,7 +91,7 @@
     pushing: false,
     ready: false,                // stored state has been merged in
     xsrf: null,                  // last x-custom-xsrf-token seen on a live request
-    attachTag: null,             // the label the next attachment upload gets (chosen in the type question)
+
     catalog: null,               // every templatable field, from the bundle (Templates)
     currentRecordId: null,
     lastEvent: null,
@@ -1519,45 +1519,27 @@
   async function replaceOld(run, label, keepId) {
     for (const a of (run.attachments || []).filter(a => a.description === label && a.itemId !== keepId)) await deleteAttachment(run, a.itemId);
   }
-  const takeTag = (recordId) => {
-    const t = S.attachTag; if (!t || t.recordId !== recordId || Date.now() - t.at > 15 * 60 * 1000) return null;
-    S.attachTag = null; return t;
-  };
-  // ESO's own upload (its camera, or the Add Attachment dialog) carries the chosen label as its
-  // description, exactly as if it had been typed into ESO's Description box.
-  async function sendAttachment(xhr, body, kind) {
+  // ESO's own upload (its camera, or the Add Attachment dialog) is ESO's alone: nothing is asked and nothing is changed; the
+  // run's list of attachments is only kept current from its answer.
+  function sendAttachment(xhr, body, kind) {
     const run = getRun(kind.recordId);
-    const tag = takeTag(kind.recordId);
-    if (tag) {
-      try { body.set('description', tag.label); } catch (e) { /* not a FormData */ }
-      if (tag.replace) await replaceOld(run, tag.label, null);
-      post('event', { name: 'attachStart', recordId: kind.recordId, label: tag.label });
-    }
     xhr.addEventListener('loadend', () => {
       if (xhr.status === 0) { setOnline(false, 'request failed'); return; }
-      const a = xhr.status >= 200 && xhr.status < 300 ? noteAttached(run, xhr.responseText) : null;
-      if (!tag) return;
-      let file = null; try { file = body.get('file'); } catch (e) { /* ignore */ }
-      post('event', { name: 'attached', recordId: kind.recordId, ok: !!a, label: tag.label, type: tag.type, itemId: a ? a.itemId : null, error: a ? null : `ESO answered ${xhr.status}`, file: a && file instanceof Blob ? file : null, source: 'eso' });
-      if (a) log(run, `Attached ${tag.label}.`, 'info');
+      if (xhr.status >= 200 && xhr.status < 300) noteAttached(run, xhr.responseText);
     });
     return RealXHR.prototype.send.call(xhr, body);
   }
-  // Pages scanned in the ESO Save app are uploaded the way ESO's own dialog does it: the same
+  // Pages photographed in the Quick PCR are uploaded the way ESO's own dialog does it: the same
   // request, the same file naming (incident number, "Photo", the next number), one per page.
+  // `pages` in the answer is how many went, so a try after a lost signal sends only the rest.
   async function uploadScan(a) {
     const run = getRun(a.recordId);
     const id = run.realId || run.recordId;
     const pages = Array.isArray(a.pages) ? a.pages.filter(p => p instanceof Blob) : [];
-    if (!pages.length) { post('event', { name: 'attached', recordId: a.recordId, ok: false, label: a.label, type: a.type, error: 'no pages', source: 'scan', scanId: a.scanId }); return; }
-    if (!S.xsrf) { post('event', { name: 'attached', recordId: a.recordId, ok: false, label: a.label, type: a.type, error: 'Open any ESO page first so the extension can see your session.', source: 'scan', scanId: a.scanId }); return; }
-    // a scan tried again after a lost upload: pages already on the run under this label are not sent twice
-    if (a.retry && !a.replace) {
-      const have = (run.attachments || []).filter(x => x.description === a.label).length;
-      if (have >= pages.length) { post('event', { name: 'attached', recordId: a.recordId, ok: true, label: a.label, type: a.type, pages: have, error: null, file: null, text: a.text || null, source: 'scan', scanId: a.scanId }); return; }
-    }
+    if (!pages.length) { post('event', { name: 'attached', recordId: a.recordId, ok: false, label: a.label, type: a.type, error: 'no pages', pages: 0, source: 'scan', scanId: a.scanId }); return; }
+    if (!S.xsrf || !S.online || S.loggedOut || (run.tmp && !run.realId)) { post('event', { name: 'attached', recordId: a.recordId, ok: false, net: true, label: a.label, type: a.type, error: !S.xsrf ? 'Open any ESO page first so the extension can see your session.' : 'No signal.', pages: 0, source: 'scan', scanId: a.scanId }); return; }
     if (a.replace) await replaceOld(run, a.label, null);
-    let n = (run.attachments || []).length, done = 0, error = null;
+    let n = (run.attachments || []).length, done = 0, error = null, net = false;
     for (const page of pages) {
       post('event', { name: 'attachProgress', recordId: a.recordId, label: a.label, page: done + 1, pages: pages.length });
       const fd = new FormData();
@@ -1566,11 +1548,12 @@
       const res = await rawRequest({ method: 'POST', url: apiUrl(`/PatientCareRecords/${id}/Attachments`), headers: headersFor(false), body: fd, timeout: 120000 });
       const o = outcome(res);
       if (o === 'ok' && noteAttached(run, res.text)) { done++; continue; }
-      error = o === 'net' ? 'ESO did not answer. Check the signal and try again.' : `ESO refused the upload: ${summarize(res)}`;
+      net = o === 'net'; error = net ? 'ESO did not answer.' : `ESO refused the upload: ${summarize(res)}`;
       break;
     }
-    if (done) log(run, `Attached ${a.label}${pages.length > 1 ? ` (${done} page${done === 1 ? '' : 's'})` : ''} from the scanner.`, error ? 'warn' : 'info');
-    post('event', { name: 'attached', recordId: a.recordId, ok: !error, label: a.label, type: a.type, pages: done, error, file: !error && a.type === 'Facesheet' ? pages[0] : null, text: a.text || null, source: 'scan', scanId: a.scanId });
+    if (done) log(run, `Attached ${a.label}${pages.length > 1 ? ` (${done} page${done === 1 ? '' : 's'})` : ''} from the Quick PCR.`, error ? 'warn' : 'info');
+    if (error && !net) log(run, `Attachment ${a.label}: ${error}`, 'warn');
+    post('event', { name: 'attached', recordId: a.recordId, ok: !error, net, label: a.label, type: a.type, pages: done, error, source: 'scan', scanId: a.scanId });
   }
 
   // ------------------------------------------------------------------ facesheet fill
@@ -1578,15 +1561,6 @@
   // scope with the same ops the app would send (recorded from it), held like any other save when
   // there is no signal. The address is looked up in ESO's places table first, as the app does
   // after a zip is typed, so the place (and its county) rides along.
-  async function placeLookup(city, stateId, zip) {
-    const q = `city=${encodeURIComponent(city || '')}&stateId=${encodeURIComponent(stateId || '')}&zip=${encodeURIComponent(zip || '')}`;
-    const res = await rawRequest({ method: 'GET', url: apiUrl('/placesSearch?' + q), headers: headersFor(false), timeout: 15000 });
-    if (outcome(res) !== 'ok') return null;
-    const j = tryJSON(res.text); const list = j && Array.isArray(j.data) ? j.data : [];
-    // a zip that lies in more than one county is not guessed at: the place is left for the medic
-    const same = list.filter(p => p && String(p.zip) === String(zip));
-    return same.length === 1 ? same[0] : (list.length === 1 ? list[0] : null);
-  }
   async function placeList(zip) {
     const res = await rawRequest({ method: 'GET', url: apiUrl('/placesSearch?zip=' + encodeURIComponent(zip || '')), headers: headersFor(false), timeout: 15000 });
     if (outcome(res) !== 'ok') return null;
@@ -1623,27 +1597,18 @@
     const b = await saveOpsIsolating(run, scope, ops.slice(mid), what, kind); if (!b.ok) return b;
     return { ok: true, held: !!(a.held || b.held), refused: a.refused.concat(b.refused) };
   }
-  async function fillFacesheet(a) {
-    const run = S.runs[a.recordId];
-    const fail = (error) => post('event', { name: 'facesheetFilled', recordId: a.recordId, ok: false, error });
-    if (!run) return fail('Run not found.');
-    const patient = Array.isArray(a.patient) ? a.patient.slice() : [], billing = Array.isArray(a.billing) ? a.billing.slice() : [];
-    const placeOps = [];
-    for (const pl of (Array.isArray(a.places) ? a.places : [])) {
-      let place = null;
-      try { place = await placeLookup(pl.city, pl.stateId, pl.zip); } catch (e) { place = null; }
-      if (!place) continue;
-      if (pl.scope === 'patient') placeOps.push({ verb: 'EDIT', address: 'patient.contact.address.placeId', fieldRef: 'PATIENTPLACEID', value: place, dataType: 'string', isComplexType: true });
-      if (pl.scope === 'billing' && place.county) billing.push({ verb: 'EDIT', address: 'billing.contactForPayment.address.county', fieldRef: 'BILLINGCONTACTCOUNTY', value: place.county, dataType: 'string' });
-    }
-    let held = false;
-    for (const [scope, ops, what] of [['patient', patient, 'Patient page'], ['none', placeOps, 'place'], ['billing', billing, 'Billing page']]) {
-      const r = await saveOps(run, scope, ops, what);
-      if (!r.ok) { log(run, `Facesheet: could not fill the ${what}. ${r.error}`, 'error'); return fail(r.error); }
-      if (r.held) held = true;
-    }
-    log(run, `Facesheet: filled the Patient page (${patient.length} fields) and the Billing page (${billing.length} fields)${held ? '; held until ESO answers' : ''}.`, held ? 'warn' : 'good');
-    post('event', { name: 'facesheetFilled', recordId: a.recordId, ok: true, held, patient: patient.length, billing: billing.length });
+  // the scene's address as the run has it now (a named location's, or one typed in), for "Copy from scene" on the patient's
+  // address. Both are handed over where both are filled: which one the run uses is not guessed here.
+  async function sceneAddress(a) {
+    const run = S.runs[a.recordId]; const list = [];
+    try {
+      const m = run ? await currentModel(run, 'Incident') : null, s = m && m.scene;
+      const take = (x, manual) => { if (!x || !String(x.address1 || '').trim()) return;
+        list.push({ address1: String(x.address1).trim(), address2: String(x.address2 || '').trim(), city: String(x.city || '').trim(), zip: String(x.zip || x.postalCode || '').replace(/\D/g, '').slice(0, 5), county: String(x.county || '').trim(),
+          placeId: manual ? x.placeId || null : null, stateId: manual && x.stateId != null ? x.stateId : null, state: manual ? null : x.stateAbbr || x.state || null, name: String(x.locationName || '').trim() }); };
+      if (s) { take(s.predefinedAddress, false); take(s.manualAddress, true); }
+    } catch (e) { /* no copy of the tab */ }
+    post('event', { name: 'sceneAddress', id: a.id, list });
   }
 
   // ------------------------------------------------------------------ validation highlight
@@ -1800,8 +1765,9 @@
     if (run.locked) return fail('The run is locked.');
     const byScope = templateOps(a.body || {}, a.items !== false);
     const scopes = Object.keys(byScope).sort((x, y) => SCOPE_ORDER.indexOf(x) - SCOPE_ORDER.indexOf(y));
+    const extra = Array.isArray(a.extra) ? a.extra.filter(op => op && typeof op.address === 'string' && /^patient\./.test(op.address)) : [];
     const total = scopes.reduce((n, sc) => n + byScope[sc].length, 0);
-    if (!total) return fail('The template is empty.');
+    if (!total && !extra.length) return fail('The template is empty.');
     let done = 0, held = false; const refused = [], written = [];
     const fieldName = (op) => { const addr = op.address.replace(/\.\['[^']*'\]/g, ''); const f = ((S.catalog && S.catalog.fields) || []).find(x => x.a === addr || x.a === addr.replace(/\.[^.]+$/, '')); return f ? f.n : addr; };
     post('event', { name: 'templateProgress', recordId: a.recordId, done, total, scope: scopes[0] });
@@ -1817,6 +1783,11 @@
       post('event', { name: 'templateProgress', recordId: a.recordId, done, total, scope: sc, held });
     }
     if (a.tplId) { run.tplFilled = run.tplFilled || {}; run.tplFilled[a.tplId] = Date.now(); persist(run); }
+    if (extra.length) { // as the facesheet fill always wrote them: one save, a phone with its number and its kind together
+      const r = await saveOps(run, 'patient', extra, 'facesheet', 'template');
+      if (!r.ok) { refused.push({ scope: 'patient', name: 'From the facesheet (middle name, SSN, phones)', address: 'patient', error: r.error }); log(run, `Template "${a.tplName || ''}": ESO would not take what the facesheet gave: ${r.error}.`, 'warn'); }
+      else if (r.held) held = true;
+    }
     if (a.place) {
       const r = await saveOps(run, 'none', [{ verb: 'EDIT', address: 'patient.contact.address.placeId', fieldRef: 'PATIENTPLACEID', value: a.place, dataType: 'string', isComplexType: true }], 'place', 'template');
       if (!r.ok) { refused.push({ scope: 'patient', name: 'County (the place of the address)', address: 'patient.contact.address.placeId', error: r.error }); log(run, `Template "${a.tplName || ''}": ESO would not take the place of the patient's address: ${r.error}.`, 'warn'); }
@@ -2034,7 +2005,7 @@
     return {
       version: VERSION, online: S.online, loggedOut: S.loggedOut, pushing: S.pushing, ready: S.ready, hasToken: !!S.xsrf,
       currentRecordId: S.currentRecordId, lastView: S.lastView, lastEvent: S.lastEvent, user: S.user, userId: S.userId,
-      settings: S.settings, attachTag: S.attachTag, learnedTabs: Object.keys(S.tabRequests || {}),
+      settings: S.settings, learnedTabs: Object.keys(S.tabRequests || {}),
       trail: S.trail, net: S.net, errors: S.errors, bundleShape: S.bundleShape || null,
     };
   }
@@ -2115,14 +2086,14 @@
         else if (a.name === 'scanUnsent') { scheduleUnsentScan(0); }
         else if (a.name === 'facilities') { if (S.facilities) post('facilities', S.facilities); }
         else if (a.name === 'catalog') { if (S.catalog) post('catalog', S.catalog); }
-        else if (a.name === 'attachTag') { S.attachTag = a.recordId && a.label ? { recordId: a.recordId, label: String(a.label), type: a.type || null, replace: !!a.replace, at: Date.now() } : null; }
+
         else if (a.name === 'attachUpload') { uploadScan(a); }
         else if (a.name === 'cadInUse') { cadInUse(a); }
         else if (a.name === 'runModels') { runModels(a); }
         else if (a.name === 'places') { placeList(a.zip).then(list => post('event', { name: 'places', id: a.id, list }), () => post('event', { name: 'places', id: a.id, list: null })); }
         else if (a.name === 'valIssues') { post('event', { name: 'valIssues', id: a.id, issues: VAL.issues && VAL.recordId === a.recordId ? VAL.issues.filter(i => i && i.fieldRef).map(i => ({ ref: String(i.fieldRef).toUpperCase(), err: i.severityId === 1, msg: `${i.label || ((S.catalog && S.catalog.fields.find(f => f.r === String(i.fieldRef).toUpperCase())) || {}).n || String(i.address || i.fieldRef).split('.').pop()}: ${String(i.summary || i.description || '')}`, row: Array.isArray(i.ids) && i.ids.length > 0 })) : null }); }
         else if (a.name === 'capture') { post('event', { name: 'capture', id: a.id, state: captureState() }); }
-        else if (a.name === 'fillFacesheet') { fillFacesheet(a); }
+        else if (a.name === 'sceneAddress') { sceneAddress(a); }
         else if (a.name === 'fillTemplate') { fillTemplate(a); }
       }
     } catch (e) { log(null, 'ESO Save internal error: ' + (e && e.message), 'error'); }

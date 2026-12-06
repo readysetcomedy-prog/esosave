@@ -117,7 +117,7 @@ to bad signal or a hung page.
   its place instead of jumping back to the top.
 - **Don't use ESO Save.** The first thing under Settings, each login's own: ticked, the card stays
   folded and grey for them and nothing the extension does runs (no quick buttons, templates,
-  copies, scanner, call times, validation outlines, fax prompt or offline holding; their saves go
+  copies, call times, validation outlines, fax prompt or offline holding; their saves go
   straight to ESO), on any tablet they sign in to, until they untick it. A tap on the folded card
   opens Settings. Changes held before it was ticked still push, since they are real saves.
 - **One run number, one run.** A CAD entry whose run number is already on another run is never
@@ -154,30 +154,43 @@ to bad signal or a hung page.
   once for the crew, and again only if an address changes. A complaint ESO raises about it is
   closed; nothing else is touched. A setting, on by default. Every quick button also hides while
   one of ESO's dialogs (CAD import, a confirmation) is up.
-- **Paperwork scanner.** Pressing Camera or Add Attachment in ESO's Attachments dialog first asks
-  what the paperwork is: Facesheet, Physician Certification, Med List, Monitor Printout or Other.
-  The answer becomes the attachment's description, `260918-021:Facesheet`, so the billing office
-  can tell them apart. A run keeps one Facesheet and one Physician Certification: a second one asks
-  whether to replace the first (the old one is deleted through ESO's own call) or keep both. On a
-  desktop, ESO's own camera or file dialog then runs exactly as before, only the description is
-  filled in. On an iPad carrying the ESO Save app, Camera hops to the app's document scanner
-  (VisionKit: the page is found, straightened and cropped; several pages for a med list or a
-  printout), the app then points the crew at iOS's own "◀ Safari" link in the top-left corner (a
-  yellow callout right under it and a line across the screen), which returns to the very tab the
-  scan left from; opening the run's address from the app went to whatever browser the iPad calls
-  its default. Back in Safari, the pages upload themselves with the same request ESO's dialog
-  sends, named `…Photo1.jpg`, `…Photo2.jpg` as ESO names them.
-  A scan is claimed by one tab before it is used, so it can never attach twice. A facesheet
-  (scanned, or a picture uploaded on the iPad) is read by the iPad's own text recognition and the
-  crew shown what was found, name, sex and gender (the same unless the sheet names a gender of
-  its own), DOB, race, ethnicity, address and phones, before anything is written; "Fill the
-  Patient page" writes them with the same saves ESO's app makes (the address is looked up in
-  ESO's places table first, so the county comes too). Nothing else: the insurance, the insured
-  and the Billing page are the billing office's.
-  A masked SSN and anything not on ESO's lists is left blank and named, and "Show the text that
-  was read" shows what the text recognition produced. A setting, on by
-  default; off, ESO's camera and Add Attachment work untouched. On a desktop the facesheet is
-  attached and named but not read (no text recognition there).
+- **Paperwork: the camera is in the Quick PCR, and nowhere on ESO's own pages** (the owner's
+  ruling, 0.15.68). ESO's Attachments dialog is ESO's alone again: its Camera and Add Attachment
+  work exactly as ESO made them, nothing is asked and nothing is named. In the Quick PCR the first
+  button at the top is **📷 Attach**; it shows how many documents this form has attached
+  (`📷 Attach (2)`). It opens the Attachments page: tap what the paperwork is (Facesheet,
+  Physician Certification, Med List, Monitor Printout or Other) and the iPad's camera opens right
+  there, in Safari, with no trip to the ESO Save app and back (on a desktop it is a file
+  chooser). The photo comes back onto the form: the page is found (paper on something darker),
+  pulled square and cropped, and shown with **Keep it**, **Take it again**, **Set the corners by
+  hand** (four dots to drag onto the paper's corners) and **Cancel**. Where the edges cannot be
+  told from what is behind the paper (a pale table, the page filling the picture) the whole
+  photo is kept as it is and the form says so; nothing is guessed. A Med List, a Monitor Printout
+  and an Other take up to 12 pages (**＋ Add a page**); a run keeps one Facesheet and one
+  Physician Certification, and a second one asks **Replace it** or **Keep both** before the
+  camera. A document still waiting can be removed. Pages are kept on the tablet (never in the
+  agency's table, never in a capture) and go onto the run with **Send to ESO**, after the
+  fields, by the same request ESO's own dialog sends: described `260918-021:Facesheet`, named
+  `…Photo1.jpg`, `…Photo2.jpg` as ESO names them. The question before the send counts them
+  ("12 fields and 2 attachments"). With no answer from ESO the pages stay on the tablet marked
+  to go and go by themselves when ESO answers again, from whichever ESO page is open (a run
+  with paperwork still to go is not cleared from the device); a page of a document that did go
+  is never sent twice. One ESO refuses is shown as refused, in red, and is not tried again by
+  itself. Once ESO has a document its pages are gone from the tablet. A run that has nothing
+  saved to ESO yet is no longer cleared from the tablet while the Quick PCR holds a draft or a
+  page for it (the form is filled before its first send).
+  A **Facesheet** is read as soon as it is kept, by the iPad's own text recognition (the ESO
+  Save app's reader, asked from Safari without opening the app), and the form shows what was
+  found, name, sex and gender (the same unless the sheet names a gender of its own), DOB, race,
+  ethnicity, address and phones, before anything is used. **Put these on the form** answers the
+  Patient tab with them (the medic sees them there and can change them; the zip finds its city
+  and county the usual way, the sheet's city choosing among several); what the form has no
+  question for (a middle name, an unmasked SSN, the phones) rides along with the next Send as
+  the Patient page's own saves. The insurance, the insured and the Billing page are the billing
+  office's and are never touched. A masked SSN and anything not on ESO's lists is left blank
+  and named. On a desktop the facesheet is attached and named but not read (no text recognition
+  there). The app's own scanner screen is no longer opened by anything; the app is still what
+  carries the extension and the text reader.
 - **New features are off for the crews until the owner turns them on.** Under Management, **New
   features** has a switch for Quick PCR and one for Make a Template. Off (as they start), a
   feature is there only for the agency's owner and for a manager given "Try new features", so it
@@ -402,6 +415,10 @@ to bad signal or a hung page.
   apply to what a medic enters here. The narrative is typed by hand for now; the answers are kept
   with the draft as the facts an AI writer will be given. The questions are one list (`QPCR` in
   content.js), meant to be honed.
+  **Copy from scene** (on the Address card, marked "If the address is the same as the scene
+  address ONLY") puts the run's scene address on the patient: the street, the apartment, the zip,
+  and the scene's own county where its zip lies in several. A run with no scene address yet
+  says so and changes nothing.
 - **Make a Template (from a run).** Each run under Current Runs has **Make a Template**: it reads
   every tab of the run as ESO has it now and opens the template editor with all of it ticked, to
   name, describe, trim and save as a private template. Never offered: the call's own things (as
@@ -485,23 +502,13 @@ to bad signal or a hung page.
   untick one and the copy leaves it out, for things that change every time.
 - **Quick things say nothing.** A quick button, a chip, a copy or Same as LKWT shows no screen and
   no "done" message: the tab comes back with the copy on it, the boxes show the time. Only work
-  that takes a while and must not be left (attaching pages, a template fill, the facesheet fill)
+  that takes a while and must not be left (attaching pages, a template fill)
   holds the screen and says when it is done. An error is still said.
-- **A facesheet is checked before you leave the app.** The ESO Save app reads the scanned
-  facesheet itself, right after the scan, and shows what the fill will put on the Patient page
-  (Name, DOB, Sex, Address and the rest) and, in red, what it could not find. Scan it again, or
-  "Scan again and combine", which keeps what the first read found and adds what the next one
-  finds; the better page is the one attached. The reading is done twice (as printed, and with
-  spelling correction and the facesheet labels taught as words), small print is enlarged first,
-  and the fill takes the first value it finds for each label; nothing is ever guessed, a label
-  not read is left for the crew. The read text rides with the scan, so attaching is quicker.
-- **Attaching shows what it is doing.** From the moment scanned pages are picked up, or ESO's own
-  dialog starts an upload, a veil says what is attaching and which page it is on, and asks the
-  crew to stay on the page until it says attached. A scan whose upload fails (no signal, a tab
-  left early) is never thrown away: the crew is told it will be tried again, the app's hand-off
-  is a lease that runs out, and the pages go on at the next try without sending any page twice.
-  Once attached, the tab is re-read (back where the crew was), so the Attachments list is fresh
-  the next time the dialog opens instead of after leaving the page.
+- **Attaching shows what it is doing.** While the Quick PCR's pages go onto the run a veil says
+  what is attaching and which page it is on, and asks the crew to stay on the page until it
+  says attached; the notice after the send says how many attachments are on the run and how
+  many were kept on the tablet for want of an answer. The open tab is re-read afterwards, so
+  ESO's Attachments list is fresh the next time its dialog opens.
 - **Not sent list.** Its own view on the card, Faxes Not Sent, with the count on the tab.
 
 Nothing is invented. The extension only replays what ESO's own app tried to send.
@@ -630,11 +637,10 @@ Notes:
   script from its bundle instead (tested).
 - Use the Safari app itself, not a home-screen shortcut: extensions do not run in home-screen web apps.
 
-The app also carries the paperwork scanner. It needs the camera (asked once) and the
-`group.com.ruralmedems.esosave` App Group, which the EAS build sets up from `app.json` and
-`targets/esosave/expo-target.config.js`: the app writes each scan into that shared container and
-the extension's native handler (`SafariWebExtensionHandler.swift`) hands it, with the text read
-off a facesheet by Vision, to the extension through native messaging.
+The app also carries a document scanner (VisionKit) from before the camera moved into the Quick
+PCR (0.15.68); nothing opens it any more. What the extension still asks of the app's side is the
+text reader: the extension's native handler (`SafariWebExtensionHandler.swift`) reads a facesheet
+picture with Vision and hands the text back through native messaging, with no app on screen.
 
 ## Using it
 
