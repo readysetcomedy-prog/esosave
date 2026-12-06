@@ -3397,8 +3397,15 @@ test('Quick PCR: the camera is in the form. A page is photographed, straightened
   // ---- the Quick PCR: Attach at the top, the kind of paperwork first, then the camera
   await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' });
-  assert.equal(await tw('.tophead [data-qact=att]'), '📷 Attach');
-  assert.equal(await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .tophead button').dataset.qact), 'att', 'the first button at the top');
+  assert.equal(await tw('.qhead [data-qact=att]'), '📷 Attach');
+  // Attach sits with the run's own tabs, right after Review & Send, and a Tip beside it says why it is worth doing
+  assert.deepEqual(await sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qhead .pages > button')).slice(-3).map(b => b.dataset.qact || b.textContent.replace(/\d+\/\d+$/, '').trim())), ['Review & Send', 'att', 'tip']);
+  assert.ok(!(await twHas('.tophead [data-qact=att]')) && !(await twHas('[data-qtip]')));
+  await twClick('[data-qact=tip]');
+  await waitFor(() => twHas('[data-qtip]'), { label: 'the tip' });
+  assert.match(await tw('[data-qtip]'), /Tip: Adding your paperwork can fill many fields automatically\. Be sure to attach things like the facesheet, PCS and monitor strips when you get them to take advantage\./);
+  await twClick('[data-qact=tip]');
+  await waitFor(async () => !(await twHas('[data-qtip]')), { label: 'the tip folds away' });
   await twClick('[data-qact=att]');
   await waitFor(() => twHas('[data-atttypes]'), { label: 'the Attachments page' });
   assert.deepEqual(await sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-atttype]')).map(b => b.textContent)), ['Facesheet', 'Physician Certification', 'Med List', 'Monitor Printout', 'Other']);
@@ -3476,7 +3483,7 @@ test('Quick PCR: the camera is in the form. A page is photographed, straightened
   await waitFor(async () => (await docs()).length === 3 && (await docs())[2].pdf, { label: 'removed' });
   await twClick('[data-qact=unatt]');
   await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'back on the form' });
-  assert.equal(await tw('.tophead [data-qact=att]'), '📷 Attach (3)', 'the count on the button');
+  assert.equal(await tw('.qhead [data-qact=att]'), '📷 Attach (3)', 'the count on the button');
   // ---- the patient's address: Copy from scene, where they are the same
   await sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .pages [data-step]')).find(b => /^Patient/.test(b.textContent)).click());
   await waitFor(() => twHas('.qq[data-q="addr"] [data-scenecopy]'), { label: 'the Patient tab' });
@@ -3511,8 +3518,8 @@ test('Quick PCR: the camera is in the form. A page is photographed, straightened
   assert.deepEqual((await draft()).fsExtra, [], 'what the facesheet gave has gone, once');
   // ---- no answer from ESO: the page stays on the tablet, marked to go, and goes by itself when ESO answers again
   await openRunCard(id); await runClick(id, 'quick');
-  await waitFor(() => twHas('.tophead [data-qact=att]'), { label: 'the form again' });
-  assert.equal(await tw('.tophead [data-qact=att]'), '📷 Attach (3)');
+  await waitFor(() => twHas('.qhead [data-qact=att]'), { label: 'the form again' });
+  assert.equal(await tw('.qhead [data-qact=att]'), '📷 Attach (3)');
   await twClick('[data-qact=att]');
   await waitFor(() => twHas('[data-atttypes]'), { label: 'the Attachments page' });
   assert.match(await tw('.body'), /Med List2 pages · on the run · sent \d\d:\d\d/);
@@ -3530,6 +3537,107 @@ test('Quick PCR: the camera is in the form. A page is photographed, straightened
   await waitFor(async () => (await list()).length === 6 && (await docs()).every(x => x.sent), { label: 'it went by itself', timeout: 40000 });
   assert.equal((await list())[5].description, `${inc}:Monitor Printout`);
   assert.ok(!Object.keys(await T.storage()).some(k => k.startsWith('qpcrAttP:')), 'nothing left on the tablet');
+});
+
+test('Settings and Management are kept in folders that stay the way they are left; a person saves their signature under Settings and, ticked, it is put on a provider line of a run that has them as personnel, once, never over another', async () => {
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', partner: null });
+  const db = () => fetch(T.base + '/__db_dump').then(r => r.json());
+  const sr2 = (fn, arg) => T.page.evaluate(fn, arg);
+  const row = async () => ((await db()).find(r => r.name === 'TEST, MEDIC') || {}).settings || {};
+  const prov = async (id) => (await T.record(id)).tree.signatures?.standardSignatures?.providerSignatures || {};
+  const id0 = await freshRun();
+  await signedIn('TEST, MEDIC');
+  await openSettingsPanel();
+  // ---- folders: shut to start with, opened by a tap, and they stay that way through a redraw and a reload
+  const folds = () => sr2(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.panel .sview > details.fold')).map(d => [d.dataset.fold, d.open, d.querySelector('summary').firstChild.textContent]));
+  assert.deepEqual((await folds()).map(f => f[2]), ['ESO Save on this tablet', 'Locking, faxing and sending', 'CAD import and new runs', 'Quick buttons', 'Vitals copy', 'Facility chips', 'Signature']);
+  assert.ok((await folds()).every(f => f[1] === false), 'all shut');
+  assert.ok(await sr2(() => { const r = document.getElementById('esosave-host').shadowRoot; return !!r.querySelector('.sview > label.s.top #optout') && !!r.querySelector('details[data-fold="s:quick"] details[data-fold="s:quick/patient"] #qhistory') && !!r.querySelector('details[data-fold="s:general"] #purge'); }), 'the first setting stays on top; the rest are in their folders, the long one in sub folders');
+  const tapFold = (k) => sr2((key) => document.getElementById('esosave-host').shadowRoot.querySelector(`.panel details[data-fold="${key}"] > summary`).click(), k);
+  await tapFold('s:quick'); await tapFold('s:quick/patient');
+  await waitFor(async () => { const f = (await T.storage()).folds || []; return f.includes('s:quick') && f.includes('s:quick/patient'); }, { label: 'what is open is kept' });
+  await app(() => window.app.edit('incident', 'incident.scene.manualAddress.locationName', 'A St')); // a save redraws the panel
+  await sleep(1200);
+  assert.deepEqual((await folds()).filter(f => f[1]).map(f => f[0]), ['s:quick']);
+  assert.ok(await sr2(() => document.getElementById('esosave-host').shadowRoot.querySelector('details[data-fold="s:quick/patient"]').open));
+  // ---- the signature: drawn on the pad, saved with the person's settings
+  await tapFold('s:signature');
+  await waitFor(() => sr2(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-sigpad]')), { label: 'the pad' });
+  assert.ok(await sr2(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-sigauto]').disabled), 'nothing to fill in before a signature is saved');
+  const padBox = await sr2(() => { const r = document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-sigpad]'); r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; });
+  const P = (fx, fy) => [padBox.x + padBox.w * fx, padBox.y + padBox.h * fy];
+  await T.page.mouse.move(...P(35 / 600, 120 / 198)); await T.page.mouse.down(); // from the start of the line…
+  for (const [fx, fy] of [[0.2, 0.3], [0.35, 0.55], [0.5, 0.2], [0.7, 0.6]]) await T.page.mouse.move(...P(fx, fy), { steps: 6 });
+  await T.page.mouse.up();
+  await T.page.mouse.move(...P(0.75, 0.3)); await T.page.mouse.down(); await T.page.mouse.move(...P(0.9, 0.5), { steps: 6 }); await T.page.mouse.up();
+  await sr2(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-sig=save]').click());
+  const sig = await waitFor(async () => { const g = (await row()).signature; return g && g.strokes ? g : null; }, { label: 'the signature is in their row' });
+  assert.equal(sig.pid, 'person-1'); assert.equal(sig.auto, false); assert.equal(sig.strokes.length, 2);
+  { const st = sig.strokes[0], xs = st.filter((_, i) => i % 2 === 0), ys = st.filter((_, i) => i % 2 === 1);
+    assert.ok(Math.abs(st[0]) < 0.01 && Math.abs(st[1]) < 0.01, `it starts where the line starts: ${st[0]}, ${st[1]}`);
+    assert.ok(Math.min(...xs) >= -0.06 && Math.max(...xs) <= 0.95 && Math.min(...ys) >= -0.2 && Math.max(...ys) <= 0.13, 'measured as ESO measures a signature: from the line, in pad widths');
+    assert.ok(Math.abs(Math.max(...xs) - (0.7 * 600 - 35) / 600) < 0.02 && Math.abs(Math.min(...ys) - (0.2 * 198 - 120) / 600) < 0.02); }
+  await waitFor(() => sr2(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-sigshow]') && !document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-sigpad]')), { label: 'shown as saved' });
+  assert.ok(!(await db()).some(r => r.name === '__agency__' && r.settings && 'signature' in r.settings), 'never the agency\'s');
+  assert.ok(!(await sr2(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-slock=signature]'))));
+  // not ticked: a run is left alone
+  await sleep(2500);
+  assert.equal((await prov(id0)).leadProviderId ?? null, null);
+  // ---- ticked: the open run has them as its only personnel, so they are the lead; signed once
+  await sr2(() => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-sigauto]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
+  await waitFor(async () => (await row()).signature?.auto === true, { label: 'the tick is in their row' });
+  const crew0 = (await T.record(id0)).crew[0].itemId;
+  await waitFor(async () => (await prov(id0)).leadProviderId === crew0 && !!(await prov(id0)).leadProviderSignature?.strokes, { label: 'signed on the lead line', timeout: 20000 });
+  { const g = (await prov(id0)).leadProviderSignature.strokes;
+    assert.deepEqual(g.strokes, sig.strokes); assert.match(g.signTimestamp, /^\d\d\/\d\d\/\d{4} \d\d:\d\d:\d\d$/);
+    const b = (await T.run(id0)).batches.find(x => x.synthetic === 'autosign');
+    assert.deepEqual(b.ops.map(o => [o.verb, o.address.split('.').pop(), o.fieldRef, o.dataType, o.isComplexType === true]), [['EDIT', 'leadProviderId', 'LEADPROVIDER', 'singleselect', false], ['EDIT', 'strokes', 'LEADPROVIDERSIGNATURE', 'strokes', true]], 'as the app writes one'); }
+  await waitFor(() => sr2(() => /Signature filled in/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '')), { label: 'the crew is told' });
+  // taken off again by hand: it is not put back
+  await app(() => { window.app.edit('signatures', 'signatures.standardSignatures.providerSignatures.leadProviderSignature.strokes', null, 'strokes'); });
+  await waitFor(async () => !(await prov(id0)).leadProviderSignature?.strokes, { label: 'reset by hand' });
+  await sleep(3000);
+  assert.ok(!(await prov(id0)).leadProviderSignature?.strokes, 'once a run');
+  // ---- a crew of two: nothing until the run shows the roles; then the lead on the Lead line and the partner, whose signature
+  // is in their own row, on the next
+  const partnerSig = { pid: 'person-2', strokes: [[0.1, -0.05, 0.3, -0.1, 0.5, -0.02]], auto: true, at: 1 };
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: 'OTHER, MEDIC', person_id: 'person-2', settings: { signature: partnerSig } }) });
+  await T.control({ partner: 'person-2' });
+  const id = await freshRun();
+  const [c1, c2] = (await T.record(id)).crew.map(c => c.itemId);
+  await app(() => window.app.openTab('Signatures'));
+  await sleep(4000);
+  assert.equal((await prov(id)).leadProviderId ?? null, null, 'no roles on the run yet: nobody is put on a line');
+  await app(([a, b]) => { window.app.addScalar('incident', `incident.crew.['${b}'].roleIds.['14107']`, 14107); window.app.addScalar('incident', `incident.crew.['${a}'].roleIds.['14102']`, 14102); }, [c1, c2]);
+  await waitFor(async () => { const p = await prov(id); return p.leadProviderId === c2 && p.firstProviderId === c1 && !!p.leadProviderSignature?.strokes && !!p.firstProviderSignature?.strokes; }, { label: 'both signed, each on their line', timeout: 30000 });
+  { const p = await prov(id); assert.deepEqual(p.leadProviderSignature.strokes.strokes, partnerSig.strokes, 'the partner, the lead here'); assert.deepEqual(p.firstProviderSignature.strokes.strokes, sig.strokes, 'the one signed in, on the next line'); }
+  // ---- a line that names someone else, or is signed, is never changed: the lead is left unsigned, the other takes the next free line
+  const idX = await freshRun();
+  const [x1, x2] = (await T.record(idX)).crew.map(c => c.itemId);
+  await app(() => { window.app.edit('signatures', 'signatures.standardSignatures.providerSignatures.leadProviderId', 'someone-else', 'singleselect'); window.app.sign('signatures', 'signatures.standardSignatures.providerSignatures.firstProviderSignature.strokes', [[0, 0, 0.1, 0]]); });
+  await waitFor(async () => { const p = await prov(idX); return p.leadProviderId === 'someone-else' && !!p.firstProviderSignature?.strokes; }, { label: 'lines already used' });
+  await app(([a, b]) => { window.app.addScalar('incident', `incident.crew.['${b}'].roleIds.['14108']`, 14108); window.app.addScalar('incident', `incident.crew.['${a}'].roleIds.['14103']`, 14103); }, [x1, x2]);
+  await waitFor(async () => { const p = await prov(idX); return p.secondProviderId === x1 && !!p.secondProviderSignature?.strokes; }, { label: 'the next free line', timeout: 30000 });
+  await waitFor(async () => { const r = await T.run(idX); return r.autoSigned && r.autoSigned['person-1'] && r.autoSigned['person-2']; }, { label: 'both settled for this run' });
+  { const p = await prov(idX); assert.equal(p.leadProviderId, 'someone-else'); assert.ok(!p.leadProviderSignature?.strokes, 'the lead line, naming another, is left alone'); assert.deepEqual(p.firstProviderSignature.strokes.strokes, [[0, 0, 0.1, 0]], 'a signed line is not signed over'); assert.equal(p.firstProviderId ?? null, null);
+    assert.deepEqual((await T.run(idX)).batches.filter(x => x.synthetic === 'autosign').flatMap(x => x.ops.map(o => o.fieldRef)), ['SECONDPROVIDER', 'SECONDPROVIDERSIGNATURE']); }
+  await T.control({ partner: null });
+  // ---- another login on this tablet never gets the last person's signature
+  await T.control({ userName: 'JONES, ALEX', userId: 'person-m' });
+  const id4 = await freshRun();
+  await signedIn('JONES, ALEX');
+  await waitFor(async () => ((await T.storage()).settings || {}).signature === null, { label: 'not carried over' });
+  await sleep(3000);
+  assert.equal((await prov(id4)).leadProviderId ?? null, null, 'nothing signed for someone with no signature');
+  assert.equal(((await db()).find(r => r.name === 'JONES, ALEX') || {}).settings?.signature ?? null, null);
+  // ---- Management in folders too
+  await T.control(OWNER);
+  await freshRun(); await signedIn(OWNER.userName);
+  await openMgmt();
+  const mf = () => sr2(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.panel .mgmt > details.msec.fold')).map(d => [d.dataset.fold, d.open]));
+  assert.deepEqual((await mf()).map(f => f[0]), ['m:managers', 'm:newfeatures', 'm:settingslocks', 'm:templatelocks', 'm:templateswaitingforapproval', 'm:everytemplateintheagency']);
+  assert.ok(await sr2(() => { const r = document.getElementById('esosave-host').shadowRoot; return !!r.querySelector('details[data-fold="m:settingslocks"] details[data-fold="m:sl:quick"] [data-slock=quickHistory]') && !r.querySelector('[data-slock=signature]'); }), 'the settings locks are in the same folders as Settings, and a signature cannot be locked');
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
 });
 
 test('new features are off for the crews until the owner turns them on under Management; the owner has them meanwhile', async () => {

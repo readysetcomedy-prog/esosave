@@ -112,6 +112,30 @@ to bad signal or a hung page.
   paramedic on the crew makes the unit ALS, whatever they run it as; otherwise BLS. A unit named
   NT… is non-transport. Set once the unit is known (the CAD import brings it), once per crew and
   unit, again when either changes. Under the CAD gate's setting.
+- **Settings and Management are kept in folders** (0.15.70). Settings: Don't use ESO Save stays on
+  top, then ESO Save on this tablet, Locking, faxing and sending, CAD import and new runs, Quick
+  buttons (sub folders by ESO tab: Incident, Patient, Narrative, Flowchart and Assessments,
+  Refusal form), Vitals copy, Facility chips (Sending, Destination) and Signature. Management:
+  Managers (a sub folder for each manager), New features, Settings locks (the same folders as
+  Settings), Template locks (by tab, as before), Templates waiting for approval, and Every
+  template in the agency (by who made them once there are more than six). A folder shows how
+  many settings it holds and how many are locked. All start shut; a tap opens one, and what is
+  open stays open on that device, through redraws and the next time the panel is opened.
+- **Signature** (0.15.70, the last folder under Settings, each login's own and never lockable).
+  A pad with a signature line: sign it once, **Save my signature**; Sign again or Remove it
+  later. Under it, **Fill in your crew signature on new runs automatically?** Ticked, when the
+  run open in ESO has that person as personnel, ESO Save picks their name on a provider
+  signature line of the Signatures tab and puts the saved signature on it, with the time, the
+  way ESO's own pad writes one, and says so in a short notice. Everyone on the crew who saved a
+  signature and ticked the box is signed for, whoever is signed in on the tablet (the owner's
+  ruling). The Lead Provider line for a crew member with a Lead role (or the only one on the
+  run), the next free provider line for anyone else; with two or more on the run it waits until
+  the run shows the roles, so nobody lands on the wrong line. A line already signed, or naming
+  someone else, is never changed, and a person is signed for once a run: a signature reset by
+  hand in ESO is not put back. The signature is kept with the person's settings in the agency
+  table, so it follows them to any tablet; that table is read with the key every copy of the
+  extension carries (the owner was told and chose this). It is left out of captures, and a
+  different login on the same tablet never inherits it.
 - **Settings save as they are changed.** No Save button: a tick, an untick or a number typed is
   saved at once, to the login's row or, for a locked setting, the agency row, and the panel keeps
   its place instead of jumping back to the top.
@@ -156,9 +180,13 @@ to bad signal or a hung page.
   one of ESO's dialogs (CAD import, a confirmation) is up.
 - **Paperwork: the camera is in the Quick PCR, and nowhere on ESO's own pages** (the owner's
   ruling, 0.15.68). ESO's Attachments dialog is ESO's alone again: its Camera and Add Attachment
-  work exactly as ESO made them, nothing is asked and nothing is named. In the Quick PCR the first
-  button at the top is **📷 Attach**; it shows how many documents this form has attached
-  (`📷 Attach (2)`). It opens the Attachments page: tap what the paperwork is (Facesheet,
+  work exactly as ESO made them, nothing is asked and nothing is named. In the Quick PCR
+  **📷 Attach** sits with the run's own tabs, right after Review & Send, so it is always in
+  sight (0.15.70; it was at the top before); it shows how many documents this form has attached
+  (`📷 Attach (2)`). Beside it, **ⓘ Tip** unfolds a line under the tabs: "Adding your paperwork
+  can fill many fields automatically. Be sure to attach things like the facesheet, PCS and
+  monitor strips when you get them to take advantage." (Today only a facesheet fills anything,
+  the Patient tab on an iPad; the tip is there ahead of the AI reading the rest.) It opens the Attachments page: tap what the paperwork is (Facesheet,
   Physician Certification, Med List, Monitor Printout or Other) and the iPad's camera opens right
   there, in Safari, with no trip to the ESO Save app and back (on a desktop it is a file
   chooser). The photo comes back onto the form: the page is found (paper on something darker),

@@ -388,7 +388,10 @@ and the session token (`S.xsrf`), and keeps request and response text only for r
 errors. When debugging something on ESO's page, ask for a capture rather than outer HTML.
 A Quick PCR draft is run data and stays on the device. A template made from a run is saved to
 the templates table only when the medic presses Save, after the review screen.
-Only the open settings go to the table (`supabase/esosave_users.sql`), and the `__use__:` rows
+Only the open settings go to the table (`supabase/esosave_users.sql`), among them, since 0.15.70, a
+person's own saved signature (`signature`: the owner's ruling of 2026-12-06, made after being told
+the table is read with the key every copy of the extension carries; do not move it without asking),
+and the `__use__:` rows
 (counts of which list choices are picked in the Quick PCR, by person: no run, no patient; the
 owner asked for these to be the agency's, 2026-12-02); which runs a login may see
 is decided on the tablet from each run's crew list. Recorded runs, signature images, field definitions, the emailed
@@ -409,6 +412,38 @@ fuzzy label matching (the owner's rule). In the Quick PCR the plan's ops become 
 has no question for (middle name, SSN, phones) is kept as `qk.fsExtra` (in the draft) and sent
 with `fillTemplate`'s `extra` (one `saveOps` on the patient scope), then cleared.
 
+## Folders, the Tip, and a person's signature (0.15.70)
+
+`SETTING_FOLDERS` is the one list of folders: Settings draws it (`fold(key, title, body, sub)`,
+`<details class="fold" data-fold>`), and Management's Settings locks uses the same list. A setting
+named in no folder is shown under "Other", so add a new setting's key to a folder. What is open
+is `openFold` (storage key `folds`, this device only). Management's parts are folded in
+`managementUi` by `mfold` from their `.mh` titles (`m:<title letters>`).
+
+`ATTACH_TIP` (content.js) is the text of the **ⓘ Tip** beside Attach in the Quick PCR's tab row.
+**Update that text when the AI reads the paperwork**: say what each kind of paperwork really
+fills by then (the owner's instruction, 2026-12-06). Today only a facesheet fills anything.
+
+`settings.signature = { pid, strokes, auto, at }`: in `ALL_SETTINGS` (so it rides in the person's
+row) but with no `SETTING_DEFS` entry and filtered out of `locksIn`, so it can never be locked
+(the owner: each person's own). `pid` says whose it is; `mySig()` and `sigOf` use it only for
+that person, and `syncUser` drops another login's. Strokes are ESO's own format, taken from
+recorded runs: each stroke a flat list x, y, x, y…; the op is `EDIT …providerSignatures.<slot>ProviderSignature.strokes`,
+`dataType: 'strokes'`, `isComplexType: true`, value `{ strokes, signTimestamp: 'MM/DD/YYYY HH:MM:SS' }`,
+after `EDIT …<slot>ProviderId` (singleselect, the crew row's `itemId`); refs `LEADPROVIDER`,
+`LEADPROVIDERSIGNATURE`, `FIRSTPROVIDER…` (seen), `SECONDPROVIDER…`, `THIRDPROVIDER…` (by the same
+pattern, not seen). ESO's pad is `<eso-signature-pad width="600" height="250" origin-x="35"
+origin-y="172">` and the model calls strokes `isNormalized`; recorded signatures run x 0…0.84,
+y -0.2…0.014. The pad here (`SIG`) therefore measures from the line's start in pad widths, x and
+y alike. **The y scale is inferred, not proven** (it could be pad heights): if an auto-filled
+signature looks squashed or stretched beside one signed in ESO, ask the owner for a capture of a
+provider signature drawn as a line along the signature line and a line from the top edge to the
+bottom edge of the box, and fix `SIG`. `autoSign` (content.js, after each status) asks the page
+world's `autoSign` for each crew member of the open run not in `run.autoSigned`: lead = a role
+14107/14108 or the only crew member; with more crew and no roles it waits. inject.js reads the
+Signatures view, never touches a line that is signed or names someone else, writes one
+`saveOps` batch (`synthetic: 'autosign'`) and marks `run.autoSigned[pid]`.
+
 ## Attachments: the camera is in the Quick PCR
 
 The owner's ruling (2026-12-06, 0.15.68): the paperwork camera is **not on ESO's own pages at
@@ -416,7 +451,7 @@ all**, not even as an option. Nothing catches ESO's Camera or Add Attachment, no
 uploads; `sendAttachment` (inject.js) only keeps `run.attachments` current. Do not put a scanner,
 a type question or a facesheet fill back on ESO's pages. The setting `scanDocs` is gone.
 
-In the Quick PCR (`quickAttView`, `quickAttWire`, the `📷 Attach` button first in `quickFrame`):
+In the Quick PCR (`quickAttView`, `quickAttWire`, the `📷 Attach` button after the Review & Send tab in `quickFrame`):
 the type bubble's own tap opens `<input type=file accept="image/*" capture="environment">`
 (`attCapture`: it must be in the tap, so the one-per-run question is drawn on the page, never
 an awaited dialog). `photoCanvas` → `findPage` (Otsu, the largest bright patch, its four

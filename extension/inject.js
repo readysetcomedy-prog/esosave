@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.69';
+  const VERSION = '0.15.70';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1598,6 +1598,39 @@
     const b = await saveOpsIsolating(run, scope, ops.slice(mid), what, kind); if (!b.ok) return b;
     return { ok: true, held: !!(a.held || b.held), refused: a.refused.concat(b.refused) };
   }
+  // A crew member's own saved signature onto a provider line of the Signatures tab, as the app writes one (recorded: the
+  // line's provider is the crew row's itemId, the signature its strokes with the time it was put there). The lead goes on
+  // the Lead Provider line, anyone else on the next free one; a line that names someone else, or is signed, is never
+  // touched, and a person is signed for once a run.
+  const SIGN_SLOTS = ['lead', 'first', 'second', 'third'];
+  async function autoSign(a) {
+    const run = S.runs[a.recordId];
+    const done = (r) => post('event', { name: 'autoSign', id: a.id, ...r });
+    if (!run || run.locked || !a.pid || !a.itemId || !Array.isArray(a.strokes) || !a.strokes.length) return done({ ok: false });
+    run.autoSigned = run.autoSigned || {};
+    if (run.autoSigned[a.pid]) return done({ ok: true, slot: null });
+    let ps = null;
+    try { const m = await currentModel(run, 'Signatures'); ps = m && m.standardSignatures && m.standardSignatures.providerSignatures; } catch (e) { ps = null; }
+    if (!ps || !('leadProviderId' in ps)) return done({ ok: false, later: true }); // the tab has not been read yet
+    const signed = (s) => { const g = ps[s + 'ProviderSignature'], k = g && g.strokes; return !!(Array.isArray(k) ? k.length : k); };
+    const who = (s) => ps[s + 'ProviderId'] || null;
+    const have = SIGN_SLOTS.filter(s => (s + 'ProviderId') in ps);
+    let slot = have.find(s => who(s) === a.itemId) || null, named = !!slot;
+    if (slot && signed(slot)) slot = null;
+    else if (!slot) slot = a.lead ? (!who('lead') && !signed('lead') ? 'lead' : null) : have.filter(s => s !== 'lead').find(s => !who(s) && !signed(s)) || null;
+    const mark = () => { run.autoSigned[a.pid] = Date.now(); persist(run); emit(); };
+    if (!slot) { mark(); return done({ ok: true, slot: null }); }
+    const d = new Date(), two = (n) => String(n).padStart(2, '0');
+    const base = `signatures.standardSignatures.providerSignatures.${slot}Provider`, ref = slot.toUpperCase() + 'PROVIDER';
+    const ops = [];
+    if (!named) ops.push({ verb: 'EDIT', address: base + 'Id', fieldRef: ref, value: a.itemId, dataType: 'singleselect' });
+    ops.push({ verb: 'EDIT', address: base + 'Signature.strokes', fieldRef: ref + 'SIGNATURE', value: { strokes: a.strokes, signTimestamp: `${two(d.getMonth() + 1)}/${two(d.getDate())}/${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}` }, dataType: 'strokes', isComplexType: true });
+    const r = await saveOps(run, 'signatures', ops, 'signature', 'autosign');
+    if (!r.ok) { log(run, `Signature: ESO would not take ${a.who || 'the crew member'}'s saved signature on the ${slot} provider line. ${r.error || ''}`, 'warn'); mark(); return done({ ok: false, error: r.error }); }
+    mark();
+    log(run, `Signature: ${a.who || 'a crew member'}'s saved signature put on the ${slot} provider line${r.held ? '; held until ESO answers' : ''}.`, r.held ? 'warn' : 'info');
+    done({ ok: true, slot, held: !!r.held });
+  }
   // the scene's address as the run has it now (a named location's, or one typed in), for "Copy from scene" on the patient's
   // address. Both are handed over where both are filled: which one the run uses is not guessed here.
   async function sceneAddress(a) {
@@ -1993,7 +2026,7 @@
       createdAt: run.createdAt, lastSeenAt: run.lastSeenAt, lastSavedAt: run.lastSavedAt,
       restoredFrom: run.restoredFrom, counts, pages, log: run.log.slice(-60), times: run.times || null, dates: run.dates || null,
       sends: (run.sends || []).map(x => ({ kind: x.kind, status: x.status, destinationName: x.destinationName, ts: x.ts })), emailedAt: run.emailedAt || null,
-      lists: run.lists || null, owner: run.owner || null, crewIds: (run.crew || []).map(c => c && c.personnelId).filter(Boolean),
+      lists: run.lists || null, owner: run.owner || null, autoSigned: run.autoSigned || null, crewIds: (run.crew || []).map(c => c && c.personnelId).filter(Boolean),
       crew: (run.crew || []).filter(c => c && c.itemId).map(c => ({ itemId: c.itemId, pid: c.personnelId || null, roles: Array.isArray(c.roleIds) ? c.roleIds : [], name: `${c.lastName || ''}, ${c.firstName || ''}`.replace(/^, |, $/g, '').trim() })), // ESO sends a crew row without the name: the card names the person by pid
       crewCerts: (run.crew || []).filter(c => c && c.personnelId).map(c => ({ id: c.personnelId, cert: c.certification || null })),
       hasViews: Object.keys(run.views).length, hasCrew: !!(run.crew && run.crew.length),
@@ -2095,6 +2128,7 @@
         else if (a.name === 'valIssues') { post('event', { name: 'valIssues', id: a.id, issues: VAL.issues && VAL.recordId === a.recordId ? VAL.issues.filter(i => i && i.fieldRef).map(i => ({ ref: String(i.fieldRef).toUpperCase(), err: i.severityId === 1, msg: `${i.label || ((S.catalog && S.catalog.fields.find(f => f.r === String(i.fieldRef).toUpperCase())) || {}).n || String(i.address || i.fieldRef).split('.').pop()}: ${String(i.summary || i.description || '')}`, row: Array.isArray(i.ids) && i.ids.length > 0 })) : null }); }
         else if (a.name === 'capture') { post('event', { name: 'capture', id: a.id, state: captureState() }); }
         else if (a.name === 'sceneAddress') { sceneAddress(a); }
+        else if (a.name === 'autoSign') { autoSign(a).catch(e => { try { console.error('esosave autoSign', e); } catch (x) { /* no console */ } post('event', { name: 'autoSign', id: a.id, ok: false, error: String(e && e.message || e) }); }); }
         else if (a.name === 'fillTemplate') { fillTemplate(a); }
       }
     } catch (e) { log(null, 'ESO Save internal error: ' + (e && e.message), 'error'); }

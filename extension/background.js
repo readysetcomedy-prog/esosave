@@ -35,6 +35,7 @@ async function captureTab(tab) {
   out.storage = {};
   for (const [k, v] of Object.entries(all)) {
     if (k.startsWith('sigs:')) { out.storage[k] = `[${Array.isArray(v) ? v.length : 0} signature images left out]`; continue; }
+    if (k === 'settings' && v && v.signature) { out.storage[k] = { ...v, signature: { ...v.signature, strokes: `[${(v.signature.strokes || []).length} strokes left out]` } }; continue; }
     if (k.startsWith('qpcrAttP:')) { out.storage[k] = `[${Array.isArray(v) ? v.length : 0} photographed pages left out]`; continue; }
     let val = v;
     // ESO's field list as this agency has it (names, types, what each list holds), without the lists themselves

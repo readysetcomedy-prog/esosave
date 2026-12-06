@@ -43,7 +43,7 @@
   const sget = (keys) => new Promise(res => storage.get(keys, (v) => res(v || {})));
   const sset = (obj) => new Promise(res => storage.set(obj, () => res()));
   const sremove = (keys) => new Promise(res => storage.remove(keys, () => res()));
-  const DEFAULT_SETTINGS = { optOut: false, newRecordOff: true, valHighlight: true, quickTreatments: true, purgeHoursAfterLock: 0, probeSec: 20, heldProbeSec: 8, warmTabs: true, cardCollapsed: false, showTimes: true, sendPrompt: true, unsentList: true, quickHistory: true, quickMeds: true, quickAllergies: true, quickAcuity: true, quickDelays: true, quickTransport: true, quickAssess: true, quickDisposition: true, autoResponse: true, quickIncident: true, quickMechanism: true, quickFacilities: true, quickNarrative: true, quickPatient: true, quickRefusal: true, autoMileage: true, askBeforeLock: true, cadGate: true, vitalCopySkip: [], tplLocks: [], facilitySending: [], facilityDestination: [] };
+  const DEFAULT_SETTINGS = { signature: null, optOut: false, newRecordOff: true, valHighlight: true, quickTreatments: true, purgeHoursAfterLock: 0, probeSec: 20, heldProbeSec: 8, warmTabs: true, cardCollapsed: false, showTimes: true, sendPrompt: true, unsentList: true, quickHistory: true, quickMeds: true, quickAllergies: true, quickAcuity: true, quickDelays: true, quickTransport: true, quickAssess: true, quickDisposition: true, autoResponse: true, quickIncident: true, quickMechanism: true, quickFacilities: true, quickNarrative: true, quickPatient: true, quickRefusal: true, autoMileage: true, askBeforeLock: true, cadGate: true, vitalCopySkip: [], tplLocks: [], facilitySending: [], facilityDestination: [] };
   // The agency's standard facility chips (ids and names from ESO's saved facilities). Every install
   // starts with these; Settings can add or remove per device.
   const FAC = {
@@ -75,10 +75,10 @@
   // every tablet) is itself the agency's choice, made on the Management tab; today's agency block
   // starts locked, the rest open. A person's row carries the open ones; the agency row the locked
   // ones, the lock list, the template locks and the managers.
-  const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'vitalCopySkip', 'facilitySending', 'facilityDestination'];
+  const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'vitalCopySkip', 'facilitySending', 'facilityDestination', 'signature'];
   const DEFAULT_LOCKS = ['purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff'];
   const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features']; // always the agency's: never a person's, never a Settings switch
-  const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k)) : DEFAULT_LOCKS.slice();
+  const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k) && k !== 'signature') : DEFAULT_LOCKS.slice();
   const isLocked = (k) => locksIn(settings).includes(k);
   // The open settings follow the ESO login: one row per login in the agency's table, written when
   // the login is first seen and whenever they change something. Only these settings go there
@@ -189,6 +189,7 @@
     const data = await loadAll();
     settings = data.settings;
     facilityTypes = data.all.facilityTypes || null;
+    openFold = new Set(Array.isArray(data.all.folds) ? data.all.folds : []);
     catalog = data.all.catalog || null;
     tpls = data.all.tpls || tpls;
     renderBar();
@@ -231,7 +232,7 @@
       if (panelOpen && (panelView === 'settings' || panelView === 'management')) renderPanel(); layoutQuick();
     } else if (type === 'event' && payload && payload.name === 'attached') {
       onAttached(payload);
-    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels' || payload.name === 'valIssues' || payload.name === 'places' || payload.name === 'sceneAddress')) {
+    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels' || payload.name === 'valIssues' || payload.name === 'places' || payload.name === 'sceneAddress' || payload.name === 'autoSign')) {
       const w = pageWaits.get(payload.id); if (w) { pageWaits.delete(payload.id); w(payload); }
     } else if (type === 'event' && payload && payload.name === 'attachProgress') {
       onAttachProgress(payload);
@@ -265,7 +266,7 @@
       if (panelOpen) renderPanel();
     } else if (type === 'status' && payload) {
       lastStatus = payload;
-      attRetry();
+      attRetry(); autoSignSoon();
       // the Quick PCR's times follow ESO as they come in (a CAD import, a time entered on the page)
       if (tplWin && ed && ed.quick) { const el = tplWin.querySelector('[data-qtimes]'); if (el) { const t = document.createElement('template'); t.innerHTML = quickTimes(); if (t.content.firstElementChild && t.content.firstElementChild.outerHTML !== el.outerHTML) {
         // the call's times changed (CAD pulled): the whole form follows where nothing is being typed (a time asked as minutes is
@@ -352,6 +353,14 @@
     .panel .fac.locked { opacity: .7; }
     .mgmt .msec { border-top: 1px solid #eee; padding: 8px 0; } .mgmt .msec.off { opacity: .75; } .mgmt .mh { font-weight: 700; margin-bottom: 4px; }
     .mgmt .slk { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; font-size: 13px; border-top: 1px solid #f8fafc; }
+    .panel details.fold { border: 1px solid #e2e8f0; border-radius: 10px; margin: 8px 0; background: #fff; }
+    .panel details.fold > summary { cursor: pointer; font-weight: 700; padding: 10px 12px; font-size: 14px; list-style: none; display: flex; align-items: center; gap: 8px; }
+    .panel details.fold > summary::-webkit-details-marker { display: none; }
+    .panel details.fold > summary::before { content: '▸'; color: #64748b; width: 12px; } .panel details.fold[open] > summary::before { content: '▾'; }
+    .panel details.fold > summary .cnt { margin-left: auto; font-weight: 400; color: #64748b; font-size: 12px; white-space: nowrap; }
+    .panel details.fold > .foldb { padding: 0 12px 10px; }
+    .panel details.fold.sub { background: #f8fafc; margin: 6px 0; } .panel details.fold.sub > summary { font-size: 13px; padding: 8px 10px; }
+    .mgmt details.msec.fold { padding: 0; } .mgmt details.msec.fold > summary.mh { margin: 0; } .mgmt details.mgr.fold { padding: 0; }
     .mgmt .mgr { border: 1px solid #e5e7eb; border-radius: 8px; padding: 6px 10px; margin: 6px 0; } .mgmt .mgr .mn { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .mgmt .mgradd { display: flex; gap: 6px; margin-top: 6px; align-items: center; } .mgmt select { font: inherit; font-size: 13px; padding: 5px; flex: 1; min-width: 0; }
     .mgmt .tlsec { font-weight: 700; color: #334155; margin: 8px 0 2px; font-size: 13px; }
@@ -603,6 +612,7 @@
   }
   async function renderPanel() {
     if (!panel || !panelOpen) return;
+    if (sigPad.drawing) { sigPad.redraw = true; return; } // a pen on the signature pad is never drawn over
     const s = lastStatus || { runs: [], online: true };
     const all = await sget(null);
     const parts = [];
@@ -622,7 +632,7 @@
       const rowOf = (d) => {
         const lk = isLocked(d.k), dis = lk && !canA;
         const tag = lk ? '<span title="Locked by the agency: the same on every tablet">🔒</span> ' : '';
-        const head = d.head ? `<div class="s" style="margin-top:8px;font-weight:700">${esc(d.head)}${user ? ` <span class="muted" style="font-weight:400">· yours, ${esc(user)}: they follow your ESO login to any tablet, unless the agency locked them</span>` : ''}</div>` : '';
+        const head = '';
         if (d.type === 'number') return head + `<label class="s${dis ? ' locked' : ''}">${tag}${esc(d.before)} <input type="number" min="0" max="720" id="${d.id}" value="${esc(settings[d.k])}" ${dis ? 'disabled' : ''}> ${esc(d.after)}</label>`;
         if (d.type === 'bool') return head + `<label class="s${dis ? ' locked' : ''}${d.offByDefault ? ' top' : ''}"><input type="checkbox" id="${d.id}" ${d.offByDefault ? (settings[d.k] === true ? 'checked' : '') : (settings[d.k] === false ? '' : 'checked')} ${dis ? 'disabled' : ''}> ${tag}${d.label}</label>`;
         if (d.type === 'vitals') return head + `<div class="fac${dis ? ' locked' : ''}"><b>${tag}Vitals copy: what the copy button carries over</b><div class="muted" style="font-size:12px;margin:2px 0 4px">Untick anything that changes every time (blood pressure, say) so the copied vital comes in without it and nobody has to erase it.</div>` +
@@ -631,9 +641,15 @@
         return '';
       };
       const nLocked = SETTING_DEFS.filter(d => isLocked(d.k)).length;
+      const defOf = (k) => SETTING_DEFS.find(d => d.k === k), rows = (ks) => ks.map(defOf).filter(Boolean).map(rowOf).join('');
+      const cnt = (ks) => { const nl = ks.filter(isLocked).length; return `<span class="cnt">${ks.length} setting${ks.length === 1 ? '' : 's'}${nl ? ` · ${nl} 🔒` : ''}</span>`; };
+      const placed = new Set(['optOut']);
+      const folders = SETTING_FOLDERS.map(([key, title, items]) => { const ks = foldKeys(items); ks.forEach(k => placed.add(k));
+        return fold('s:' + key, esc(title) + cnt(ks), items.map(x => typeof x === 'string' ? rows([x]) : fold(`s:${key}/${x[0]}`, esc(x[1]) + cnt(x[2]), rows(x[2]), true)).join('')); }).join('');
+      const rest = SETTING_DEFS.filter(d => !placed.has(d.k)).map(d => d.k);
       parts.push(`<div class="run sview">` +
-        `<div class="lock">Each setting saves the moment it is changed. ${canA ? `Settings marked 🔒 are the agency's and apply to every tablet: yours to change here, and to lock or unlock under Management.` : `🔒 marks a setting set by the agency (${nLocked} of them). Those cannot be changed here; the rest are yours.`}</div>` +
-        SETTING_DEFS.map(rowOf).join('') + `</div>`);
+        `<div class="lock">Each setting saves the moment it is changed. Tap a folder to open it; it stays the way you leave it. ${canA ? `Settings marked 🔒 are the agency's and apply to every tablet: yours to change here, and to lock or unlock under Management.` : `🔒 marks a setting set by the agency (${nLocked} of them). Those cannot be changed here; the rest are yours.`}${user ? ` Yours follow your ESO login (${esc(user)}) to any tablet.` : ''}</div>` +
+        rows(['optOut']) + folders + (rest.length ? fold('s:other', 'Other' + cnt(rest), rows(rest)) : '') + fold('s:signature', `Signature<span class="cnt">${mySig() ? (mySig().auto ? 'saved · filled in automatically' : 'saved') : 'none yet'}</span>`, signatureUi()) + `</div>`);
     }
     if (panelView === 'unsent' && settings.unsentList !== false) {
       const items = u ? u.items : [];
@@ -678,6 +694,8 @@
     panel.innerHTML = parts.join('');
     panel.scrollTop = keepTop;
     panel.querySelectorAll('.sview input[id], .sview [data-vc]').forEach(el => el.addEventListener('change', onSettingChange));
+    signatureWire();
+    panel.querySelectorAll('details[data-fold]').forEach(d => d.addEventListener('toggle', () => { const k = d.dataset.fold, had = openFold.has(k); if (d.open) openFold.add(k); else openFold.delete(k); if (had !== d.open) sset({ folds: [...openFold] }); }));
     panel.querySelectorAll('.fac .facq').forEach(inp => inp.addEventListener('input', () => {
       const key = inp.closest('.fac').dataset.key; facSearch[key] = inp.value;
       const box = inp.closest('.fac'); const fresh = document.createElement('div'); fresh.innerHTML = facilityPicker(key, box.querySelector('b').textContent);
@@ -694,6 +712,105 @@
     panel.querySelectorAll('.mgmt [data-act], .mgmt [data-slock], .mgmt [data-feature]').forEach(el => el.addEventListener('click', onManagement));
     panel.querySelectorAll('.mgmt [data-perm]').forEach(el => el.addEventListener('change', onManagement));
     panel.querySelectorAll('[data-act]').forEach(el => { if (!el.closest('.mgmt')) el.addEventListener('click', onPanelAction); });
+  }
+  // ---- a person's own signature (the owner's design, 2026-12-06): drawn once under Settings, kept with their settings in
+  // their row of the table (the owner's ruling, told what that means: anyone holding the extension's key can read the table),
+  // and, where they tick it, put on a provider line of each run that has them as personnel. `signature` =
+  // { pid, strokes, auto, at }: `pid` is whose it is, so it is never used for anyone else.
+  // The strokes are ESO's own: each a flat list x, y, x, y… measured from the start of the signature line in pad widths (ESO's
+  // pad is 600 wide with the line starting at 35, 172; signatures recorded from it run x 0…0.84, y -0.2…0.014, and the model
+  // calls them `isNormalized`). The pad here is the same width with the same room above and below the line.
+  const SIG = { w: 600, h: 198, ox: 35, oy: 120, max: 3000 };
+  const sigPad = { strokes: [], drawing: false, redraw: false, open: false };
+  const mySig = () => { const g = settings.signature; return g && userId && g.pid === userId && Array.isArray(g.strokes) && g.strokes.length ? g : null; };
+  function sigDraw(c, strokes) {
+    const g = c.getContext('2d'); g.clearRect(0, 0, c.width, c.height);
+    g.strokeStyle = '#94a3b8'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(SIG.ox, SIG.oy + 0.5); g.lineTo(SIG.w - SIG.ox, SIG.oy + 0.5); g.stroke();
+    g.fillStyle = '#94a3b8'; g.font = '700 20px sans-serif'; g.fillText('✕', 10, SIG.oy + 4);
+    g.strokeStyle = '#0f172a'; g.lineWidth = 2.5; g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const st of strokes || []) { if (!Array.isArray(st) || st.length < 2) continue; g.beginPath(); for (let i = 0; i + 1 < st.length; i += 2) { const x = st[i] * SIG.w + SIG.ox, y = st[i + 1] * SIG.w + SIG.oy; if (i) g.lineTo(x, y); else g.moveTo(x, y); } if (st.length === 2) g.lineTo(st[0] * SIG.w + SIG.ox + 0.1, st[1] * SIG.w + SIG.oy); g.stroke(); }
+  }
+  function signatureUi() {
+    if (!user || !userId) return '<div class="muted">Sign in to ESO first: the signature is kept under your ESO login.</div>';
+    const g = mySig(), pad = sigPad.open || !g;
+    const canvas = (attr) => `<canvas ${attr} width="${SIG.w}" height="${SIG.h}" style="display:block;width:100%;max-width:520px;aspect-ratio:${SIG.w}/${SIG.h};background:#fff;border:1px solid #cbd5e1;border-radius:8px;touch-action:none"></canvas>`;
+    return `<div class="muted" style="font-size:12px;margin:0 0 6px">Your own, ${esc(user)}: it follows your ESO login to any tablet. Sign on the line the way you sign a run.</div>` +
+      (pad ? `${canvas('data-sigpad')}<div class="actions" style="margin:6px 0"><button class="a" data-sig="save">Save my signature</button><button class="a sec" data-sig="clear">Clear</button>${g ? '<button class="a sec" data-sig="cancel">Keep the one I have</button>' : ''}</div>`
+        : `${canvas('data-sigshow')}<div class="actions" style="margin:6px 0"><span class="muted" style="font-size:12px">Saved ${esc(new Date(g.at).toLocaleDateString())}</span><button class="a sec" data-sig="again">Sign again</button><button class="a sec" data-sig="remove">Remove it</button></div>`) +
+      `<label class="s${g ? '' : ' locked'}"><input type="checkbox" data-sigauto ${g && g.auto ? 'checked' : ''} ${g ? '' : 'disabled'}> Fill in your crew signature on new runs automatically?</label>` +
+      `<div class="muted" style="font-size:12px">Ticked: when the run open in ESO has you as personnel, your name is picked on a provider signature line and this signature is put on it, once a run. The Lead Provider line when the run has you as a lead (or you are the only one on it), the next provider line otherwise; with a crew of two or more it waits until the run shows the roles. A line already signed, or naming someone else, is never changed.${g ? '' : ' Save a signature first.'}</div>`;
+  }
+  function signatureWire() {
+    if (!panel) return;
+    const show = panel.querySelector('[data-sigshow]'); if (show && mySig()) sigDraw(show, mySig().strokes);
+    const pad = panel.querySelector('[data-sigpad]');
+    if (pad) {
+      sigDraw(pad, sigPad.strokes);
+      const at = (e) => { const r = pad.getBoundingClientRect(); const lx = (e.clientX - r.left) / r.width * SIG.w, ly = (e.clientY - r.top) / r.height * SIG.h; return [Math.round((Math.min(SIG.w, Math.max(0, lx)) - SIG.ox) / SIG.w * 1e4) / 1e4, Math.round((Math.min(SIG.h, Math.max(0, ly)) - SIG.oy) / SIG.w * 1e4) / 1e4]; };
+      const count = () => sigPad.strokes.reduce((n, st) => n + st.length / 2, 0);
+      const move = (e) => { if (!sigPad.drawing) return; const st = sigPad.strokes[sigPad.strokes.length - 1], [x, y] = at(e), n = st.length;
+        if (count() >= SIG.max || (n >= 2 && Math.hypot((x - st[n - 2]) * SIG.w, (y - st[n - 1]) * SIG.w) < 1.5)) return;
+        st.push(x, y); sigDraw(pad, sigPad.strokes); };
+      const end = () => { if (!sigPad.drawing) return; sigPad.drawing = false; if (sigPad.redraw) { sigPad.redraw = false; renderPanel(); } };
+      pad.addEventListener('pointerdown', (e) => { e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch (x) { /* no capture */ } sigPad.drawing = true; sigPad.strokes.push(at(e)); sigDraw(pad, sigPad.strokes); });
+      pad.addEventListener('pointermove', move); pad.addEventListener('pointerup', end); pad.addEventListener('pointercancel', end);
+    }
+    const put = async (g) => { settings.signature = g; await sset({ settings }); toPage('settings', settings); pushUser(); sigCache.delete(userId); for (const k of [...sigTried.keys()]) if (k.endsWith('|' + userId)) sigTried.delete(k); renderPanel(); };
+    panel.querySelectorAll('[data-sig]').forEach(b => b.addEventListener('click', async () => {
+      const act = b.dataset.sig, g = mySig();
+      if (act === 'clear') { sigPad.strokes = []; renderPanel(); }
+      else if (act === 'cancel') { sigPad.strokes = []; sigPad.open = false; renderPanel(); }
+      else if (act === 'again') { sigPad.strokes = []; sigPad.open = true; renderPanel(); }
+      else if (act === 'remove') { if (confirm('Remove your saved signature? It will no longer be filled in on runs.')) { sigPad.strokes = []; sigPad.open = false; await put(null); } }
+      else if (act === 'save') {
+        const strokes = sigPad.strokes.filter(st => st.length >= 2);
+        if (strokes.reduce((n, st) => n + st.length / 2, 0) < 8) { alert('ESO Save: sign on the line first.'); return; }
+        sigPad.strokes = []; sigPad.open = false;
+        await put({ pid: userId, strokes, auto: !!(g && g.auto), at: Date.now() });
+      }
+    }));
+    const auto = panel.querySelector('[data-sigauto]');
+    if (auto) auto.addEventListener('change', async () => { const g = mySig(); if (!g) return; await put({ ...g, auto: !!auto.checked }); if (auto.checked) autoSignSoon(); });
+  }
+  // The run open in ESO: each crew member who saved a signature and ticked the box is signed for, once. Their own is on this
+  // tablet; a partner's is read from their row (with signal). Lead: a lead role on the run, or the only one on it; with more
+  // crew and no roles yet it waits, so nobody is put on the wrong line.
+  const sigCache = new Map(); // person id → { at, g } as last read from the table
+  const sigTried = new Map(); // run|person → when it was last tried and could not be done yet
+  const LEAD_ROLES = ['14107', '14108']; // Lead - At Scene, Lead - Transport
+  let autoSignTimer = null, autoSignBusy = false;
+  function autoSignSoon() { clearTimeout(autoSignTimer); autoSignTimer = setTimeout(autoSign, 1500); }
+  async function sigOf(pid) {
+    if (pid === userId) return mySig();
+    const c = sigCache.get(pid); if (c && Date.now() - c.at < 5 * 60 * 1000) return c.g;
+    if (!lastStatus || !lastStatus.online) return null;
+    let g = null;
+    try { const row = await dbFind('person_id', pid); const x = row && row.settings && row.settings.signature; g = x && x.pid === pid && Array.isArray(x.strokes) && x.strokes.length ? x : null; } catch (e) { return null; }
+    sigCache.set(pid, { at: Date.now(), g });
+    return g;
+  }
+  async function autoSign() {
+    if (autoSignBusy || off() || !shadow) return;
+    const run = currentRun(); if (!run || run.locked || !inRunPage()) return;
+    const crew = (run.crew || []).filter(c => c.pid && c.itemId && !(run.autoSigned && run.autoSigned[c.pid]));
+    if (!crew.length) return;
+    autoSignBusy = true;
+    try {
+      const all = run.crew || [];
+      for (const c of crew) {
+        const key = run.recordId + '|' + c.pid; if (Date.now() - (sigTried.get(key) || 0) < 30000) continue;
+        const lead = (c.roles || []).map(String).some(r => LEAD_ROLES.includes(r)) || all.length === 1;
+        if (!lead && !(c.roles || []).length && !all.some(x => (x.roles || []).map(String).some(r => LEAD_ROLES.includes(r)))) continue; // no roles on the run yet
+        const g = await sigOf(c.pid);
+        if (!g || !g.auto) { sigTried.set(key, Date.now() + 4 * 60 * 1000); continue; }
+        const r = await pageAsk('autoSign', { recordId: run.recordId, pid: c.pid, itemId: c.itemId, lead, strokes: g.strokes, who: c.name || '' }, 30000);
+        if (!r || !r.ok) { sigTried.set(key, Date.now()); continue; }
+        if (r.slot) {
+          if (onTab('Signatures')) await reloadTab('Signatures').catch(() => {});
+          if (!veil) notice('Signature filled in', `${c.name || 'A crew member'}: the ${{ lead: 'Lead', first: 'First', second: 'Second', third: 'Third' }[r.slot] || ''} Provider line${r.held ? ' (held until ESO answers)' : ''}.`, 3500);
+        }
+      }
+    } finally { autoSignBusy = false; }
   }
   // ---- the login's row: fetched when the login is seen, written when they change something
   const dbHeaders = () => ({ apikey: SYNC.key, Authorization: 'Bearer ' + SYNC.key, 'Content-Type': 'application/json' });
@@ -731,10 +848,12 @@
     await syncAgency();
     try {
       const pid = userId;
+      if (settings.signature && settings.signature.pid !== pid) settings.signature = null; // never the last person's
       const row = await findPerson(who, pid);
       // their row, or, for a login the table has never seen, the agency defaults: not whatever the
       // last person on this tablet chose
       Object.assign(settings, openSettings(row && row.settings && typeof row.settings === 'object' ? row.settings : DEFAULT_SETTINGS));
+      if (settings.signature && settings.signature.pid !== pid) settings.signature = null;
       await sset({ settings }); toPage('settings', settings); layoutQuick();
       await dbPut(personRow(who, pid, { settings: openSettings(settings) }));
       syncedUser = who; syncDirty = false;
@@ -835,7 +954,7 @@
       const m = managers();
       const crew = ((facilityTypes && facilityTypes.crew) || []).filter(c => c.name && c.id !== userId && !m[c.id]).sort((a, b) => a.name.localeCompare(b.name));
       parts.push(`<div class="msec"><div class="mh">Managers</div>` +
-        (Object.keys(m).length ? Object.entries(m).map(([id, x]) => `<div class="mgr" data-mgr="${esc(id)}"><div class="mn"><b>${esc(x.name || id)}</b><button class="a sec" data-act="mgr-remove" title="Take every permission away and remove them from Management">Remove</button></div>${PERMS.map(([pm, l, why]) => `<label class="s"><input type="checkbox" data-perm="${pm}" ${x.perms && x.perms[pm] ? 'checked' : ''}> ${esc(l)} <span class="muted">· ${esc(why)}</span></label>`).join('')}</div>`).join('') : '<div class="muted">No managers yet. Everything here is yours alone until you name one.</div>') +
+        (Object.keys(m).length ? Object.entries(m).map(([id, x]) => `<details class="mgr fold sub" data-mgr="${esc(id)}" data-fold="m:mgr:${esc(id)}" ${openFold.has('m:mgr:' + id) ? 'open' : ''}><summary>${esc(x.name || id)}<span class="cnt">${PERMS.filter(([pm]) => x.perms && x.perms[pm]).length} of ${PERMS.length} allowed</span></summary><div class="foldb"><div class="mn"><b>${esc(x.name || id)}</b><button class="a sec" data-act="mgr-remove" title="Take every permission away and remove them from Management">Remove</button></div>${PERMS.map(([pm, l, why]) => `<label class="s"><input type="checkbox" data-perm="${pm}" ${x.perms && x.perms[pm] ? 'checked' : ''}> ${esc(l)} <span class="muted">· ${esc(why)}</span></label>`).join('')}</div></details>`).join('') : '<div class="muted">No managers yet. Everything here is yours alone until you name one.</div>') +
         (crew.length ? `<div class="mgradd"><select id="mgr-add"><option value="">Choose a person…</option>${crew.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button class="a" data-act="mgr-add">Add as manager</button></div>` : facilityTypes ? '' : '<div class="muted">Open a run once so ESO\'s crew list is loaded; then people can be added here.</div>') + `</div>`);
     } else parts.push(locked('Managers'));
     if (isAdmin()) {
@@ -848,7 +967,11 @@
     } else parts.push(locked('New features'));
     if (can('lockSettings')) {
       parts.push(`<div class="msec"><div class="mh">Settings locks</div><div class="muted">A locked setting is the agency's: its value goes to every tablet and nobody else can change it. An open one is each person's own. Locking takes the value this tablet has now; set it in Settings first.</div>` +
-        SETTING_DEFS.map(d => `<div class="slk"><span>${esc(d.short)}</span><button class="a ${isLocked(d.k) ? '' : 'sec'}" data-slock="${d.k}">${isLocked(d.k) ? '🔒 Locked' : '🔓 Open'}</button></div>`).join('') + '</div>');
+        (() => { const row = (d) => `<div class="slk"><span>${esc(d.short)}</span><button class="a ${isLocked(d.k) ? '' : 'sec'}" data-slock="${d.k}">${isLocked(d.k) ? '🔒 Locked' : '🔓 Open'}</button></div>`;
+          const placed = new Set(['optOut']), defs = (ks) => ks.map(k => SETTING_DEFS.find(d => d.k === k)).filter(Boolean);
+          const subs = SETTING_FOLDERS.map(([key, title, items]) => { const ds = defs(foldKeys(items)); ds.forEach(d => placed.add(d.k)); return fold('m:sl:' + key, `${esc(title)}<span class="cnt">${ds.filter(d => isLocked(d.k)).length} of ${ds.length} locked</span>`, ds.map(row).join(''), true); }).join('');
+          const rest = SETTING_DEFS.filter(d => !placed.has(d.k));
+          return defs(['optOut']).map(row).join('') + subs + (rest.length ? fold('m:sl:other', `Other<span class="cnt">${rest.filter(d => isLocked(d.k)).length} of ${rest.length} locked</span>`, rest.map(row).join(''), true) : ''); })() + '</div>');
     } else parts.push(locked('Settings locks'));
     if (can('lockTemplates')) {
       const L = tplLocks();
@@ -863,10 +986,17 @@
     if (can('deleteTemplates')) {
       const A = mgmt.all;
       parts.push(`<div class="msec"><div class="mh">Every template in the agency</div>` +
-        (A === null ? '<div class="muted">Looking…</div>' : A.length ? A.map(t => `<div class="tpl" data-tid="${esc(t.id)}"><div><b>${esc(t.name)}</b><div class="muted">by ${esc(t.owner_name || '')} · ${t.share === 'everyone' ? 'shared to everyone' : t.share === 'some' ? 'shared with certain people' : 'private'}${t.share !== 'private' && !t.approved ? ' · waiting for approval' : ''}</div></div><div class="actions"><button class="a danger" data-act="tpl-del">Delete</button></div></div>`).join('') : '<div class="muted">No templates yet.</div>') + '</div>');
+        (A === null ? '<div class="muted">Looking…</div>' : A.length ? (() => { const row = (t) => `<div class="tpl" data-tid="${esc(t.id)}"><div><b>${esc(t.name)}</b><div class="muted">by ${esc(t.owner_name || '')} · ${t.share === 'everyone' ? 'shared to everyone' : t.share === 'some' ? 'shared with certain people' : 'private'}${t.share !== 'private' && !t.approved ? ' · waiting for approval' : ''}</div></div><div class="actions"><button class="a danger" data-act="tpl-del">Delete</button></div></div>`;
+          if (A.length <= 6) return A.map(row).join(''); // a long list is kept by who made each
+          const by = new Map(); for (const t of A) { const k = t.owner_name || 'No name'; if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
+          return [...by.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([who, ts]) => fold('m:tpl:' + who, `${esc(who)}<span class="cnt">${ts.length} template${ts.length === 1 ? '' : 's'}</span>`, ts.map(row).join(''), true)).join(''); })() : '<div class="muted">No templates yet.</div>') + '</div>');
     } else parts.push(locked('Delete templates'));
     if (mgmt.note) parts.push(`<div class="muted">${esc(mgmt.note)}</div>`);
-    return `<div class="run mgmt">${parts.join('')}</div>`;
+    // each part of Management is a folder, named for its title
+    const mfold = (p) => { const m = /^<div class="msec"><div class="mh">([\s\S]*?)<\/div>/.exec(p); if (!m) return p;
+      const key = 'm:' + m[1].replace(/<[^>]*>|\(.*?\)|[^A-Za-z]/g, '').toLowerCase();
+      return `<details class="msec fold" data-fold="${key}" ${openFold.has(key) ? 'open' : ''}><summary class="mh">${m[1]}</summary><div class="foldb">${p.slice(m[0].length).replace(/<\/div>$/, '')}</div></details>`; };
+    return `<div class="run mgmt">${parts.map(mfold).join('')}</div>`;
   }
   async function saveAgency(keys) {
     await sset({ settings }); toPage('settings', settings);
@@ -927,8 +1057,27 @@
   }
   // Settings, in the order the panel shows them: key, the input's id, kind, the long label (HTML)
   // and the short name Management lists. The first seven are the agency's by default.
+  // The folders Settings is kept in, and their sub folders: [key, title, [setting keys, or [key, title, [setting keys]]]]. A
+  // setting named in none of them is shown under "Other", so one added later is never lost from the page.
+  const SETTING_FOLDERS = [
+    ['general', 'ESO Save on this tablet', ['purgeHoursAfterLock', 'warmTabs', 'showTimes', 'valHighlight']],
+    ['lock', 'Locking, faxing and sending', ['askBeforeLock', 'sendPrompt', 'unsentList']],
+    ['cad', 'CAD import and new runs', ['cadGate', 'newRecordOff']],
+    ['quick', 'Quick buttons', [
+      ['incident', 'Incident tab', ['quickDelays', 'quickFacilities', 'quickIncident', 'quickDisposition', 'autoResponse', 'autoMileage']],
+      ['patient', 'Patient tab', ['quickHistory', 'quickMeds', 'quickAllergies', 'quickPatient']],
+      ['narrative', 'Narrative tab', ['quickAcuity', 'quickTransport', 'quickMechanism', 'quickNarrative']],
+      ['flow', 'Flowchart and Assessments', ['quickTreatments', 'quickAssess']],
+      ['refusal', 'Refusal form', ['quickRefusal']]]],
+    ['vitals', 'Vitals copy', ['vitalCopySkip']],
+    ['fac', 'Facility chips', [['sending', 'Sending facilities (Scene)', ['facilitySending']], ['dest', 'Destination facilities', ['facilityDestination']]]],
+  ];
+  const foldKeys = (items) => items.flatMap(x => Array.isArray(x) ? x[2] : [x]);
+  // what is unfolded on Settings and Management, kept on this device so the page opens the way it was left
+  let openFold = new Set();
+  const fold = (key, titleHtml, body, sub) => `<details class="fold${sub ? ' sub' : ''}" data-fold="${esc(key)}" ${openFold.has(key) ? 'open' : ''}><summary>${titleHtml}</summary><div class="foldb">${body}</div></details>`;
   const SETTING_DEFS = [
-    { k: 'optOut', id: 'optout', type: 'bool', offByDefault: true, label: '<b>Don\'t use ESO Save.</b> Everything it does is off for me while this is ticked: the card stays folded, no quick buttons, templates, copies, scanner, call times, validation outlines, fax prompt or offline holding, and my saves go straight to ESO. Untick it to have it all back.', short: 'Don\'t use ESO Save' },
+    { k: 'optOut', id: 'optout', type: 'bool', offByDefault: true, label: '<b>Don\'t use ESO Save.</b> Everything it does is off for me while this is ticked: the card stays folded, no quick buttons, templates, copies, call times, validation outlines, fax prompt or offline holding, and my saves go straight to ESO. Untick it to have it all back.', short: 'Don\'t use ESO Save' },
     { k: 'purgeHoursAfterLock', id: 'purge', type: 'number', before: 'Clear a run from this device', after: 'hours after it is locked (0 = as soon as the lock is seen)', short: 'Hours a locked run stays on the device' },
     { k: 'warmTabs', id: 'warm', type: 'bool', label: 'Open every tab once, quietly, when a run opens (so tabs you have not touched still work with no signal)', short: 'Open every tab once when a run opens' },
     { k: 'showTimes', id: 'times', type: 'bool', label: "Show the call times (dispatched, en route, on scene, at patient, depart, at destination, transfer) in the empty part of ESO's top bar", short: "Call times in ESO's top bar" },
@@ -937,7 +1086,7 @@
     { k: 'askBeforeLock', id: 'asklock', type: 'bool', label: 'Before a lock, ask whether the proper paperwork is attached (or not required); No leaves the run open', short: 'Paperwork question before a lock' },
     { k: 'cadGate', id: 'cadgate', type: 'bool', label: "CAD import: only a run the call log shows you on may be imported. Unit Capability and Unit's Level of Care follow the crew's ESO certifications (a paramedic on the crew makes it ALS; a unit named NT… is non-transport)", short: 'CAD import only for your own runs' },
     { k: 'newRecordOff', id: 'newrec', type: 'bool', label: "ESO's New Record button is greyed out and does nothing, for everyone: a run starts from a CAD import, so no run is ever made without its dispatch number. A manager given New Record under Management keeps the button", short: 'New Record button greyed out' },
-    { k: 'quickDelays', id: 'qdelays', type: 'bool', head: 'Quick buttons', label: 'Delays: one "All: None/No Delay" button above the delay fields (Incident tab) that presses ESO\'s own None button on every delay still empty', short: 'Delays: All None' },
+    { k: 'quickDelays', id: 'qdelays', type: 'bool', label: 'Delays: one "All: None/No Delay" button above the delay fields (Incident tab) that presses ESO\'s own None button on every delay still empty', short: 'Delays: All None' },
     { k: 'quickHistory', id: 'qhistory', type: 'bool', label: 'History: one-tap chips for common conditions under Add History (Patient tab)', short: 'History chips' },
     { k: 'quickMeds', id: 'qmeds', type: 'bool', label: 'Medications: chips for common home meds under Add Medications (Patient tab)', short: 'Medication chips' },
     { k: 'quickAllergies', id: 'qallergies', type: 'bool', label: 'Allergies: chips for common allergies under Add Allergies (Patient tab)', short: 'Allergy chips' },
@@ -2929,6 +3078,9 @@
   // PDFs, kept as they are). A computer has no camera sheet, so it starts on the file.
   const attFrom = () => ed.quick.attFrom || (navigator.maxTouchPoints > 0 ? 'camera' : 'file');
   const PDF_MAX = 20 * 1024 * 1024;
+  // The tip beside Attach. For now only a facesheet fills anything (the Patient tab, on an iPad). UPDATE THIS TEXT when the AI
+  // reads the paperwork: say what each kind really fills by then (the owner's instruction, 2026-12-06).
+  const ATTACH_TIP = 'Adding your paperwork can fill many fields automatically. Be sure to attach things like the facesheet, PCS and monitor strips when you get them to take advantage.';
   // the camera or the file chooser, opened in the tap itself: what is picked comes back onto the form
   function attCapture(type, docId, replace) {
     const qk = ed.quick, file = attFrom() === 'file', single = (DOC_TYPES.find(t => t[0] === type) || [])[1];
@@ -4816,8 +4968,8 @@
   }
   function quickFrame(content, tabs, modal) {
     const qk = ed.quick, ph = QPCR[qk.step];
-    return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="att" title="Photograph the paperwork: it goes onto the run with Send to ESO">${attButton(qk.recordId)}</button><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button>${isAdmin() ? '<button class="tb sec" data-qact="test" title="Fill the form for a kind of call, to test it">Test call</button>' : ''}<button class="tb pri" data-qact="send">Send to ESO</button><button class="tb sec" data-qact="close">Close</button></div>
-      <div class="qhead"><div class="qcol"><div class="pages">${tabs}</div>${quickTimes()}</div></div>
+    return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button>${isAdmin() ? '<button class="tb sec" data-qact="test" title="Fill the form for a kind of call, to test it">Test call</button>' : ''}<button class="tb pri" data-qact="send">Send to ESO</button><button class="tb sec" data-qact="close">Close</button></div>
+      <div class="qhead"><div class="qcol"><div class="pages">${tabs}<button type="button" data-qact="att" class="${qk.attView ? 'on' : ''}" title="The paperwork: photograph it or pick a file; it goes onto the run with Send to ESO" style="border-color:#15803d;${qk.attView ? '' : 'color:#166534;'}">${attButton(qk.recordId)}</button><button type="button" data-qact="tip" class="${qk.tip ? 'on' : ''}" title="A tip about the paperwork" style="border-style:dashed">ⓘ Tip</button></div>${quickTimes()}</div>${qk.tip ? `<div class="qcol" data-qtip style="margin-top:8px"><div style="flex:1;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;font-size:15px;color:#1e3a8a"><b>Tip:</b> ${esc(ATTACH_TIP)}</div></div>` : ''}</div>
       <div class="body"><div class="qcol">${content}</div></div>${modal}${quickMore()}`;
   }
   // the time of an entry: the stretch it belongs to, the time itself, and a few likely ones to tap
@@ -5841,6 +5993,7 @@
       else if (act === 'test') { if (isAdmin()) { testBase = (await sget('qpcrTestBase')).qpcrTestBase || null; qk.testPick = true; renderEditor(); } }
       else if (act === 'untest') { qk.testPick = false; renderEditor(); }
       else if (act === 'att') { quickCloseItem(true); await attLoad(); qk.attView = true; qk.pick = false; qk.testPick = false; renderEditor(); }
+      else if (act === 'tip') { qk.tip = !qk.tip; renderEditor(); }
       else if (act === 'unatt') { qk.attView = false; qk.shot = null; qk.attAsk = null; renderEditor(); }
       else if (act === 'send') { quickCloseItem(true); quickSend(); }
       else if (act === 'astpl') {

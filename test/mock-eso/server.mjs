@@ -80,7 +80,7 @@ export function createMockEso() {
       id, incidentNumber: `TEST-${String(seq).padStart(4, '0')}`, state: 'draft', locked: false,
       tree: {}, ops: [], mappings: [], knownKeys: new Set(), autosaves: 0,
       incidentDateTime: new Date(), destination: null, // { name, fax, email }
-      crew: [{ personnelId: control.userId, itemId: randomUUID(), firstName: null, lastName: null, rank: 0, roleIds: [], certification: ({ 'person-1': 'cred-b1', 'person-2': 'cred-p2', 'person-m': 'cred-bm', 'person-j': 'cred-bj', 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0': 'cred-bg' })[control.userId] || null }],
+      crew: [{ personnelId: control.userId, itemId: randomUUID(), firstName: null, lastName: null, rank: 0, roleIds: [], certification: ({ 'person-1': 'cred-b1', 'person-2': 'cred-p2', 'person-m': 'cred-bm', 'person-j': 'cred-bj', 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0': 'cred-bg' })[control.userId] || null }].concat(control.partner ? [{ personnelId: control.partner, itemId: randomUUID(), firstName: null, lastName: null, rank: 0, roleIds: [], certification: null }] : []),
     };
     rec.knownKeys.add(rec.crew[0].itemId);
     records.set(id, rec);
@@ -155,6 +155,14 @@ export function createMockEso() {
       model.incidentTimes = { ...t, ...(model.incidentTimes || {}) };
     }
     if (name === 'Signatures' || name === 'Narrative' || name === 'FlowchartTreatments') model.crew = rec.crew;
+    if (name === 'Signatures') { // the provider lines are always there, empty until used, and a signature comes back as ESO returns one
+      const ss = model.standardSignatures = model.standardSignatures || {}, ps = ss.providerSignatures = ss.providerSignatures || {};
+      for (const s of ['lead', 'first', 'second', 'third']) {
+        if (!((s + 'ProviderId') in ps)) ps[s + 'ProviderId'] = null;
+        const g = ps[s + 'ProviderSignature'], k = g && g.strokes;
+        ps[s + 'ProviderSignature'] = k && typeof k === 'object' && !Array.isArray(k) ? { isNormalized: true, strokes: k.strokes || null, timestamp: k.signTimestamp || null } : { isNormalized: false, strokes: null, timestamp: null, ...(g || {}) };
+      }
+    }
     if (name === 'Patient') {
       // keyed groups come back as arrays of {itemId,...}, the way ESO returns them
       for (const k of ['patientMedicalHistories', 'patientAllergies', 'patientMedications']) {
