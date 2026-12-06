@@ -43,7 +43,7 @@
   const sget = (keys) => new Promise(res => storage.get(keys, (v) => res(v || {})));
   const sset = (obj) => new Promise(res => storage.set(obj, () => res()));
   const sremove = (keys) => new Promise(res => storage.remove(keys, () => res()));
-  const DEFAULT_SETTINGS = { signature: null, optOut: false, newRecordOff: true, valHighlight: true, quickTreatments: true, purgeHoursAfterLock: 0, probeSec: 20, heldProbeSec: 8, warmTabs: true, cardCollapsed: false, showTimes: true, sendPrompt: true, unsentList: true, quickHistory: true, quickMeds: true, quickAllergies: true, quickAcuity: true, quickDelays: true, quickTransport: true, quickAssess: true, quickDisposition: true, autoResponse: true, quickIncident: true, quickMechanism: true, quickFacilities: true, quickNarrative: true, quickPatient: true, quickRefusal: true, autoMileage: true, askBeforeLock: true, cadGate: true, vitalCopySkip: [], tplLocks: [], facilitySending: [], facilityDestination: [] };
+  const DEFAULT_SETTINGS = { signature: null, optOut: false, newRecordOff: true, valHighlight: true, quickTreatments: true, quickVitals: true, purgeHoursAfterLock: 0, probeSec: 20, heldProbeSec: 8, warmTabs: true, cardCollapsed: false, showTimes: true, sendPrompt: true, unsentList: true, quickHistory: true, quickMeds: true, quickAllergies: true, quickAcuity: true, quickDelays: true, quickTransport: true, quickAssess: true, quickDisposition: true, autoResponse: true, quickIncident: true, quickMechanism: true, quickFacilities: true, quickNarrative: true, quickPatient: true, quickRefusal: true, autoMileage: true, askBeforeLock: true, cadGate: true, vitalCopySkip: [], tplLocks: [], facilitySending: [], facilityDestination: [] };
   // The agency's standard facility chips (ids and names from ESO's saved facilities). Every install
   // starts with these; Settings can add or remove per device.
   const FAC = {
@@ -75,7 +75,7 @@
   // every tablet) is itself the agency's choice, made on the Management tab; today's agency block
   // starts locked, the rest open. A person's row carries the open ones; the agency row the locked
   // ones, the lock list, the template locks and the managers.
-  const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'vitalCopySkip', 'facilitySending', 'facilityDestination', 'signature'];
+  const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'quickVitals', 'vitalCopySkip', 'facilitySending', 'facilityDestination', 'signature'];
   const DEFAULT_LOCKS = ['purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff'];
   const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features']; // always the agency's: never a person's, never a Settings switch
   const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k) && k !== 'signature') : DEFAULT_LOCKS.slice();
@@ -1069,7 +1069,7 @@
       ['narrative', 'Narrative tab', ['quickAcuity', 'quickTransport', 'quickMechanism', 'quickNarrative']],
       ['flow', 'Flowchart and Assessments', ['quickTreatments', 'quickAssess']],
       ['refusal', 'Refusal form', ['quickRefusal']]]],
-    ['vitals', 'Vitals copy', ['vitalCopySkip']],
+    ['vitals', 'Vitals copy', ['quickVitals', 'vitalCopySkip']],
     ['fac', 'Facility chips', [['sending', 'Sending facilities (Scene)', ['facilitySending']], ['dest', 'Destination facilities', ['facilityDestination']]]],
   ];
   const foldKeys = (items) => items.flatMap(x => Array.isArray(x) ? x[2] : [x]);
@@ -1092,8 +1092,8 @@
     { k: 'quickAllergies', id: 'qallergies', type: 'bool', label: 'Allergies: chips for common allergies under Add Allergies (Patient tab)', short: 'Allergy chips' },
     { k: 'quickAcuity', id: 'qacuity', type: 'bool', label: 'Acuity: red, yellow and green buttons next to Initial and Final Patient Acuity (Narrative tab)', short: 'Acuity buttons' },
     { k: 'quickTransport', id: 'qtransport', type: 'bool', label: 'Transport: chips for how the patient was moved and positioned (Narrative tab)', short: 'Transport chips' },
-    { k: 'quickFacilities', id: 'qfacilities', type: 'bool', label: 'Facilities: chips for saved facilities above the Scene and Destination locations (Incident tab)', short: 'Facility chips' },
-    { k: 'quickIncident', id: 'qincident', type: 'bool', label: 'Incident: Run Type, Mutual Aid, EMD Complaint and Requested By rows under their labels, and Nursing Home / Other under the Scene and Destination types (only what ESO\'s own quick-picks lack)', short: 'Incident rows' },
+    { k: 'quickFacilities', id: 'qfacilities', type: 'bool', label: 'Scene and Destination: chips for saved facilities above the two locations, and Nursing Home / Other under their types (Incident tab). Off, the scene and the destination are what the CAD import brought, or typed by hand', short: 'Scene and Destination chips' },
+    { k: 'quickIncident', id: 'qincident', type: 'bool', label: 'Incident: Run Type, Mutual Aid, EMD Complaint and Requested By rows under their labels (only what ESO\'s own quick-picks lack), and the crew role chips', short: 'Incident rows and crew roles' },
     { k: 'quickMechanism', id: 'qmechanism', type: 'bool', label: 'Mechanism of injury: Blunt, Burn, Penetrating, Other chips (Narrative tab)', short: 'Mechanism chips' },
     { k: 'quickDisposition', id: 'qdisposition', type: 'bool', label: 'Disposition: Transported ALS/BLS, Refusal, Canceled (Prior/Scene) buttons under Unit Disposition; Transport Mode and Reason for Refusal outlined in red until answered (Incident tab)', short: 'Disposition buttons' },
     { k: 'autoResponse', id: 'qautoresp', type: 'bool', label: 'Auto-fill: choosing Emergent or Non-Emergent (response or transport mode) fills the lights/sirens, intersection, scheduled, speed and method fields that are still empty, and sets EMD Performed to No', short: 'Auto-fill on Emergent / Non-Emergent' },
@@ -1105,6 +1105,7 @@
     { k: 'autoMileage', id: 'qmileage', type: 'bool', label: 'Loaded mileage: press ESO\'s Calculate Mileage once the scene and destination both have an address (Incident tab)', short: 'Loaded mileage' },
     { k: 'valHighlight', id: 'valhl', type: 'bool', label: 'Show what the validation summary wants: every field on the open tab that ESO\'s validation summary names is outlined, red for an error and amber for a warning, with the reason when you hover or hold on it. It is checked again after each tab load and each save, so a field clears the moment it is filled and comes back if it is emptied. Turn it off if the outlines get in your way.', short: 'Validation outlines' },
 
+    { k: 'quickVitals', id: 'qvitals', type: 'bool', label: 'Vitals: a copy button beside each saved vital enters it again as a new one with the current time (Vitals tab)', short: 'Vitals copy button' },
     { k: 'vitalCopySkip', id: 'vcopy', type: 'vitals', short: 'What the vitals copy carries over' },
     { k: 'facilitySending', id: 'facs', type: 'facility', title: 'Sending facility chips (Scene)', short: 'Sending facility chips' },
     { k: 'facilityDestination', id: 'facd', type: 'facility', title: 'Destination facility chips', short: 'Destination facility chips' },
@@ -2351,10 +2352,10 @@
     // Location Type under Scene and Destination Type under Destination, whichever address mode
     // is showing. ESO's own quick-picks are agency-configured, so `hideShown` leaves out any chip
     // ESO is already showing for the field (a chip only appears where ESO's row lacks it).
-    scenetype: { setting: 'quickIncident', ref: 'DISPATCHPREDEFINEDLOCATIONTYPEID', what: 'Location Type', noOther: true, hideShown: true, items: [['Nursing Home', 'Nursing home', 'Nursing home'], ['Other Place', 'Other Specified Place', 'Other Specified Place']] },
-    scenetypeman: { setting: 'quickIncident', ref: 'DISPATCHMANUALLOCATIONTYPEID', what: 'Location Type', noOther: true, hideShown: true, items: [['Nursing Home', 'Nursing home', 'Nursing home'], ['Other Place', 'Other Specified Place', 'Other Specified Place']] },
-    desttype: { setting: 'quickIncident', ref: 'DESTINATIONPREDEFINEDLOCATIONTYPEID', what: 'Destination Type', noOther: true, hideShown: true, items: [['Nursing Home', 'Nursing Home', 'Nursing Home'], ['Other (Not Listed)', 'Other (Not Listed)', 'Other (Not Listed)']] },
-    desttypeman: { setting: 'quickIncident', ref: 'DESTINATIONMANUALLOCATIONTYPEID', what: 'Destination Type', noOther: true, hideShown: true, items: [['Nursing Home', 'Nursing Home', 'Nursing Home'], ['Other (Not Listed)', 'Other (Not Listed)', 'Other (Not Listed)']] },
+    scenetype: { setting: 'quickFacilities', ref: 'DISPATCHPREDEFINEDLOCATIONTYPEID', what: 'Location Type', noOther: true, hideShown: true, items: [['Nursing Home', 'Nursing home', 'Nursing home'], ['Other Place', 'Other Specified Place', 'Other Specified Place']] },
+    scenetypeman: { setting: 'quickFacilities', ref: 'DISPATCHMANUALLOCATIONTYPEID', what: 'Location Type', noOther: true, hideShown: true, items: [['Nursing Home', 'Nursing home', 'Nursing home'], ['Other Place', 'Other Specified Place', 'Other Specified Place']] },
+    desttype: { setting: 'quickFacilities', ref: 'DESTINATIONPREDEFINEDLOCATIONTYPEID', what: 'Destination Type', noOther: true, hideShown: true, items: [['Nursing Home', 'Nursing Home', 'Nursing Home'], ['Other (Not Listed)', 'Other (Not Listed)', 'Other (Not Listed)']] },
+    desttypeman: { setting: 'quickFacilities', ref: 'DESTINATIONMANUALLOCATIONTYPEID', what: 'Destination Type', noOther: true, hideShown: true, items: [['Nursing Home', 'Nursing Home', 'Nursing Home'], ['Other (Not Listed)', 'Other (Not Listed)', 'Other (Not Listed)']] },
     // Narrative tab. The ten impressions a rural service sees most; the secondary list carries the
     // same names.
     primary: { setting: 'quickNarrative', tab: 'Narrative', ref: 'PRIMARYIMPRESSIONID', what: 'Primary Impression', items: IMPRESSIONS },
@@ -2688,7 +2689,7 @@
   const copyButtons = new Map(); // time element -> button in our layer
   function vitalTimeCells() {
     const out = [];
-    if (!lastStatus || !lastStatus.lastView || lastStatus.lastView.view !== 'Vitals' || !lastStatus.currentRecordId) return out;
+    if (settings.quickVitals === false || !lastStatus || !lastStatus.lastView || lastStatus.lastView.view !== 'Vitals' || !lastStatus.currentRecordId) return out;
     for (const el of document.querySelectorAll('td, div, span, p, strong, b')) {
       if (host && host.contains(el)) continue;
       if (el.children.length > 1) continue;

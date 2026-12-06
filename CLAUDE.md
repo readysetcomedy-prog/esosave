@@ -420,6 +420,14 @@ named in no folder is shown under "Other", so add a new setting's key to a folde
 is `openFold` (storage key `folds`, this device only). Management's parts are folded in
 `managementUi` by `mfold` from their `.mh` titles (`m:<title letters>`).
 
+Every quick button or automatic fill on ESO's pages has a switch in `SETTING_DEFS` (the owner's
+rule, 2026-12-06): the owner can lock it on or off for everyone, and unlocked it is each person's
+own. A new one gets its own entry (open and on to start with, unless the owner says otherwise),
+its key in `ALL_SETTINGS`, `DEFAULT_SETTINGS` and a folder of `SETTING_FOLDERS`. `quickFacilities`
+is every quick button on the Scene and Destination locations (the saved-facility chips and the
+type rows `scenetype`/`desttype`), so locking it off leaves the CAD import as their source;
+`quickVitals` is the copy button on saved vitals (0.15.71).
+
 `ATTACH_TIP` (content.js) is the text of the **ⓘ Tip** beside Attach in the Quick PCR's tab row.
 **Update that text when the AI reads the paperwork**: say what each kind of paperwork really
 fills by then (the owner's instruction, 2026-12-06). Today only a facesheet fills anything.

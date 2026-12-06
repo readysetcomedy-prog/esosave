@@ -121,6 +121,15 @@ to bad signal or a hung page.
   template in the agency (by who made them once there are more than six). A folder shows how
   many settings it holds and how many are locked. All start shut; a tap opens one, and what is
   open stays open on that device, through redraws and the next time the panel is opened.
+- **Every setting has both controls** (0.15.71 closes the last gaps). Under Management, Settings
+  locks, the owner (or a manager with that permission) locks or opens each one; a locked one takes
+  the agency's value on every tablet and is greyed out for the crew, an open one is each person's
+  own to tick or untick under Settings. To make the CAD import the only quick way to fill the
+  scene and the destination, untick **Scene and Destination chips** (Settings, Quick buttons,
+  Incident tab) and lock it; unlock it to give the chips back. That one switch now covers the
+  saved-facility chips and the Nursing Home / Other rows under the two location types (those
+  rows used to go with the Incident rows). The copy button on saved vitals, the one quick
+  button that had no switch, has its own now (Settings, Vitals copy), on to start with.
 - **Signature** (0.15.70, the last folder under Settings, each login's own and never lockable).
   A pad with a signature line: sign it once, **Save my signature**; Sign again or Remove it
   later. Under it, **Fill in your crew signature on new runs automatically?** Ticked, when the

@@ -1061,6 +1061,18 @@ test("Location Type and Destination Type rows: Nursing Home and Other under the 
   await waitFor(async () => (await row('sr-desttype')).map(b => b.text).join() === 'Nursing Home,Other (Not Listed)', { label: 'both chips once ESO hides its quick-picks' });
   await tap('sr-desttype', 'Nursing Home');
   await waitFor(async () => (await tree()).destination?.predefinedAddress?.locationTypeID === 6577, { label: 'Nursing Home on the destination', timeout: 15000 });
+  // these rows go with the Scene and Destination chips, not with the Incident rows: that one switch takes every quick button off
+  // the two locations (the CAD import is then what fills them), and the Incident rows stay
+  await openSettingsPanel();
+  const tick = (id, on) => T.page.evaluate(([i, v]) => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.panel #' + i); c.checked = v; c.dispatchEvent(new Event('change', { bubbles: true })); }, [id, on]);
+  await tick('qincident', false);
+  await waitFor(async () => (await row('sr-runtype')).length === 0, { label: 'the Incident rows off' });
+  assert.ok((await row('sr-desttype')).length > 0, 'not the Incident rows\' switch');
+  await tick('qincident', true); await tick('qfacilities', false);
+  await waitFor(async () => (await row('sr-desttype')).length === 0 && (await row('sr-scenetypeman')).length === 0, { label: 'the type rows go with the Scene and Destination chips' });
+  await waitFor(async () => (await row('sr-runtype')).length > 0, { label: 'the Incident rows stay' });
+  await tick('qfacilities', true);
+  await waitFor(async () => (await row('sr-desttype')).length > 0, { label: 'and back' });
 });
 
 test('Run Type, Mutual Aid, EMD Complaint and Requested By rows; Mutual Aid only once the run type is mutual aid', async () => {
@@ -1789,7 +1801,14 @@ test('vitals copy: the groups the crew unticks in Settings are left out of the c
   assert.equal(c.bloodPressure?.bloodPressureSystolic ?? null, null, 'blood pressure left out');
   assert.equal(c.glasgowComaScale?.glascowComaTotalScore ?? null, null, 'GCS left out');
   assert.ok(!rec.ops.some(o => o.address.includes(c.itemId) && /bloodPressure|glasgowComaScale/.test(o.address)), 'never sent');
+  // the copy button has a switch of its own, a person's unless the agency locks it: off, no button
   await T.setStorage({ settings: { ...(await T.storage()).settings, vitalCopySkip: [] } });
+  await openSettingsPanel();
+  const tick = (id, on) => T.page.evaluate(([i, v]) => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.panel #' + i); c.checked = v; c.dispatchEvent(new Event('change', { bubbles: true })); }, [id, on]);
+  await tick('qvitals', false);
+  await waitFor(async () => (await buttons()).length === 0 && (await T.storage()).settings.quickVitals === false, { label: 'the copy buttons are gone' });
+  await tick('qvitals', true);
+  await waitFor(async () => (await buttons()).length === 2, { label: 'and back' });
   await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: 'TEST, MEDIC', settings: {} }) });
 });
 
