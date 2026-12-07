@@ -3712,6 +3712,56 @@ test('Settings and Management are kept in folders that stay the way they are lef
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
 });
 
+test('Billing: a tab of the card for the owner and whoever they give it to; the runs still unlocked in ESO between two days, every one looked up by run number in the call log', async () => {
+  const sh = (fn, arg) => T.page.evaluate(fn, arg);
+  const tabs = () => sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.panel .tabs [data-act]')).map(b => b.dataset.act));
+  // ---- the crew has no Billing tab
+  await setAgency({ ...(await agencyRow()), managers: {} });
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+  const a = await freshRun(); await signedIn('TEST, MEDIC');
+  await openPanel();
+  assert.ok(!(await tabs()).includes('billing'), 'not for the crew');
+  // three runs in ESO: two left unlocked, one locked
+  const b = await freshRun();
+  const c = await freshRun();
+  await app(() => window.app.edit('incident', 'incident.scene.manualAddress.locationName', 'C St'));
+  await waitFor(async () => ((await T.run(c)) || {}).batches?.length >= 1, { label: 'a save' });
+  await app(() => window.app.lock());
+  await waitFor(async () => (await T.record(c)).state === 'locked', { label: 'locked' });
+  const inc = async (id) => (await T.record(id)).incidentNumber;
+  const [na, nb, nc] = [await inc(a), await inc(b), await inc(c)];
+  await fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table: 'call_log_entries', rows: [{ runnumber: na, callsign: 'M1', createdat: '2026-09-15T14:00:00Z' }, { runnumber: nc, callsign: 'M1', createdat: '2026-09-15T15:00:00Z' }, { runnumber: 'OTHER-1', callsign: 'M2', createdat: '2026-09-15T16:00:00Z' }] }) });
+  // ---- the owner has it, and gives it to a manager by name
+  await T.control(OWNER);
+  await freshRun(); await signedIn(OWNER.userName);
+  await openPanel();
+  assert.deepEqual((await tabs()).slice(-2), ['management', 'billing']);
+  await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel .tabs [data-act=billing]').click());
+  await waitFor(() => sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-billdate=from]')), { label: 'the Billing tab' });
+  const range = () => sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.panel .bill [data-billdate]')).map(i => i.value));
+  { const [from, to] = await range(); assert.match(from, /^\d{4}-\d\d-\d\d$/); assert.match(to, /^\d{4}-\d\d-\d\d$/); assert.ok(from < to, 'a week to start with'); }
+  // ESO's own list filtered to a range: the days follow it
+  await app(() => fetch('/ehr/api/PatientCareRecords/Search', { method: 'POST', body: '{}' }).catch(() => {})); // (not through the app: nothing follows)
+  await app(() => new Promise(res => { const x = new XMLHttpRequest(); x.open('POST', '/ehr/api/PatientCareRecords/Search'); x.setRequestHeader('Content-Type', 'application/json'); x.onloadend = () => res(); x.send(JSON.stringify({ startDate: '01/01/2020', endDate: '12/31/2030', index: 0, count: 100, filters: [{ fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [1] }] })); }));
+  await waitFor(async () => (await range()).join() === '2020-01-01,2030-12-31', { label: "the days ESO's list was filtered to" });
+  await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-act=bill-find]').click());
+  await waitFor(() => sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-billsum]')), { label: 'found', timeout: 20000 });
+  const found = await sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.panel .bill [data-billrun]')).map(r => [r.dataset.billrun, r.querySelector('.pill').textContent]));
+  assert.ok(found.some(([n, p]) => n === na && p === 'in the call log'), 'an unlocked run the call log has');
+  assert.ok(found.some(([n, p]) => n === nb && p === 'not in the call log'), 'an unlocked run it does not have');
+  assert.ok(!found.some(([n]) => n === nc), 'a locked run is not listed');
+  assert.ok(!found.some(([n]) => n === 'OTHER-1'), 'only what ESO has unlocked');
+  assert.match(await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-billsum]').textContent), /unlocked of \d+ runs in ESO, 01\/01\/2020 to 12\/31\/2030: \d+ in the call log, \d+ not\./);
+  // a manager given "Billing tab" has it; without it, not
+  await setAgency({ ...(await agencyRow()), managers: { 'person-1': { name: 'TEST, MEDIC', perms: { billing: true } } } });
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+  await freshRun(); await signedIn('TEST, MEDIC');
+  await openPanel();
+  await waitFor(async () => (await tabs()).includes('billing'), { label: 'granted' });
+  await setAgency({ ...(await agencyRow()), managers: {} });
+  await fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table: 'call_log_entries', rows: [] }) });
+});
+
 test('new features are off for the crews until the owner turns them on under Management; the owner has them meanwhile', async () => {
   const dbRow = async () => (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
   const row0 = await dbRow(); const { features, ...rest } = row0.settings || {};

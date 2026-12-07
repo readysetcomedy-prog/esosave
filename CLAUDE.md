@@ -412,6 +412,24 @@ fuzzy label matching (the owner's rule). In the Quick PCR the plan's ops become 
 has no question for (middle name, SSN, phones) is kept as `qk.fsExtra` (in the draft) and sent
 with `fillTemplate`'s `extra` (one `saveOps` on the patient scope), then cleared.
 
+## Billing (0.15.73)
+
+A tab of the card (`billingUi`, `billFind`, state `bill`), shown where `can('billing')`: the owner,
+and managers given the `billing` permission (`PERMS`). `unlockedRuns` (inject.js) runs ESO's
+`POST /PatientCareRecords/Search` over the two days with no filters, every page, and keeps the
+rows whose `status` is not `REPORT_LOCKED` (and not `deleted`); `S.listFilter` remembers the days
+ESO's own list was last filtered to (seen in `pipeline`, in the status as `listFilter`). The run
+numbers are looked up in `call_log_entries` (`runnumber=in.(…)`, the anon key, read only).
+
+**Not done: marking those runs incomplete on the website.** The owner asked for it ("look at our
+database and see how we do that between the incomplete page and the biller's page"). That lives
+in the website's code (`readysetcomedy-prog/rmedwebsite`), which this session was refused access
+to twice (2026-12-05 and 2026-12-07); it was not worked around, and the production database was
+not queried from here. Before building it: read how the website stores "incomplete" (which table
+and columns, who may write them, what else the two pages set), or have the owner say. Do not
+guess a column, and do not write to the agency's tables with the anon key without knowing its
+row-level rules allow it.
+
 ## Folders, the Tip, and a person's signature (0.15.70)
 
 `SETTING_FOLDERS` is the one list of folders: Settings draws it (`fold(key, title, body, sub)`,

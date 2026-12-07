@@ -104,6 +104,7 @@
     ['approveTemplates', 'Approve templates', 'a template they share is approved as it is saved'],
     ['deleteTemplates', 'Delete templates', 'anyone\'s, from the Templates window or here'],
     ['preview', 'Try new features', 'Quick PCR and Make a Template work for them while they are off for the crews'],
+    ['billing', 'Billing tab', 'the Billing tab on the card: the runs still unlocked in ESO, matched to the call log'],
     ['newRecord', 'New Record button', 'ESO\'s New Record button works for them while the agency has it greyed out for everyone else'],
   ];
   // "Don't use ESO Save": the login's own choice (saved to their row). With it on, the card stays
@@ -232,7 +233,7 @@
       if (panelOpen && (panelView === 'settings' || panelView === 'management')) renderPanel(); layoutQuick();
     } else if (type === 'event' && payload && payload.name === 'attached') {
       onAttached(payload);
-    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels' || payload.name === 'valIssues' || payload.name === 'places' || payload.name === 'sceneAddress' || payload.name === 'autoSign')) {
+    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels' || payload.name === 'valIssues' || payload.name === 'places' || payload.name === 'sceneAddress' || payload.name === 'autoSign' || payload.name === 'unlockedRuns')) {
       const w = pageWaits.get(payload.id); if (w) { pageWaits.delete(payload.id); w(payload); }
     } else if (type === 'event' && payload && payload.name === 'attachProgress') {
       onAttachProgress(payload);
@@ -625,8 +626,10 @@
     if (off()) parts.push(`<div class="run" style="border-color:#f59e0b;background:#fffbeb"><b>ESO Save is off for you.</b> Nothing is recorded, held, filled or added until you untick "Don't use ESO Save" at the top of Settings.</div>`);
     const u = s.unsent, nUnsent = u ? u.items.length : 0;
     const tab = (v, label) => `<button class="a ${panelView === v ? '' : 'sec'}" data-act="${v}">${label}</button>`;
-    parts.push(`<div class="actions tabs">${tab('runs', `Current Runs${nRuns ? ` (${nRuns})` : ''}`)}${settings.unsentList !== false ? tab('unsent', `Faxes Not Sent${nUnsent ? ` (${nUnsent})` : ''}`) : ''}${tab('settings', 'Settings')}${tab('management', `Management${can('approveTemplates') && mgmt.pending && mgmt.pending.length ? ` (${mgmt.pending.length})` : ''}`)}</div>`);
+    parts.push(`<div class="actions tabs">${tab('runs', `Current Runs${nRuns ? ` (${nRuns})` : ''}`)}${settings.unsentList !== false ? tab('unsent', `Faxes Not Sent${nUnsent ? ` (${nUnsent})` : ''}`) : ''}${tab('settings', 'Settings')}${tab('management', `Management${can('approveTemplates') && mgmt.pending && mgmt.pending.length ? ` (${mgmt.pending.length})` : ''}`)}${can('billing') ? tab('billing', 'Billing') : ''}</div>`);
+    if (panelView === 'billing' && !can('billing')) panelView = 'runs';
     if (panelView === 'management') parts.push(managementUi());
+    if (panelView === 'billing') parts.push(billingUi());
     if (panelView === 'settings') {
       const canA = can('lockSettings');
       const rowOf = (d) => {
@@ -695,6 +698,7 @@
     panel.scrollTop = keepTop;
     panel.querySelectorAll('.sview input[id], .sview [data-vc]').forEach(el => el.addEventListener('change', onSettingChange));
     signatureWire();
+    panel.querySelectorAll('[data-billdate]').forEach(i => i.addEventListener('change', () => { bill[i.dataset.billdate] = i.value; bill.own = true; }));
     panel.querySelectorAll('details[data-fold]').forEach(d => d.addEventListener('toggle', () => { const k = d.dataset.fold, had = openFold.has(k); if (d.open) openFold.add(k); else openFold.delete(k); if (had !== d.open) sset({ folds: [...openFold] }); }));
     panel.querySelectorAll('.fac .facq').forEach(inp => inp.addEventListener('input', () => {
       const key = inp.closest('.fac').dataset.key; facSearch[key] = inp.value;
@@ -712,6 +716,47 @@
     panel.querySelectorAll('.mgmt [data-act], .mgmt [data-slock], .mgmt [data-feature]').forEach(el => el.addEventListener('click', onManagement));
     panel.querySelectorAll('.mgmt [data-perm]').forEach(el => el.addEventListener('change', onManagement));
     panel.querySelectorAll('[data-act]').forEach(el => { if (!el.closest('.mgmt')) el.addEventListener('click', onPanelAction); });
+  }
+  // ---- Billing (the owner's design, 2026-12-07): a tab of the card for the owner and whoever they give "Billing tab" to.
+  // Its first tool: the runs ESO still has unlocked between two days (ESO's own records search, every page), each looked up
+  // by run number in the agency's call log. Marking them incomplete on the website is the next step, not wired yet: how the
+  // website keeps "incomplete" has to be seen first (its code could not be read from here).
+  const bill = { from: '', to: '', own: false, busy: false, rows: null, total: 0, error: '', at: 0, range: null };
+  const isoOf = (mdy) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(mdy || ''); return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : ''; };
+  const mdyOfIso = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${m[2]}/${m[3]}/${m[1]}` : ''; };
+  function billingUi() {
+    // the days start as ESO's own records list was last filtered, else the last seven; once changed here they are the user's
+    const lf = lastStatus && lastStatus.listFilter;
+    if (!bill.own) {
+      if (lf && isoOf(lf.from) && isoOf(lf.to)) { bill.from = isoOf(lf.from); bill.to = isoOf(lf.to); }
+      else if (!bill.from) { const d = new Date(), iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; bill.to = iso(d); d.setDate(d.getDate() - 7); bill.from = iso(d); }
+    }
+    const rows = bill.rows || [], hit = rows.filter(r => r.inLog), miss = rows.filter(r => !r.inLog);
+    const when = (t) => { const d = t ? new Date(t) : null; return d && !isNaN(d) ? `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : ''; };
+    const line = (r) => `<div class="slk" data-billrun="${esc(r.incidentNumber)}"><span><b>${esc(r.incidentNumber || '(no run number)')}</b> <span class="muted">· ${esc(when(r.incidentDateTime))}${r.unitId ? ' · ' + esc(r.unitId) : ''}</span></span><span class="pill ${r.inLog ? 'good' : 'warn'}">${r.inLog ? 'in the call log' : 'not in the call log'}</span></div>`;
+    return `<div class="run mgmt bill"><div class="lock">Billing is ${isAdmin() ? 'yours; give it to someone under Management, Managers ("Billing tab")' : `what ${esc(ADMIN.name)} granted you`}.</div>
+      <div class="msec"><div class="mh">Runs still unlocked in ESO</div>
+        <div class="muted">Every run in ESO's records list between these days that is not locked, looked up by run number in the call log.${lf && !bill.own ? ' The days are the ones ESO\'s list was last filtered to.' : ''}</div>
+        <div class="mgradd" style="flex-wrap:wrap"><label class="s" style="margin:0">From <input type="date" data-billdate="from" value="${esc(bill.from)}"></label><label class="s" style="margin:0">to <input type="date" data-billdate="to" value="${esc(bill.to)}"></label><button class="a" data-act="bill-find" ${bill.busy ? 'disabled' : ''}>${bill.busy ? 'Looking…' : 'Find the unlocked runs'}</button></div>
+        ${bill.error ? `<div class="muted" data-billerr style="color:#b91c1c">${esc(bill.error)}</div>` : ''}
+        ${bill.rows ? `<div data-billsum style="margin:8px 0 4px"><b>${rows.length} unlocked</b> of ${bill.total} run${bill.total === 1 ? '' : 's'} in ESO, ${esc(bill.range || '')}: ${hit.length} in the call log, ${miss.length} not.</div>${hit.map(line).join('')}${miss.map(line).join('')}
+          <div class="muted" style="margin-top:8px">Marking these incomplete on the website is not connected yet.</div>` : ''}
+      </div></div>`;
+  }
+  async function billFind() {
+    if (!can('billing') || bill.busy) return;
+    const from = mdyOfIso(bill.from), to = mdyOfIso(bill.to);
+    if (!from || !to || bill.from > bill.to) { bill.error = 'Pick the first day and the last day (the first not after the last).'; renderPanel(); return; }
+    bill.busy = true; bill.error = ''; renderPanel();
+    try {
+      const r = await pageAsk('unlockedRuns', { from, to }, 120000);
+      if (!r || !r.ok) { bill.error = (r && r.error) || 'ESO did not answer.'; return; }
+      const nums = [...new Set(r.rows.map(x => x.incidentNumber).filter(Boolean))], inLog = new Set();
+      try { for (let i = 0; i < nums.length; i += 40) { const got = await agencyGet(`call_log_entries?runnumber=in.(${nums.slice(i, i + 40).map(encodeURIComponent).join(',')})&select=runnumber`); for (const c of got || []) inLog.add(String(c.runnumber).trim()); } }
+      catch (e) { bill.error = 'The call log could not be read (no signal, or the table is away): the runs are listed without it.'; }
+      bill.rows = r.rows.map(x => ({ ...x, inLog: inLog.has(x.incidentNumber) })).sort((a, b) => String(a.incidentDateTime || '').localeCompare(String(b.incidentDateTime || '')));
+      bill.total = r.total; bill.at = Date.now(); bill.range = `${from} to ${to}`;
+    } finally { bill.busy = false; if (panelOpen) renderPanel(); }
   }
   // ---- a person's own signature (the owner's design, 2026-12-06): drawn once under Settings, kept with their settings in
   // their row of the table (the owner's ruling, told what that means: anyone holding the extension's key can read the table),
@@ -1007,6 +1052,7 @@
     const el = e.currentTarget;
     const act = el.dataset.act;
     const tid = el.closest('[data-tid]') && el.closest('[data-tid]').dataset.tid;
+    if (act === 'bill-find') { billFind(); return; }
     try {
       if (act === 'mgr-add') {
         if (!isAdmin()) return;
@@ -1151,6 +1197,7 @@
     else if (act === 'runs') { panelView = 'runs'; renderPanel(); }
     else if (act === 'unsent') { panelView = 'unsent'; renderPanel(); if (!lastStatus || !lastStatus.unsent || Date.now() - lastStatus.unsent.at > 2 * 60 * 1000) toPage('action', { name: 'scanUnsent' }); }
     else if (act === 'settings') { panelView = 'settings'; renderPanel(); }
+    else if (act === 'billing') { if (can('billing')) { panelView = 'billing'; renderPanel(); } }
     else if (act === 'management') { panelView = 'management'; if (can('approveTemplates') || can('deleteTemplates')) mgmtLoad(); renderPanel(); }
     else if (act === 'toggle-log') { if (openLogs.has(id)) openLogs.delete(id); else openLogs.add(id); renderPanel(); }
     else if (act === 'rescan') { toPage('action', { name: 'scanUnsent' }); }

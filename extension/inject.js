@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.72';
+  const VERSION = '0.15.73';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -822,6 +822,10 @@
       return res;
     }
     if (kind.type !== 'view' && kind.type !== 'autosave' && kind.type !== 'create') maybeLearnCompanion(req);
+    if (kind.type === 'record' && /^Search$/i.test(kind.recordId || '') && typeof req.body === 'string') { // ESO's records list, as it was just filtered
+      const b = tryJSON(req.body);
+      if (b && typeof b.startDate === 'string' && typeof b.endDate === 'string' && (!S.listFilter || S.listFilter.from !== b.startDate || S.listFilter.to !== b.endDate)) { S.listFilter = { from: b.startDate, to: b.endDate, at: Date.now() }; emit(); }
+    }
     switch (kind.type) {
       case 'autosave': return handleAutosave(kind, req);
       case 'view': return handleView(kind, req);
@@ -1598,6 +1602,22 @@
     const b = await saveOpsIsolating(run, scope, ops.slice(mid), what, kind); if (!b.ok) return b;
     return { ok: true, held: !!(a.held || b.held), refused: a.refused.concat(b.refused) };
   }
+  // Billing: every run in ESO's records list between two days that is not locked (and not deleted), all its pages, by ESO's
+  // own search (the one its list makes; a row's status is REPORT_LOCKED or REPORT_UNLOCKED).
+  async function unlockedRuns(a) {
+    const done = (r) => post('event', { name: 'unlockedRuns', id: a.id, ...r });
+    if (!S.xsrf) return done({ ok: false, error: 'Open any ESO page first so the extension can see your session.' });
+    const rows = [];
+    for (let index = 0; index < 3000; index += 100) {
+      const res = await rawRequest({ method: 'POST', url: apiUrl('/PatientCareRecords/Search'), headers: headersFor(true), timeout: 30000, body: JSON.stringify({ startDate: a.from, endDate: a.to, index, count: 100, filters: [] }) });
+      if (outcome(res) !== 'ok') return done({ ok: false, error: outcome(res) === 'net' ? 'ESO did not answer. Check the signal and try again.' : `ESO refused the search: ${summarize(res)}` });
+      const j = tryJSON(res.text), page = j && Array.isArray(j.data) ? j.data : [];
+      rows.push(...page);
+      if (page.length < 100) break;
+    }
+    const open = rows.filter(r => r && r.pcrId && !r.deleted && r.status !== 'REPORT_LOCKED');
+    done({ ok: true, total: rows.filter(r => r && !r.deleted).length, rows: open.map(r => ({ pcrId: r.pcrId, incidentNumber: String(r.incidentNumber || '').trim(), incidentDateTime: r.incidentDateTime || null, unitId: r.unitId || null })) });
+  }
   // A crew member's own saved signature onto a provider line of the Signatures tab, as the app writes one (recorded: the
   // line's provider is the crew row's itemId, the signature its strokes with the time it was put there). The lead goes on
   // the Lead Provider line, anyone else on the next free one; a line that names someone else, or is signed, is never
@@ -2039,7 +2059,7 @@
     return {
       version: VERSION, online: S.online, loggedOut: S.loggedOut, pushing: S.pushing, ready: S.ready, hasToken: !!S.xsrf,
       currentRecordId: S.currentRecordId, lastView: S.lastView, lastEvent: S.lastEvent, user: S.user, userId: S.userId,
-      settings: S.settings, learnedTabs: Object.keys(S.tabRequests || {}),
+      settings: S.settings, listFilter: S.listFilter || null, learnedTabs: Object.keys(S.tabRequests || {}),
       trail: S.trail, net: S.net, errors: S.errors, bundleShape: S.bundleShape || null,
     };
   }
@@ -2049,7 +2069,7 @@
     const runs = Object.values(S.runs).map(summary).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
     return {
       version: VERSION, online: S.online, loggedOut: S.loggedOut, pushing: S.pushing, ready: S.ready, hasToken: !!S.xsrf,
-      currentRecordId: S.currentRecordId, runs, lastEvent: S.lastEvent, lastView: S.lastView, user: S.user, userId: S.userId,
+      currentRecordId: S.currentRecordId, runs, lastEvent: S.lastEvent, lastView: S.lastView, user: S.user, userId: S.userId, listFilter: S.listFilter || null,
       held: runs.reduce((n, r) => n + r.counts.held + (r.pendingCreate ? 1 : 0) + r.sends.filter(x => x.status === 'held').length, 0),
       unsent: S.unsent || null,
       rejected: runs.reduce((n, r) => n + (r.locked ? 0 : r.counts.rejected), 0), // a locked run can take no change
@@ -2128,6 +2148,7 @@
         else if (a.name === 'valIssues') { post('event', { name: 'valIssues', id: a.id, issues: VAL.issues && VAL.recordId === a.recordId ? VAL.issues.filter(i => i && i.fieldRef).map(i => ({ ref: String(i.fieldRef).toUpperCase(), err: i.severityId === 1, msg: `${i.label || ((S.catalog && S.catalog.fields.find(f => f.r === String(i.fieldRef).toUpperCase())) || {}).n || String(i.address || i.fieldRef).split('.').pop()}: ${String(i.summary || i.description || '')}`, row: Array.isArray(i.ids) && i.ids.length > 0 })) : null }); }
         else if (a.name === 'capture') { post('event', { name: 'capture', id: a.id, state: captureState() }); }
         else if (a.name === 'sceneAddress') { sceneAddress(a); }
+        else if (a.name === 'unlockedRuns') { unlockedRuns(a).catch(e => post('event', { name: 'unlockedRuns', id: a.id, ok: false, error: String(e && e.message || e) })); }
         else if (a.name === 'autoSign') { autoSign(a).catch(e => { try { console.error('esosave autoSign', e); } catch (x) { /* no console */ } post('event', { name: 'autoSign', id: a.id, ok: false, error: String(e && e.message || e) }); }); }
         else if (a.name === 'fillTemplate') { fillTemplate(a); }
       }

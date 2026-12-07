@@ -121,6 +121,16 @@ to bad signal or a hung page.
   template in the agency (by who made them once there are more than six). A folder shows how
   many settings it holds and how many are locked. All start shut; a tap opens one, and what is
   open stays open on that device, through redraws and the next time the panel is opened.
+- **Billing** (0.15.73, a tab of the card beside Management). Only the agency's owner has it, and
+  whoever the owner gives **Billing tab** to under Management, Managers. Its first tool, **Runs
+  still unlocked in ESO**: pick the first and the last day (they start on the days ESO's own
+  records list was last filtered to, else the last seven) and press **Find the unlocked runs**.
+  ESO's own records search is run over those days, every page of it, and each run that is not
+  locked (and not deleted) is listed with its run number, time and unit, and whether that run
+  number is **in the call log** (the agency's `call_log_entries`) or **not in the call log**.
+  Marking those runs incomplete on the website is the next step and is **not connected yet**:
+  how the website keeps "incomplete" (between its incomplete page and the biller's page) has to
+  be seen first.
 - **Say it instead of typing it** (0.15.72). Each box the AI narrative is written from (the box
   on every "AI narrative" card of the Quick PCR's review, and "Anything else the narrative should
   say?") has a **🎤 Speak** button. Tap it and talk: what is being heard shows beside the button,
