@@ -3670,30 +3670,30 @@ test('Settings and Management are kept in folders that stay the way they are lef
   await waitFor(async () => !(await prov(id0)).leadProviderSignature?.strokes, { label: 'reset by hand' });
   await sleep(3000);
   assert.ok(!(await prov(id0)).leadProviderSignature?.strokes, 'once a run');
-  // ---- a crew of two: nothing until the run shows the roles; then the lead on the Lead line and the partner, whose signature
-  // is in their own row, on the next
+  // ---- a crew of two: each is put on the next free provider line as soon as the run has them (ESO's lines are all just
+  // "Provider"); the partner's signature is read from their own row
   const partnerSig = { pid: 'person-2', strokes: [[0.1, -0.05, 0.3, -0.1, 0.5, -0.02]], auto: true, at: 1 };
   await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: 'OTHER, MEDIC', person_id: 'person-2', settings: { signature: partnerSig } }) });
   await T.control({ partner: 'person-2' });
   const id = await freshRun();
   const [c1, c2] = (await T.record(id)).crew.map(c => c.itemId);
-  await app(() => window.app.openTab('Signatures'));
-  await sleep(4000);
-  assert.equal((await prov(id)).leadProviderId ?? null, null, 'no roles on the run yet: nobody is put on a line');
-  await app(([a, b]) => { window.app.addScalar('incident', `incident.crew.['${b}'].roleIds.['14107']`, 14107); window.app.addScalar('incident', `incident.crew.['${a}'].roleIds.['14102']`, 14102); }, [c1, c2]);
-  await waitFor(async () => { const p = await prov(id); return p.leadProviderId === c2 && p.firstProviderId === c1 && !!p.leadProviderSignature?.strokes && !!p.firstProviderSignature?.strokes; }, { label: 'both signed, each on their line', timeout: 30000 });
-  { const p = await prov(id); assert.deepEqual(p.leadProviderSignature.strokes.strokes, partnerSig.strokes, 'the partner, the lead here'); assert.deepEqual(p.firstProviderSignature.strokes.strokes, sig.strokes, 'the one signed in, on the next line'); }
-  // ---- a line that names someone else, or is signed, is never changed: the lead is left unsigned, the other takes the next free line
+  await waitFor(async () => { const p = await prov(id); return p.leadProviderId === c1 && p.firstProviderId === c2 && !!p.leadProviderSignature?.strokes && !!p.firstProviderSignature?.strokes; }, { label: 'both signed, with no roles on the run, each on the next line', timeout: 30000 });
+  { const p = await prov(id); assert.deepEqual(p.leadProviderSignature.strokes.strokes, sig.strokes, 'the first of the crew on the first line'); assert.deepEqual(p.firstProviderSignature.strokes.strokes, partnerSig.strokes, 'the partner on the next'); }
+  // ---- a line that names someone else, or is signed, is never changed: the next free one is taken
+  await openSettingsPanel();
+  const tickAuto = (on) => sr2((v) => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-sigauto]'); c.checked = v; c.dispatchEvent(new Event('change', { bubbles: true })); }, on);
+  await tickAuto(false);
+  await waitFor(async () => (await row()).signature?.auto === false, { label: 'unticked for a moment' });
+  await T.control({ partner: null });
   const idX = await freshRun();
-  const [x1, x2] = (await T.record(idX)).crew.map(c => c.itemId);
+  const x1 = (await T.record(idX)).crew[0].itemId;
   await app(() => { window.app.edit('signatures', 'signatures.standardSignatures.providerSignatures.leadProviderId', 'someone-else', 'singleselect'); window.app.sign('signatures', 'signatures.standardSignatures.providerSignatures.firstProviderSignature.strokes', [[0, 0, 0.1, 0]]); });
   await waitFor(async () => { const p = await prov(idX); return p.leadProviderId === 'someone-else' && !!p.firstProviderSignature?.strokes; }, { label: 'lines already used' });
-  await app(([a, b]) => { window.app.addScalar('incident', `incident.crew.['${b}'].roleIds.['14108']`, 14108); window.app.addScalar('incident', `incident.crew.['${a}'].roleIds.['14103']`, 14103); }, [x1, x2]);
+  await openSettingsPanel();
+  await tickAuto(true);
   await waitFor(async () => { const p = await prov(idX); return p.secondProviderId === x1 && !!p.secondProviderSignature?.strokes; }, { label: 'the next free line', timeout: 30000 });
-  await waitFor(async () => { const r = await T.run(idX); return r.autoSigned && r.autoSigned['person-1'] && r.autoSigned['person-2']; }, { label: 'both settled for this run' });
-  { const p = await prov(idX); assert.equal(p.leadProviderId, 'someone-else'); assert.ok(!p.leadProviderSignature?.strokes, 'the lead line, naming another, is left alone'); assert.deepEqual(p.firstProviderSignature.strokes.strokes, [[0, 0, 0.1, 0]], 'a signed line is not signed over'); assert.equal(p.firstProviderId ?? null, null);
+  { const p = await prov(idX); assert.equal(p.leadProviderId, 'someone-else'); assert.ok(!p.leadProviderSignature?.strokes, 'a line naming another is left alone'); assert.deepEqual(p.firstProviderSignature.strokes.strokes, [[0, 0, 0.1, 0]], 'a signed line is not signed over'); assert.equal(p.firstProviderId ?? null, null);
     assert.deepEqual((await T.run(idX)).batches.filter(x => x.synthetic === 'autosign').flatMap(x => x.ops.map(o => o.fieldRef)), ['SECONDPROVIDER', 'SECONDPROVIDERSIGNATURE']); }
-  await T.control({ partner: null });
   // ---- another login on this tablet never gets the last person's signature
   await T.control({ userName: 'JONES, ALEX', userId: 'person-m' });
   const id4 = await freshRun();
@@ -3712,54 +3712,123 @@ test('Settings and Management are kept in folders that stay the way they are lef
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
 });
 
-test('Billing: a tab of the card for the owner and whoever they give it to; the runs still unlocked in ESO between two days, every one looked up by run number in the call log', async () => {
+test('Billing: a tab of the card for the owner and whoever they give it to; ESO\'s records list, as it is filtered, is checked against the website both ways: a run not locked is marked incomplete the way the Billers page does it, a locked run still on the Incomplete page is marked done and cleared', async () => {
   const sh = (fn, arg) => T.page.evaluate(fn, arg);
   const tabs = () => sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.panel .tabs [data-act]')).map(b => b.dataset.act));
+  const table = (name) => fetch(`${T.base}/__db/${name}`, { headers: { apikey: 'test-anon' } }).then(r => r.json());
+  const seed = (name, rows) => fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table: name, rows }) });
+  const bq = (sel) => sh((s) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill ' + s); return el ? el.textContent : null; }, sel);
+  const bclick = (sel) => sh((s) => document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill ' + s).click(), sel);
   // ---- the crew has no Billing tab
   await setAgency({ ...(await agencyRow()), managers: {} });
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
-  const a = await freshRun(); await signedIn('TEST, MEDIC');
+  const ids = {};
+  for (const k of ['a', 'b', 'd', 'e']) ids[k] = await freshRun(); // left unlocked
+  await signedIn('TEST, MEDIC');
   await openPanel();
   assert.ok(!(await tabs()).includes('billing'), 'not for the crew');
-  // three runs in ESO: two left unlocked, one locked
-  const b = await freshRun();
-  const c = await freshRun();
-  await app(() => window.app.edit('incident', 'incident.scene.manualAddress.locationName', 'C St'));
-  await waitFor(async () => ((await T.run(c)) || {}).batches?.length >= 1, { label: 'a save' });
-  await app(() => window.app.lock());
-  await waitFor(async () => (await T.record(c)).state === 'locked', { label: 'locked' });
-  const inc = async (id) => (await T.record(id)).incidentNumber;
-  const [na, nb, nc] = [await inc(a), await inc(b), await inc(c)];
-  await fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table: 'call_log_entries', rows: [{ runnumber: na, callsign: 'M1', createdat: '2026-09-15T14:00:00Z' }, { runnumber: nc, callsign: 'M1', createdat: '2026-09-15T15:00:00Z' }, { runnumber: 'OTHER-1', callsign: 'M2', createdat: '2026-09-15T16:00:00Z' }] }) });
-  // ---- the owner has it, and gives it to a manager by name
+  for (const k of ['c', 'f', 'g', 'h']) { // locked
+    ids[k] = await freshRun();
+    await app(() => window.app.edit('incident', 'incident.scene.manualAddress.locationName', 'A St'));
+    await waitFor(async () => ((await T.run(ids[k])) || {}).batches?.length >= 1, { label: 'a save' });
+    await app(() => window.app.lock());
+    await waitFor(async () => (await T.record(ids[k])).state === 'locked', { label: 'locked ' + k });
+  }
+  const n = {}; for (const k of Object.keys(ids)) n[k] = (await T.record(ids[k])).incidentNumber;
+  // the website: a not locked, in the call log, nothing on it; b not in the call log; d not locked, a biller has it green; e not locked, red already;
+  // c locked but still red and never marked done; f locked, yellow; g locked, red, marked done by its crew but never cleared; h locked, nothing outstanding
+  await seed('call_log_entries', ['a', 'c', 'd', 'e', 'f', 'g', 'h'].map(k => ({ id: 'cl-' + k, runnumber: n[k], callsign: 'M1', cmslevel: 'ALS', calltype: 'Emergency', crewmemberone: 'jdoe', crewmembertwo: 'asmith', createdat: '2026-09-15T14:00:00Z' })).concat([{ id: 'cl-x', runnumber: 'OTHER-1', callsign: 'M2', createdat: '2026-09-15T16:00:00Z' }]));
+  await seed('biller_row_highlights', [{ id: 'h-d', call_log_entry_id: 'cl-d', highlight_color: 'G', focused: true, highlighted_by: 'u-biller', cleared_from_incomplete_at: '2026-09-16T00:00:00Z' },
+    ...['e', 'c', 'g'].map(k => ({ id: 'h-' + k, call_log_entry_id: 'cl-' + k, highlight_color: 'R', focused: false, highlighted_by: 'u-biller', cleared_from_incomplete_at: null })),
+    { id: 'h-f', call_log_entry_id: 'cl-f', highlight_color: 'Y', focused: false, highlighted_by: 'u-biller', cleared_from_incomplete_at: null }]);
+  await seed('biller_highlight_history', [{ id: 'old', call_log_entry_id: 'cl-e', previous_color: null, new_color: 'R', changed_by: 'u-biller', undone: true }]);
+  await seed('incomplete_run_status', [{ id: 's-g', call_log_entry_id: 'cl-g', user_id: 'u-crew', not_mine: false, marked_done: true, marked_done_at: '2026-09-16T01:00:00Z' }]);
+  await seed('users', [{ id: 'u-owner', username: 'mgaston', first_name: 'Michael', last_name: 'Gaston' }, { id: 'u-biller', username: 'bill', first_name: 'Bill', last_name: 'Er' }]);
+  // ---- the owner has it
   await T.control(OWNER);
   await freshRun(); await signedIn(OWNER.userName);
   await openPanel();
   assert.deepEqual((await tabs()).slice(-2), ['management', 'billing']);
   await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel .tabs [data-act=billing]').click());
-  await waitFor(() => sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-billdate=from]')), { label: 'the Billing tab' });
-  const range = () => sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.panel .bill [data-billdate]')).map(i => i.value));
-  { const [from, to] = await range(); assert.match(from, /^\d{4}-\d\d-\d\d$/); assert.match(to, /^\d{4}-\d\d-\d\d$/); assert.ok(from < to, 'a week to start with'); }
-  // ESO's own list filtered to a range: the days follow it
-  await app(() => fetch('/ehr/api/PatientCareRecords/Search', { method: 'POST', body: '{}' }).catch(() => {})); // (not through the app: nothing follows)
-  await app(() => new Promise(res => { const x = new XMLHttpRequest(); x.open('POST', '/ehr/api/PatientCareRecords/Search'); x.setRequestHeader('Content-Type', 'application/json'); x.onloadend = () => res(); x.send(JSON.stringify({ startDate: '01/01/2020', endDate: '12/31/2030', index: 0, count: 100, filters: [{ fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [1] }] })); }));
-  await waitFor(async () => (await range()).join() === '2020-01-01,2030-12-31', { label: "the days ESO's list was filtered to" });
-  await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-act=bill-find]').click());
-  await waitFor(() => sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-billsum]')), { label: 'found', timeout: 20000 });
-  const found = await sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.panel .bill [data-billrun]')).map(r => [r.dataset.billrun, r.querySelector('.pill').textContent]));
-  assert.ok(found.some(([n, p]) => n === na && p === 'in the call log'), 'an unlocked run the call log has');
-  assert.ok(found.some(([n, p]) => n === nb && p === 'not in the call log'), 'an unlocked run it does not have');
-  assert.ok(!found.some(([n]) => n === nc), 'a locked run is not listed');
-  assert.ok(!found.some(([n]) => n === 'OTHER-1'), 'only what ESO has unlocked');
-  assert.match(await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-billsum]').textContent), /unlocked of \d+ runs in ESO, 01\/01\/2020 to 12\/31\/2030: \d+ in the call log, \d+ not\./);
-  // a manager given "Billing tab" has it; without it, not
+  await waitFor(async () => !!(await bq('[data-act=bill-find]')), { label: 'the Billing tab' });
+  // ESO's list not seen yet: its own days, and the way to a filtered list is said
+  assert.ok(await sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-billdate=from]')));
+  assert.match(await bq('[data-billsrc]'), /filter ESO's own records list first/);
+  // ---- ESO's own list, filtered (days, statuses and something else, here two runs): that same list is what is checked
+  const esoList = (filters) => app((f) => new Promise(res => { const x = new XMLHttpRequest(); x.open('POST', '/ehr/api/PatientCareRecords/Search'); x.setRequestHeader('Content-Type', 'application/json'); x.onloadend = () => res(); x.send(JSON.stringify({ startDate: '01/01/2020', endDate: '12/31/2030', index: 0, count: 100, filters: f })); }), filters);
+  await esoList([{ fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [1, 3, 2] }, { fieldRef: 'MOCKONLYRUNS', itemId: 9, value: [n.a, n.c] }]);
+  await waitFor(async () => /ESO's records list as it was last filtered: 01\/01\/2020 to 12\/31\/2030, with 1 more filter/.test((await bq('[data-billsrc]')) || ''), { label: "ESO's list as filtered" });
+  await bclick('[data-act=bill-find]');
+  await waitFor(async () => !!(await bq('[data-billsum]')), { label: 'checked', timeout: 20000 });
+  const lines = () => sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.panel .bill [data-billentry]')).map(r => { const c = r.querySelector('[data-billpick]'); return [r.dataset.billrun, r.dataset.billact, r.querySelector('.pill').textContent, c.checked ? 'ticked' : 'unticked']; }));
+  assert.match(await bq('[data-billsum]'), /^2 runs in ESO, 01\/01\/2020 to 12\/31\/2030 \(1 more filter\): 1 locked, 1 not locked\.$/);
+  assert.deepEqual((await lines()).sort(), [[n.a, 'red', 'not on the Incomplete page', 'ticked'], [n.c, 'done', 'still red, never marked done', 'ticked']].sort(), 'only the runs of the filtered list, each the right way round');
+  // ---- every run of some days instead
+  await bclick('[data-act=bill-own]');
+  await waitFor(() => sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-billdate=to]')), { label: 'the days of their own' });
+  await sh(() => { const set = (k, v) => { const i = document.getElementById('esosave-host').shadowRoot.querySelector(`.panel .bill [data-billdate=${k}]`); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); }; set('from', '2020-01-01'); set('to', '2030-12-31'); });
+  await bclick('[data-act=bill-find]');
+  await waitFor(async () => /^\d+ runs in ESO, 01\/01\/2020 to 12\/31\/2030:/.test((await bq('[data-billsum]')) || ''), { label: 'every run of the days', timeout: 20000 });
+  { const f = await lines(), of = (x) => f.find(y => y[0] === x);
+    assert.deepEqual(of(n.a).slice(1), ['red', 'not on the Incomplete page', 'ticked'], 'not locked, nothing on it yet: to be marked incomplete');
+    assert.deepEqual(of(n.d).slice(1), ['red', 'a biller has it green', 'unticked'], 'a run a biller coloured is left for the user to tick');
+    assert.equal(of(n.e), undefined, 'not locked and red already: nothing to do'); assert.match(await bq('.muted:not([data-billsrc])') + (await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill').textContent)), /1 more not locked is on the Incomplete page already/);
+    assert.deepEqual(of(n.c).slice(1), ['done', 'still red, never marked done', 'ticked'], 'locked but never marked done: marked done and cleared');
+    assert.deepEqual(of(n.g).slice(1), ['done', 'marked done, not cleared', 'ticked'], 'marked done by its crew but still on the page: cleared');
+    assert.deepEqual(of(n.f).slice(1), ['done', 'yellow: needs corrections', 'unticked'], 'a run corrections were asked for is the user\'s call');
+    assert.equal(of(n.h), undefined, 'locked with nothing outstanding: nothing to do');
+    assert.equal(of(n.b), undefined); assert.match(await bq('[data-billnolog]'), new RegExp(n.b), 'not in the call log: named, nothing to mark');
+    assert.match(await bq('[data-entry], [data-billentry="cl-a"]'), /jdoe, asmith/, 'the crew of the call, so it can be checked'); }
+  assert.equal(await bq('[data-act=bill-mark]'), 'Update the website: 1 incomplete, 2 done');
+  // the green one too; the question says what will happen before anything is written
+  await sh(() => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-billpick="cl-d"]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
+  await waitFor(async () => (await bq('[data-act=bill-mark]')) === 'Update the website: 2 incomplete, 2 done', { label: 'ticked' });
+  await bclick('[data-act=bill-mark]');
+  await waitFor(() => sh(() => /Update the website\?/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox') || {}).textContent || '')), { label: 'asked first' });
+  { const q = await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox').textContent); assert.match(q, /2 runs go onto the website's Incomplete page as red.*tells each one's crew/); assert.match(q, /2 runs are marked done in your name and cleared from the Incomplete page.*blinking for the billers/); }
+  await askChoose('No');
+  await sleep(600);
+  assert.equal((await table('biller_highlight_history')).length, 1, 'No writes nothing'); assert.equal((await table('incomplete_run_status')).length, 1);
+  await bclick('[data-act=bill-mark]');
+  await waitFor(() => sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox')), { label: 'asked again' });
+  await askChoose('Yes, update it');
+  await waitFor(async () => /2 marked incomplete, 2 marked done and cleared on the website\./.test((await bq('[data-billsaid]')) || ''), { label: 'updated', timeout: 20000 });
+  { const hl = await table('biller_row_highlights'), hist = await table('biller_highlight_history'), st = await table('incomplete_run_status'), H = (k) => hl.find(x => x.call_log_entry_id === 'cl-' + k);
+    // incomplete: written as the website's Billers page writes a red R
+    assert.equal(H('a').highlight_color, 'R'); assert.equal(H('a').focused, false); assert.equal(H('a').highlighted_by, 'u-owner'); assert.match(H('a').last_incomplete_at, /^\d{4}-\d\d-\d\dT/);
+    assert.equal(H('d').highlight_color, 'R'); assert.equal(H('d').highlighted_by, 'u-owner'); assert.equal(H('d').cleared_from_incomplete_at, null, 'back on the Incomplete page'); assert.equal(H('d').focused, true, 'what else the row held is kept'); assert.equal(H('d').id, 'h-d', 'the same row, changed');
+    const mine = hist.filter(x => x.changed_by === 'u-owner').map(x => [x.call_log_entry_id, x.previous_color, x.new_color, x.previous_focused, x.new_focused]);
+    assert.deepEqual(mine.sort(), [['cl-a', null, 'R', false, false], ['cl-d', 'G', 'R', true, true]]);
+    assert.ok(hist.every(x => x.undone === false), 'the redo marks are cleared, as the website does after a change');
+    // done: marked done in the user's name where nobody had, and cleared from the Incomplete page; the red itself stays for the billers
+    assert.equal(H('c').highlight_color, 'R'); assert.match(H('c').cleared_from_incomplete_at, /^\d{4}-/); assert.equal(H('c').highlighted_by, 'u-biller', 'the colour is not touched');
+    assert.deepEqual(st.filter(x => x.call_log_entry_id === 'cl-c').map(x => [x.user_id, x.marked_done, x.not_mine, /^\d{4}-/.test(x.marked_done_at)]), [['u-owner', true, false, true]]);
+    assert.match(H('g').cleared_from_incomplete_at, /^\d{4}-/); assert.deepEqual(st.filter(x => x.call_log_entry_id === 'cl-g').map(x => x.user_id), ['u-crew'], 'already marked done by its crew: only cleared');
+    assert.equal(H('f').cleared_from_incomplete_at, null, 'the yellow one, not ticked, is left'); assert.equal(H('e').highlighted_by, 'u-biller', 'the one already red was not touched');
+    assert.equal(hl.length, 6); }
+  // the list is read again: nothing left to do but the two left unticked
+  await waitFor(async () => (await lines()).map(x => x[1] + ':' + x[0]).sort().join() === ['done:' + n.f].join(), { label: 'the list after' });
+  // ---- a login the website has no one user for: nothing is written
   await setAgency({ ...(await agencyRow()), managers: { 'person-1': { name: 'TEST, MEDIC', perms: { billing: true } } } });
+  await seed('biller_row_highlights', []); await seed('biller_highlight_history', []); await seed('incomplete_run_status', []);
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
   await freshRun(); await signedIn('TEST, MEDIC');
   await openPanel();
   await waitFor(async () => (await tabs()).includes('billing'), { label: 'granted' });
+  await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel .tabs [data-act=billing]').click());
+  await waitFor(async () => !!(await bq('[data-act=bill-find]')), { label: 'their Billing tab' });
+  if (await sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-act=bill-own]'))) await bclick('[data-act=bill-own]');
+  await waitFor(() => sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-billdate=to]')), { label: 'their own days' });
+  await sh(() => { const set = (k, v) => { const i = document.getElementById('esosave-host').shadowRoot.querySelector(`.panel .bill [data-billdate=${k}]`); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); }; set('from', '2020-01-01'); set('to', '2030-12-31'); });
+  await bclick('[data-act=bill-find]');
+  await waitFor(async () => /Update the website: [1-9]\d* incomplete/.test((await bq('[data-act=bill-mark]')) || ''), { label: 'checked again', timeout: 20000 });
+  await bclick('[data-act=bill-mark]');
+  await waitFor(() => sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox')), { label: 'asked' });
+  await askChoose('Yes, update it');
+  await waitFor(async () => /Nothing was changed: the website has no one user that matches the ESO login TEST, MEDIC/.test((await bq('[data-billerr]')) || ''), { label: 'refused for want of a name' });
+  assert.equal((await table('biller_row_highlights')).length, 0); assert.equal((await table('biller_highlight_history')).length, 0);
   await setAgency({ ...(await agencyRow()), managers: {} });
-  await fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table: 'call_log_entries', rows: [] }) });
+  for (const t of ['call_log_entries', 'users', 'biller_row_highlights', 'biller_highlight_history', 'incomplete_run_status']) await seed(t, []);
 });
 
 test('new features are off for the crews until the owner turns them on under Management; the owner has them meanwhile', async () => {

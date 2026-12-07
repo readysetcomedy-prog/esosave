@@ -121,16 +121,31 @@ to bad signal or a hung page.
   template in the agency (by who made them once there are more than six). A folder shows how
   many settings it holds and how many are locked. All start shut; a tap opens one, and what is
   open stays open on that device, through redraws and the next time the panel is opened.
-- **Billing** (0.15.73, a tab of the card beside Management). Only the agency's owner has it, and
-  whoever the owner gives **Billing tab** to under Management, Managers. Its first tool, **Runs
-  still unlocked in ESO**: pick the first and the last day (they start on the days ESO's own
-  records list was last filtered to, else the last seven) and press **Find the unlocked runs**.
-  ESO's own records search is run over those days, every page of it, and each run that is not
-  locked (and not deleted) is listed with its run number, time and unit, and whether that run
-  number is **in the call log** (the agency's `call_log_entries`) or **not in the call log**.
-  Marking those runs incomplete on the website is the next step and is **not connected yet**:
-  how the website keeps "incomplete" (between its incomplete page and the biller's page) has to
-  be seen first.
+- **Billing** (0.15.74, a tab of the card beside Management). Only the agency's owner has it, and
+  whoever the owner gives **Billing tab** to under Management, Managers. Its first tool, **Check
+  ESO's list against the website**, takes ESO's own records list exactly as it is filtered (the
+  days, a provider, a unit, anything: the tab shows the days and how many more filters) and asks
+  ESO the same question again, every page of it. **Use my own days** checks every run of two
+  days instead. Each run is told locked or not locked (ESO's statuses are Draft, Mobile and
+  Locked; a run ESO is not clear about is left alone) and looked up by run number in the
+  agency's call log, with its crew shown so it can be checked. The website is then brought in
+  line both ways:
+  - **Not locked in ESO: mark incomplete.** Ticked where the website has nothing on the run yet;
+    listed unticked where a biller has it green (or purple, grey, blue) or the call log has it
+    as a Giveaway, a cancelled or declined call or a Stand-By; one already red or yellow there
+    is left alone and only counted.
+  - **Locked in ESO, still on the Incomplete page: mark done and clear.** For the report that
+    was finished but never marked done. Ticked where it is red (never marked done, or marked
+    done but never cleared); a yellow one (corrections were asked for) is listed unticked.
+  - Runs not in the call log are named; there is nothing to mark for them.
+  **Update the website: N incomplete, M done** asks first, naming the runs, then writes what
+  the website itself writes. Incomplete: what the red **R** on its Billers page does (a line in
+  the highlight history, and the run's row set to red in the user's name), after which the
+  website tells each run's crew itself, as it does for a biller. Done: the run is marked done
+  in the user's name (where nobody had) and cleared from the Incomplete page; its red stays on
+  the Billers page, where a run marked done blinks for the billers. Everything is in the name
+  of the website user whose first and last name match the ESO login; with no one such user
+  nothing is written. Nothing here is written to ESO.
 - **Say it instead of typing it** (0.15.72). Each box the AI narrative is written from (the box
   on every "AI narrative" card of the Quick PCR's review, and "Anything else the narrative should
   say?") has a **🎤 Speak** button. Tap it and talk: what is being heard shows beside the button,
@@ -156,10 +171,11 @@ to bad signal or a hung page.
   signature line of the Signatures tab and puts the saved signature on it, with the time, the
   way ESO's own pad writes one, and says so in a short notice. Everyone on the crew who saved a
   signature and ticked the box is signed for, whoever is signed in on the tablet (the owner's
-  ruling). The Lead Provider line for a crew member with a Lead role (or the only one on the
-  run), the next free provider line for anyone else; with two or more on the run it waits until
-  the run shows the roles, so nobody lands on the wrong line. A line already signed, or naming
-  someone else, is never changed, and a person is signed for once a run: a signature reset by
+  ruling). Each takes the next free provider line as soon as the run has them, in the order
+  the run lists its crew: ESO's four provider lines are all just "Provider" (seen on ESO,
+  2026-12-07), so there is nothing to wait for and no lead to tell apart (0.15.74; before, it
+  waited for the roles). A line already signed, or naming someone else, is never changed, and a
+  person is signed for once a run: a signature reset by
   hand in ESO is not put back. The signature is kept with the person's settings in the agency
   table, so it follows them to any tablet; that table is read with the key every copy of the
   extension carries (the owner was told and chose this). It is left out of captures, and a

@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.73';
+  const VERSION = '0.15.74';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -824,7 +824,17 @@
     if (kind.type !== 'view' && kind.type !== 'autosave' && kind.type !== 'create') maybeLearnCompanion(req);
     if (kind.type === 'record' && /^Search$/i.test(kind.recordId || '') && typeof req.body === 'string') { // ESO's records list, as it was just filtered
       const b = tryJSON(req.body);
-      if (b && typeof b.startDate === 'string' && typeof b.endDate === 'string' && (!S.listFilter || S.listFilter.from !== b.startDate || S.listFilter.to !== b.endDate)) { S.listFilter = { from: b.startDate, to: b.endDate, at: Date.now() }; emit(); }
+      if (b && typeof b.startDate === 'string' && typeof b.endDate === 'string') { // the whole question, without its page: the Billing tab asks ESO the same thing again, every page of it
+        const { index, count, ...q } = b; const fs = Array.isArray(q.filters) ? q.filters : [], st = fs.find(f => f && f.fieldRef === 'PCRSEARCHSTATUS');
+        const next = { from: b.startDate, to: b.endDate, more: fs.filter(f => f && f.fieldRef !== 'PCRSEARCHSTATUS').length, statuses: st && Array.isArray(st.value) ? st.value : null };
+        const same = S.listQuery && JSON.stringify(S.listQuery) === JSON.stringify(q);
+        S.listQuery = q; if (!same) { S.listFilter = { ...next, at: Date.now() }; emit(); }
+      }
+      // what it was filtered by and which statuses came back (counts only: no run, no patient), for a support capture
+      const res = await handleRecord(kind, req);
+      try { const j = res && typeof res.text === 'string' ? tryJSON(res.text) : null;
+        if (b && j && Array.isArray(j.data)) { const st = {}; for (const r of j.data) { const k = String(r && r.status); st[k] = (st[k] || 0) + 1; } S.listSeen = { filters: b.filters || null, index: b.index, count: b.count, rows: j.data.length, statuses: st, keys: j.data[0] ? Object.keys(j.data[0]) : [], at: Date.now() }; } } catch (e) { /* not a list */ }
+      return res;
     }
     switch (kind.type) {
       case 'autosave': return handleAutosave(kind, req);
@@ -1602,25 +1612,43 @@
     const b = await saveOpsIsolating(run, scope, ops.slice(mid), what, kind); if (!b.ok) return b;
     return { ok: true, held: !!(a.held || b.held), refused: a.refused.concat(b.refused) };
   }
-  // Billing: every run in ESO's records list between two days that is not locked (and not deleted), all its pages, by ESO's
-  // own search (the one its list makes; a row's status is REPORT_LOCKED or REPORT_UNLOCKED).
-  async function unlockedRuns(a) {
-    const done = (r) => post('event', { name: 'unlockedRuns', id: a.id, ...r });
+  // Billing: the runs of ESO's records list as it was last filtered (the same question asked again, every page), or of two
+  // days, each told locked or not. ESO's statuses are Draft, Mobile and Locked; the Locked ones are found by the status filter
+  // the Not sent list has always used (item 6, value 2), asked with every other filter left as it was. A run is `locked` only
+  // if it is among those and its own status does not say otherwise, `open` only if it is not among them and its status does
+  // not say locked; anything else is `unsure` and nothing is done with it. A wrong answer here becomes a wrong notification.
+  async function listRuns(a) {
+    const done = (r) => post('event', { name: 'listRuns', id: a.id, ...r });
     if (!S.xsrf) return done({ ok: false, error: 'Open any ESO page first so the extension can see your session.' });
-    const rows = [];
-    for (let index = 0; index < 3000; index += 100) {
-      const res = await rawRequest({ method: 'POST', url: apiUrl('/PatientCareRecords/Search'), headers: headersFor(true), timeout: 30000, body: JSON.stringify({ startDate: a.from, endDate: a.to, index, count: 100, filters: [] }) });
-      if (outcome(res) !== 'ok') return done({ ok: false, error: outcome(res) === 'net' ? 'ESO did not answer. Check the signal and try again.' : `ESO refused the search: ${summarize(res)}` });
-      const j = tryJSON(res.text), page = j && Array.isArray(j.data) ? j.data : [];
-      rows.push(...page);
-      if (page.length < 100) break;
+    const q = a.own ? { startDate: a.from, endDate: a.to, filters: [] } : S.listQuery;
+    if (!q) return done({ ok: false, error: "ESO's records list has not been seen yet: open it and set its filters, or use your own days." });
+    const search = async (filters) => {
+      const rows = [];
+      for (let index = 0; index < 5000; index += 100) {
+        const res = await rawRequest({ method: 'POST', url: apiUrl('/PatientCareRecords/Search'), headers: headersFor(true), timeout: 30000, body: JSON.stringify({ ...q, index, count: 100, filters }) });
+        if (outcome(res) !== 'ok') return { error: outcome(res) === 'net' ? 'ESO did not answer. Check the signal and try again.' : `ESO refused the search: ${summarize(res)}` };
+        const j = tryJSON(res.text), page = j && Array.isArray(j.data) ? j.data : [];
+        rows.push(...page);
+        if (page.length < 100) break;
+      }
+      return { rows };
+    };
+    const fs = Array.isArray(q.filters) ? q.filters : [];
+    const all = await search(fs); if (all.error) return done({ ok: false, error: all.error });
+    const locked = await search(fs.filter(f => f && f.fieldRef !== 'PCRSEARCHSTATUS').concat([{ fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [2] }])); if (locked.error) return done({ ok: false, error: locked.error });
+    const lockedIds = new Set(locked.rows.map(r => r && r.pcrId));
+    const seen = new Set(), rows = [];
+    for (const r of all.rows) {
+      if (!r || !r.pcrId || r.deleted || seen.has(r.pcrId)) continue; seen.add(r.pcrId);
+      const st = String(r.status || ''), saysOpen = /UNLOCK|DRAFT|MOBILE|PROGRESS/i.test(st), saysLocked = !saysOpen && /LOCK/i.test(st), among = lockedIds.has(r.pcrId);
+      rows.push({ pcrId: r.pcrId, incidentNumber: String(r.incidentNumber || '').trim(), incidentDateTime: r.incidentDateTime || null, unitId: r.unitId || null, state: among && !saysOpen ? 'locked' : !among && !saysLocked ? 'open' : 'unsure' });
     }
-    const open = rows.filter(r => r && r.pcrId && !r.deleted && r.status !== 'REPORT_LOCKED');
-    done({ ok: true, total: rows.filter(r => r && !r.deleted).length, rows: open.map(r => ({ pcrId: r.pcrId, incidentNumber: String(r.incidentNumber || '').trim(), incidentDateTime: r.incidentDateTime || null, unitId: r.unitId || null })) });
+    done({ ok: true, rows, from: q.startDate, to: q.endDate, more: fs.filter(f => f && f.fieldRef !== 'PCRSEARCHSTATUS').length });
   }
   // A crew member's own saved signature onto a provider line of the Signatures tab, as the app writes one (recorded: the
-  // line's provider is the crew row's itemId, the signature its strokes with the time it was put there). The lead goes on
-  // the Lead Provider line, anyone else on the next free one; a line that names someone else, or is signed, is never
+  // line's provider is the crew row's itemId, the signature its strokes with the time it was put there). ESO's four
+  // provider lines are all just "Provider" on its page (seen 2026-12-07; "lead" is only the first one's name in the data),
+  // so each person takes the next free line, in the order asked; a line that names someone else, or is signed, is never
   // touched, and a person is signed for once a run.
   const SIGN_SLOTS = ['lead', 'first', 'second', 'third'];
   async function autoSign(a) {
@@ -1637,7 +1665,7 @@
     const have = SIGN_SLOTS.filter(s => (s + 'ProviderId') in ps);
     let slot = have.find(s => who(s) === a.itemId) || null, named = !!slot;
     if (slot && signed(slot)) slot = null;
-    else if (!slot) slot = a.lead ? (!who('lead') && !signed('lead') ? 'lead' : null) : have.filter(s => s !== 'lead').find(s => !who(s) && !signed(s)) || null;
+    else if (!slot) slot = have.find(s => !who(s) && !signed(s)) || null;
     const mark = () => { run.autoSigned[a.pid] = Date.now(); persist(run); emit(); };
     if (!slot) { mark(); return done({ ok: true, slot: null }); }
     const d = new Date(), two = (n) => String(n).padStart(2, '0');
@@ -1646,9 +1674,9 @@
     if (!named) ops.push({ verb: 'EDIT', address: base + 'Id', fieldRef: ref, value: a.itemId, dataType: 'singleselect' });
     ops.push({ verb: 'EDIT', address: base + 'Signature.strokes', fieldRef: ref + 'SIGNATURE', value: { strokes: a.strokes, signTimestamp: `${two(d.getMonth() + 1)}/${two(d.getDate())}/${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}` }, dataType: 'strokes', isComplexType: true });
     const r = await saveOps(run, 'signatures', ops, 'signature', 'autosign');
-    if (!r.ok) { log(run, `Signature: ESO would not take ${a.who || 'the crew member'}'s saved signature on the ${slot} provider line. ${r.error || ''}`, 'warn'); mark(); return done({ ok: false, error: r.error }); }
+    if (!r.ok) { log(run, `Signature: ESO would not take ${a.who || 'the crew member'}'s saved signature on provider line ${SIGN_SLOTS.indexOf(slot) + 1}. ${r.error || ''}`, 'warn'); mark(); return done({ ok: false, error: r.error }); }
     mark();
-    log(run, `Signature: ${a.who || 'a crew member'}'s saved signature put on the ${slot} provider line${r.held ? '; held until ESO answers' : ''}.`, r.held ? 'warn' : 'info');
+    log(run, `Signature: ${a.who || 'a crew member'}'s saved signature put on provider line ${SIGN_SLOTS.indexOf(slot) + 1}${r.held ? '; held until ESO answers' : ''}.`, r.held ? 'warn' : 'info');
     done({ ok: true, slot, held: !!r.held });
   }
   // the scene's address as the run has it now (a named location's, or one typed in), for "Copy from scene" on the patient's
@@ -2059,7 +2087,7 @@
     return {
       version: VERSION, online: S.online, loggedOut: S.loggedOut, pushing: S.pushing, ready: S.ready, hasToken: !!S.xsrf,
       currentRecordId: S.currentRecordId, lastView: S.lastView, lastEvent: S.lastEvent, user: S.user, userId: S.userId,
-      settings: S.settings, listFilter: S.listFilter || null, learnedTabs: Object.keys(S.tabRequests || {}),
+      settings: S.settings, listFilter: S.listFilter || null, listSeen: S.listSeen || null, learnedTabs: Object.keys(S.tabRequests || {}),
       trail: S.trail, net: S.net, errors: S.errors, bundleShape: S.bundleShape || null,
     };
   }
@@ -2148,7 +2176,7 @@
         else if (a.name === 'valIssues') { post('event', { name: 'valIssues', id: a.id, issues: VAL.issues && VAL.recordId === a.recordId ? VAL.issues.filter(i => i && i.fieldRef).map(i => ({ ref: String(i.fieldRef).toUpperCase(), err: i.severityId === 1, msg: `${i.label || ((S.catalog && S.catalog.fields.find(f => f.r === String(i.fieldRef).toUpperCase())) || {}).n || String(i.address || i.fieldRef).split('.').pop()}: ${String(i.summary || i.description || '')}`, row: Array.isArray(i.ids) && i.ids.length > 0 })) : null }); }
         else if (a.name === 'capture') { post('event', { name: 'capture', id: a.id, state: captureState() }); }
         else if (a.name === 'sceneAddress') { sceneAddress(a); }
-        else if (a.name === 'unlockedRuns') { unlockedRuns(a).catch(e => post('event', { name: 'unlockedRuns', id: a.id, ok: false, error: String(e && e.message || e) })); }
+        else if (a.name === 'listRuns') { listRuns(a).catch(e => post('event', { name: 'listRuns', id: a.id, ok: false, error: String(e && e.message || e) })); }
         else if (a.name === 'autoSign') { autoSign(a).catch(e => { try { console.error('esosave autoSign', e); } catch (x) { /* no console */ } post('event', { name: 'autoSign', id: a.id, ok: false, error: String(e && e.message || e) }); }); }
         else if (a.name === 'fillTemplate') { fillTemplate(a); }
       }

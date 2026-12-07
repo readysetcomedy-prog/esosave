@@ -412,23 +412,50 @@ fuzzy label matching (the owner's rule). In the Quick PCR the plan's ops become 
 has no question for (middle name, SSN, phones) is kept as `qk.fsExtra` (in the draft) and sent
 with `fillTemplate`'s `extra` (one `saveOps` on the patient scope), then cleared.
 
-## Billing (0.15.73)
+## Billing (0.15.74)
 
-A tab of the card (`billingUi`, `billFind`, state `bill`), shown where `can('billing')`: the owner,
-and managers given the `billing` permission (`PERMS`). `unlockedRuns` (inject.js) runs ESO's
-`POST /PatientCareRecords/Search` over the two days with no filters, every page, and keeps the
-rows whose `status` is not `REPORT_LOCKED` (and not `deleted`); `S.listFilter` remembers the days
-ESO's own list was last filtered to (seen in `pipeline`, in the status as `listFilter`). The run
-numbers are looked up in `call_log_entries` (`runnumber=in.(…)`, the anon key, read only).
+A tab of the card (`billingUi`, `billFind`, `billMark`, state `bill`), shown where
+`can('billing')`: the owner, and managers given the `billing` permission (`PERMS`).
 
-**Not done: marking those runs incomplete on the website.** The owner asked for it ("look at our
-database and see how we do that between the incomplete page and the biller's page"). That lives
-in the website's code (`readysetcomedy-prog/rmedwebsite`), which this session was refused access
-to twice (2026-12-05 and 2026-12-07); it was not worked around, and the production database was
-not queried from here. Before building it: read how the website stores "incomplete" (which table
-and columns, who may write them, what else the two pages set), or have the owner say. Do not
-guess a column, and do not write to the agency's tables with the anon key without knowing its
-row-level rules allow it.
+**The list.** `pipeline` (inject.js) keeps ESO's own `POST /PatientCareRecords/Search` body, less
+its page, as `S.listQuery` (and `S.listFilter` in the status: the days, how many filters besides
+the status, the status values). `listRuns` asks the same question again 100 at a time (as ESO
+does), or two days with no filters when the user picks their own. Real ESO (capture of
+2026-12-07): the list's status filter reads "Draft, Mobile, Locked" and its body carries three
+values for `PCRSEARCHSTATUS` item 6; rows are drawn `locked-bg` or `unlocked-bg`. Locked is
+value 2, the one the Not sent list has always used. A second search, the same filters with the
+status forced to `[2]`, gives the locked runs; a row is `locked` only if it is among them and
+its `status` does not say otherwise, `open` only if it is not among them and its status does not
+say locked, else `unsure` and nothing is done with it. Nothing rests on one sign, because a
+wrong answer becomes a wrong notification to a crew or a wrongly cleared run. `S.listSeen` (in
+the capture) keeps the filters and the count of each `status` that came back: the real words of
+`status` have still not been seen (that capture was from 0.15.65).
+
+**The website's side**, read from its code (`readysetcomedy-prog/rmedwebsite`; the owner gave
+this session read access on 2026-12-07), all with the anon key the website itself uses:
+- "Incomplete" is `biller_row_highlights.highlight_color` 'R' (red) or 'Y' (needs corrections)
+  for a `call_log_entry_id`, with `cleared_from_incomplete_at` null; the Incomplete page lists
+  exactly those. Row-level security is off on that table and on `biller_highlight_history`.
+- Mark incomplete (`BillersPage.handleColorClick`, `IncompletePage.handleRedHighlight`): POST
+  `biller_highlight_history` `{ call_log_entry_id, previous_color, new_color: 'R',
+  previous_focused, new_focused, changed_by }`; PATCH the entry's highlight `{ highlight_color:
+  'R', highlighted_by, highlighted_at, last_incomplete_at, cleared_from_incomplete_at: null }`
+  or POST `{ call_log_entry_id, highlight_color: 'R', focused: false, highlighted_by,
+  last_incomplete_at }`; once at the end PATCH `biller_highlight_history?undone=eq.true`
+  `{ undone: false }`. The trigger `notify_incomplete_assignment` then alerts and pushes to the
+  crew: wanted, and why the user is asked first and rows already red or yellow are skipped.
+- Mark done and clear (`IncompletePage.handleToggleDone`, `handleClearFromIncomplete`): upsert
+  `incomplete_run_status?on_conflict=call_log_entry_id,user_id` `{ call_log_entry_id, user_id,
+  not_mine, marked_done: true, marked_done_at }` (`Prefer: resolution=merge-duplicates`; its
+  insert policy needs `user_id` to be a real user) only where nobody has marked it done, then
+  PATCH the highlight `{ cleared_from_incomplete_at }`. The colour is not touched: on the
+  Billers page a red or yellow row with a done mark blinks (`isFullyComplete`).
+- `highlighted_by`, `changed_by` and `user_id` are the website's `users.id`: `billWho` takes the
+  one user whose first and last name match the ESO login (`sameCrew`), and nothing is written
+  where there is not exactly one.
+`billPlan(row, entry)` is the one place that says what is done with a run and whether it starts
+ticked. If the website changes how it marks a run, change `billMark` to match it. The website
+repo's own notes hold live keys: never copy anything from them into this (public) repo.
 
 ## Folders, the Tip, and a person's signature (0.15.70)
 
@@ -473,11 +500,14 @@ y -0.2…0.014. The pad here (`SIG`) therefore measures from the line's start in
 y alike. **The y scale is inferred, not proven** (it could be pad heights): if an auto-filled
 signature looks squashed or stretched beside one signed in ESO, ask the owner for a capture of a
 provider signature drawn as a line along the signature line and a line from the top edge to the
-bottom edge of the box, and fix `SIG`. `autoSign` (content.js, after each status) asks the page
-world's `autoSign` for each crew member of the open run not in `run.autoSigned`: lead = a role
-14107/14108 or the only crew member; with more crew and no roles it waits. inject.js reads the
-Signatures view, never touches a line that is signed or names someone else, writes one
-`saveOps` batch (`synthetic: 'autosign'`) and marks `run.autoSigned[pid]`.
+bottom edge of the box, and fix `SIG`. On real ESO (capture of 2026-12-07, 0.15.73) an
+auto-filled signature was taken and shown as signed, and all four provider lines are labelled
+just "Provider": so `autoSign` (content.js, after each status) asks the page world's `autoSign`
+for each crew member of the open run not in `run.autoSigned`, at once, with no regard to roles
+(0.15.74; before, it waited for a Lead role). inject.js reads the Signatures view, puts the
+person on the line that already names them or else the first free of lead, first, second,
+third, never touches a line that is signed or names someone else, writes one `saveOps` batch
+(`synthetic: 'autosign'`) and marks `run.autoSigned[pid]`.
 
 ## Attachments: the camera is in the Quick PCR
 
