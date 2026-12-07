@@ -447,6 +447,31 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   out here), `quickFacts()` (which never has a `priv` question: name, date of birth, address,
   zip), every entry in full with its time, the AI boxes and necessity picks, what paperwork is
   attached and what it said (`qk.ai.docs[].says`). Keep identifiers out of it: the test checks.
+- **The flow since 0.15.81** (the owner, 2026-12-07; it replaces the three separate buttons).
+  `aiPre(src)` is "Check PCR before Narrative": `src.validate()` (ESO's validation asked
+  afresh: `valIssues` with `fresh`, which runs `validateRun(run, true)` even with the
+  highlight setting off), `aiKnown` (call log, ESO, paperwork), `aiPapersQuiet`, then `check`
+  (no narrative; its `consistency` line dropped) and `analyze` together. `aiGen(src)` is
+  "Generate narrative": refused while `src.validate()` returns anything (the narrative's own
+  "Required" is left out: `quickWants(['CHIEFNARRATIVE'])`); then `generate`, then `check`
+  again with the narrative, and `aiStoreChecks` (the billers' row is made here, not before).
+  The AI's own "fix" lines never hold the narrative back: only ESO's validation does (ours to
+  decide; the owner said "no validation errors"). `aiPanelHtml` / `aiPanelWire` draw the same
+  panel for both sources: `aiSrcQuick()` (the form: `aiSummary`, the form's narrative field)
+  and `aiSrcEso(st)` (regular ESO: `aiRunSummary` from `runModels` + `bodyFromModels`, which
+  leaves out what is typed on the Patient and Billing pages; the narrative is typed into ESO's
+  own textarea with an `input` event and saved by ESO's OK). ESO's narrative box is a shelf,
+  `<narrative-entry-shelf35ai>` (capture of 2026-12-07; matched by the tag's start), with ESO's
+  own disabled "Generate Narrative" in it; our button sits left of its OK (`layoutAiEso`), and
+  the panel is a window over it (`aiEsoWin`).
+- **Two features**: `ai` (check and narrative) and `aiPaper` (read on attach, put on the form,
+  the tip's extra sentence). With `aiPaper` off, `aiPapersQuiet` reads at check time whatever
+  pages are still on the device, for `says` only (`quiet: true`: no report, nothing put in; a
+  PCS by `validate-pcs`, a printout by `read`/`strip`, anything else but a facesheet by
+  `read`/`notes`). A paper sent to ESO stays on the device as `kept` while the AI is on, and
+  goes when the narrative is generated (`aiPapersDone`) or with the run.
+- Monitor vitals get their methods ticked (`Cuff - Automated`, `Electronic Monitor - Cardiac`,
+  `Computer Interpretation`), matched by name in ESO's own lists.
 - State is `qk.ai` (in the draft): `qs`, `ans`, `last` (what the AI wrote, to tell a narrative
   the medic changed), `checks`, `checkedAt`, `run`, `entry`, `docs`. UI: `aiNarrativeUi` (on
   the narrative card), `aiCheckUi` (under it), `aiDocsUi` (Attachments page), `aiWire`.

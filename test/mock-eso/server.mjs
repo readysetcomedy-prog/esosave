@@ -583,7 +583,8 @@ export function createMockEso() {
         if (b.phase === 'read') { // a piece of paperwork: what a test says it holds, else a plain one of its kind
           const given = control.aiRead && control.aiRead[b.kind];
           const plain = { facesheet: { patient: { last: 'DOE', first: 'JANE', middle: 'Q', dob: '03/14/1952', sex: 'Female', address: '812 N 3rd St', city: 'Beecher City, IL 62414', ssn: 'XXX-XX-1234' }, guarantor: {}, primary: { company: 'Medicare' }, secondary: {}, unreadable: ['the work phone'] },
-            strip: { vitals: [{ time: '14:22', hr: '88', sys: '142', dia: '90', spo2: '96' }, { time: '', hr: '90' }], ekg: [{ time: '14:22', type: '', rhythm: [], notes: 'Sinus rhythm, rate 88' }], unreadable: [] } }[b.kind];
+            strip: { vitals: [{ time: '14:22', hr: '88', sys: '142', dia: '90', spo2: '96' }, { time: '', hr: '90' }], ekg: [{ time: '14:22', type: '', rhythm: [], notes: 'Sinus rhythm, rate 88' }], unreadable: [] },
+            notes: { says: 'Discharge orders: return to the nursing home on 2 L oxygen.' } }[b.kind];
           const ok = Array.isArray(b.pages) && b.pages.length && b.pages.every(p => /^data:(image\/jpeg|application\/pdf);base64,/.test(p));
           return ok && plain ? send(200, { ok: true, kind: b.kind, data: given || plain }) : send(400, { error: 'no pages' });
         }
@@ -775,6 +776,7 @@ export function createMockEso() {
         if (at('narrative.patientComplaint.chiefComplaintDuration') == null) issues.push({ ids: null, fieldRef: 'CHIEFCOMPLAINTDURATION', address: 'narrative.patientComplaint.chiefComplaintDuration', summary: 'Recommended', description: null, categoryId: 7, severityId: 2, label: null });
         // a time ESO finds out of the call's order, as it flags one (seen 2026-12-07): the entry is named by its id. Here: a set of vitals before the time a test gives
         if (control.outOfSequence) for (const v of Object.values(at('vitals.vitalSigns') || {})) if (v && / (\d\d:\d\d)/.test(v.vitalSignDateTime || '') && / (\d\d:\d\d)/.exec(v.vitalSignDateTime)[1] < control.outOfSequence) issues.push({ ids: [v.itemId], fieldRef: 'VITALSIGNDATETIME', address: 'vitals.vitalSigns.vitalSignDateTime', summary: 'Out of Sequence', description: null, categoryId: 3, severityId: 1, label: null });
+        for (const x of (control.valExtra || [])) issues.push({ ids: null, description: null, categoryId: 2, severityId: 1, label: null, ...x }); // something else ESO wants, as a test says
         for (const t of (at('flowchartTreatments.treatments') || [])) if (t.provider == null) issues.push({ ids: [t.itemId], fieldRef: 'FLOWCHARTTREATMENTPROVIDER', address: 'flowchartTreatments.treatments.provider', summary: 'Required', description: null, categoryId: 5, severityId: 1, label: 'Provider' });
         control.validations = (control.validations || 0) + 1;
         return send(200, { issues, fieldConfigs: [], severities: [{ itemId: 1, itemName: 'Error' }, { itemId: 2, itemName: 'Warning' }], categories: [] });

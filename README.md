@@ -121,13 +121,36 @@ to bad signal or a hung page.
   template in the agency (by who made them once there are more than six). A folder shows how
   many settings it holds and how many are locked. All start shut; a tap opens one, and what is
   open stays open on that device, through redraws and the next time the panel is opened.
-- **The AI** (0.15.77), in the Quick PCR. A feature the owner turns on under Management (it is
-  the owner's alone until then). The OpenAI key is never in the extension: the agency's own
-  Supabase project has a small function, `esosave-ai` (its source is in
-  `supabase/functions/esosave-ai`), that holds it. Four things:
-  - **It asks what is missing.** On the review, **Write the narrative with AI** first has the AI
-    read the run for what a complete, payable narrative still needs, and ask for it: up to six
-    questions, each with answers to tap (several, or typed). Nothing already answered is asked.
+- **The AI** (0.15.77; the flow below since 0.15.81). Two features the owner turns on under
+  Management, each by itself (the owner always has both): **AI check and narrative**, and
+  **AI paperwork**. The OpenAI key is never in the extension: the agency's own Supabase project
+  has a small function, `esosave-ai` (its source is in `supabase/functions/esosave-ai`), that
+  holds it.
+  - **The flow (the owner's, 2026-12-07).** One button, **Check PCR before Narrative**. It
+    lists what ESO's own validation still wants, whether the run number is in the call log,
+    the paperwork, and the AI's reading of the run (chief complaint, history, assessment,
+    treatments, transport and hand-over, medical necessity, signatures, transfer details), and
+    the AI asks up to six questions with answers to tap. The crew fixes what is listed and
+    presses **Check again**. **Generate narrative** appears only once ESO's validation has
+    nothing left but the narrative itself (ESO is asked afresh each time). The AI's own points
+    are shown to be fixed but do not hold the narrative back. Generating writes the narrative,
+    then checks the run once more with the narrative in it: **that list is what the billers
+    get** (the website's `esosave_run_checks`, one row a run, no name in it).
+  - **In two places.** On the Quick PCR's **Narrative** card (Review & Send), for the form.
+    And in **regular ESO**: ESO's own narrative box (Narrative tab, Add Narrative) has **Check
+    PCR before Narrative** beside its OK; it opens the same panel over the box, reads the run
+    as ESO has it (every tab; nothing typed on the Patient or Billing pages, no date of birth),
+    and types the narrative into ESO's box for the medic to read, correct and save with ESO's
+    OK.
+  - **AI paperwork is its own switch** (it costs money for every paper). On: each facesheet,
+    PCS and monitor printout is read the moment it is attached and put on the form, and the
+    Tip beside Attach says so. Off: nothing is read when attached and nothing is put on the
+    form; the papers still on the device are read only when Check PCR before Narrative is
+    pressed, and only for what they say, to help the narrative (a paper sent to ESO meanwhile
+    is kept on the device for this until the narrative is generated).
+  - **A monitor's numbers are automated**: vitals put in from a monitor printout are ticked
+    Cuff - Automated (the pressure) and Electronic Monitor - Cardiac (the pulse), and an ECG
+    the monitor itself read is ticked Computer Interpretation.
   - **Where it starts:** the **Narrative** card at the bottom of Review & Send has the button
     **Write the narrative with AI**. Nothing has to be done first: no narrative, no minimum of
     answers (the more of the form is filled, the better it writes). It is there when the AI is

@@ -113,8 +113,13 @@ The patient is the person the sheet is about, not the guarantor, the insured, th
 Return ONLY JSON, no markdown:
 {"vitals":[{"time":"HH:MM, 24 hour, as printed","hr":"","sys":"","dia":"","spo2":"","rr":"","etco2":""}],"ekg":[{"time":"HH:MM","type":"exactly one of: ${(Array.isArray(lists && lists.ecgTypes) ? lists.ecgTypes : []).join(" | ")} (or empty)","rhythm":["only when the monitor printed an interpretation: the matching name(s), exactly, from: ${(Array.isArray(lists && lists.rhythms) ? lists.rhythms : []).join(" | ")}"],"notes":"the monitor's own printed interpretation and measurements (rate, PR, QRS, QT/QTc, axis, statements), as printed"}],"unreadable":["each thing that is on the printout but could not be read with certainty, or has no printed time"]}
 
-One "vitals" entry for each printed time that has at least one value; numbers only, no units; "" for what is not printed at that time. One "ekg" entry for each strip or 12-lead with a printed time. A value without a printed time is not entered: list it under "unreadable". NEVER guess a digit.`,
+A standard 12-lead is the "Left Sided / Normal" type when the list has one. One "vitals" entry for each printed time that has at least one value; numbers only, no units; "" for what is not printed at that time. One "ekg" entry for each strip or 12-lead with a printed time. A value without a printed time is not entered: list it under "unreadable". NEVER guess a digit.`,
 };
+
+// any other paper, read only for what it adds to the narrative (never put on the form)
+READ.notes = () => `You are reading a piece of paperwork an ambulance crew attached to a run (a medication list, a transfer packet page, discharge instructions, orders, or something else). In two to five plain sentences, say what on it matters for the crew's narrative of the call: diagnoses, the reason for the transport, orders, medications, relevant history, who sent the patient and where to. Only what is printed. Do NOT include any patient name, date of birth, address, phone, SSN, record number or insurance number.
+
+Return ONLY JSON, no markdown: {"says":"..."}  (an empty string if nothing on it matters for the narrative or it cannot be read)`;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });

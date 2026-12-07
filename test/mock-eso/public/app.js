@@ -662,6 +662,19 @@
   const shelfHost = document.getElementById('shelfhost');
   // ESO's Controlled Substances form (Signatures tab), as its page is built (capture 2026-12-07): a shelf with OK in its
   // header and three "Witness to Waste Signature" entries, each a medication, an amount, the witness and their signature
+  app.openNarrative = () => {
+    const el = document.createElement('eso-shelf'); el.className = 'eso-modal-family show';
+    el.style.cssText = 'position:fixed;top:0;right:0;bottom:0;width:700px;background:#fff;z-index:50;box-shadow:-4px 0 18px rgba(0,0,0,.3);overflow:auto';
+    const cur = ((app.views.Narrative || {}).narrative || {}).chiefNarrative || '';
+    el.innerHTML = `<panel><main><narrative-entry-shelf35ai><shelf-panel class="shelf-panel" style="position:static;width:auto;height:auto;box-shadow:none;overflow:visible"><header style="width:700px;display:block;padding:0;box-sizing:border-box"><div class="shelf-header-row" style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px">
+      <div class="shelf-title-info" style="width:calc(100% - 135px)"><h1 style="margin:0;font-size:22px">Narrative</h1></div><div class="shelf-header-controls"><button class="btn green-btn workflow-btn" style="height:40px;padding:0 18px">OK</button></div></div></header>
+      <main class="viewport no-search"><div class="content" style="padding:0 14px"><div class="ai-narrative-container"><button class="btn blue-btn narrative-btn" disabled>Generate Narrative</button></div>
+      <eso-text multiline="infinite" placeholder="Start manually typing narrative..."><textarea class="placeholder" tabindex="-1" style="display:none"></textarea><textarea class="hidden" style="display:none"></textarea><textarea class="input" style="width:100%;height:300px"></textarea></eso-text></div></main></shelf-panel></narrative-entry-shelf35ai></main></panel>`;
+    const box = el.querySelector('textarea.input'); box.value = cur; let typed = cur;
+    box.addEventListener('input', () => { typed = box.value; });
+    el.querySelector('.shelf-header-controls button').addEventListener('click', async () => { if (typed !== cur) { app.edit('narrative', 'narrative.narrative.chiefNarrative', typed, 'string'); await app.flush(); } el.remove(); });
+    document.body.appendChild(el); return el;
+  };
   app.openControlled = (entries = []) => {
     const el = document.createElement('eso-shelf'); el.className = 'eso-modal-family show';
     el.style.cssText = 'position:fixed;top:0;right:0;bottom:0;width:738px;background:#fff;z-index:50;box-shadow:-4px 0 18px rgba(0,0,0,.3);overflow:auto';

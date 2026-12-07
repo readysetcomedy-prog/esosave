@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.80';
+  const VERSION = '0.15.81';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1723,8 +1723,8 @@
     if (!run || off() || S.settings.valHighlight === false) return;
     clearTimeout(VAL.timer); VAL.timer = setTimeout(() => validateRun(run), delay == null ? 1000 : delay);
   }
-  async function validateRun(run) {
-    if (off() || S.settings.valHighlight === false || !S.online || S.loggedOut || !run || run.locked || (run.tmp && !run.realId) || run.pendingCreate) return;
+  async function validateRun(run, asked) { // `asked`: for the AI's check, wanted whether or not ESO's wants are outlined on the page
+    if (off() || (S.settings.valHighlight === false && !asked) || !S.online || S.loggedOut || !run || run.locked || (run.tmp && !run.realId) || run.pendingCreate) return;
     if (VAL.busy) { VAL.again = true; return; }
     VAL.busy = true;
     try {
@@ -1757,7 +1757,9 @@
   // has not been read since it was put there, it is read first (a moment, and never waited on for long).
   async function valIssuesFor(a) {
     try {
-      const run = S.runs[a.recordId], list = VAL.issues && VAL.recordId === a.recordId ? VAL.issues.filter(i => i && i.fieldRef) : null;
+      const run = S.runs[a.recordId];
+      if (a.fresh && run) { try { await Promise.race([validateRun(run, true), new Promise(r => setTimeout(r, 12000))]); } catch (e) { /* the one last seen */ } } // asked for as it is now, not as last seen
+      const list = VAL.issues && VAL.recordId === a.recordId ? VAL.issues.filter(i => i && i.fieldRef) : null;
       if (run && list) { const views = [...new Set(list.filter(i => Array.isArray(i.ids) && i.ids.length && issueWhen(run, i) == null).map(i => RUN_VIEWS[String(i.address || '').split('.')[0]]).filter(Boolean))];
         if (views.length) await Promise.race([Promise.all(views.map(v => currentModel(run, v).catch(() => null))), new Promise(r => setTimeout(r, 2500))]); }
     } catch (e) { /* told without the times */ }

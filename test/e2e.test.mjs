@@ -4067,8 +4067,8 @@ test('new features are off for the crews until the owner turns them on under Man
   assert.equal(await runBtn(id, 'mktpl'), null, 'still no Make a Template');
 });
 
-test('Quick PCR, the AI: it asks what is missing with answers to tap, writes the narrative under D: A: C: H: A: Rx: T: M: S: into ESO\'s box, and checks the run; nothing that names the patient goes to it; the check list is kept for the billers', async () => {
-  await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0', aiCalls: [], aiDown: false, aiQuestions: null });
+test('Quick PCR, the AI: Check PCR before Narrative lists what ESO still wants and what a biller looks for and asks its questions; Generate narrative is there only once ESO wants nothing but the narrative, writes under D: A: C: H: A: Rx: T: M: S: into ESO\'s box, and makes the list the billers get; nothing that names the patient goes to the AI', async () => {
+  await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0', aiCalls: [], aiDown: false, aiQuestions: null, valExtra: null });
   const table = (name) => fetch(`${T.base}/__db/${name}`, { headers: { apikey: 'test-anon' } }).then(r => r.json());
   const seed = (name, rows) => fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table: name, rows }) });
   const calls = () => fetch(T.base + '/__fn_ai').then(r => r.json());
@@ -4083,31 +4083,50 @@ test('Quick PCR, the AI: it asks what is missing with answers to tap, writes the
   await twClick('[data-testsc="stroke36"]');
   const draft = async () => (await T.storage())['qpcr:' + id];
   await waitFor(async () => { const d = await draft(); return d && d.ans.pLast === 'PATIENT' && d.ans.zip === '62401'; }, { label: 'a call, filled' });
-  await waitFor(() => twHas('.qq[data-q="narrative"] [data-ai=start]'), { label: 'the review, with the AI on the narrative card' });
+  const N = '.qq[data-q="narrative"] ';
+  await waitFor(() => twHas(N + '[data-ai=check]'), { label: 'the review, with the AI on the narrative card' });
+  assert.equal(await tw(N + '[data-ai=check]'), 'Check PCR before Narrative');
+  assert.ok(!(await twHas(N + '[data-ai=gen]')) && !(await twHas('[data-aicheck]')), 'no Generate narrative before the check, and no list yet');
   const nar = () => shEval(() => { const t = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="narrative"] .tf textarea'); return t ? t.value : null; });
-  const aic = (sel) => twClick('.qq[data-q="narrative"] ' + sel);
-  // the AI is down: said, nothing changed
+  const aic = (sel) => twClick(N + sel);
+  const keys = () => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-aicheck] [data-aic]')).map(e => [e.dataset.aic, e.dataset.status]));
+  // the AI is down: what can be checked here is listed, and it says the rest did not come back
   await T.control({ aiDown: true });
-  await aic('[data-ai=start]');
-  await waitFor(async () => /could not be asked \(OpenAI 503/.test((await tw('.qq[data-q="narrative"] [data-aierr]')) || ''), { label: 'said so' });
+  await aic('[data-ai=check]');
+  await waitFor(async () => /The AI's part of the check did not come back \(OpenAI 503/.test((await tw(N + '[data-aierr]')) || ''), { label: 'said so' });
+  assert.deepEqual((await keys()).map(x => x[0]), ['callLog', 'eso', 'paperwork']);
   assert.match(await nar(), /^Test call/, 'the narrative is as it was');
-  await T.control({ aiDown: false, aiCalls: [] });
-  // asked: its questions, each with answers to tap and a box
-  await aic('[data-ai=start]');
-  await waitFor(() => twHas('.qq[data-q="narrative"] [data-aiq="q2"]'), { label: 'the AI\'s questions' });
-  const asked = (await calls())[0];
-  assert.equal(asked.phase, 'analyze');
+  // ESO wants something the form does not have: listed, and no Generate narrative until it is gone
+  await T.control({ aiDown: false, aiCalls: [], valExtra: [{ fieldRef: 'HOSPITALDESIGNATIONID', address: 'incident.destination.hospitalDesignationID', summary: 'Required', label: 'hospitalDesignationID' }] });
+  await aic('[data-ai=check]');
+  await waitFor(() => twHas(N + '[data-aigate]'), { label: 'held back' });
+  assert.match(await tw(N + '[data-aigate]'), /^ESO still wants 1 thing \(listed above under ESO's own validation\)\. Fix it on the form and send it to ESO, then press Check again/);
+  assert.ok(!(await twHas(N + '[data-ai=gen]')), 'no Generate narrative while ESO wants something');
+  assert.match(await tw(N + '[data-aic="eso"]'), /! ESO's own validation: ESO still wants 1: hospitalDesignationID: Required/);
+  assert.deepEqual((await keys()).map(x => x[0]), ['callLog', 'eso', 'paperwork', 'complaint', 'history', 'assessment', 'treatment', 'transport', 'necessity', 'signatures', 'transfer'], 'the check before the narrative: nothing about a narrative yet');
+  assert.match(await tw(N + '[data-aic="signatures"]'), /! Signatures: Who signed is not documented\./);
+  assert.ok(await twHas(N + '[data-aiq="q2"]'), 'the AI\'s questions come with the check');
+  assert.equal((await table('esosave_run_checks')).length, 0, 'nothing for the billers before a narrative');
   // what went to it: the call, in words, and nothing that names the patient
+  const asked = (await calls()).find(c => c.phase === 'analyze');
   for (const never of ['PATIENT', '62401']) assert.ok(!asked.summary.includes(never), 'not in what the AI is given: ' + never);
   { const d = await draft(); for (const k of ['pFirst', 'addr']) if (d.ans[k] && String(d.ans[k]).length > 2) assert.ok(!asked.summary.includes(String(d.ans[k])), 'not in what the AI is given: the ' + k); }
   assert.match(asked.summary, /--- WHO THE CALL WAS FOR[^\n]*\nAge: \d+ (years|months)/, 'the age, worked out here, not the date of birth');
   assert.match(asked.summary, /\d\d:\d\d vital: /, 'the entries with their times');
   assert.match(asked.summary, /Stroke/, 'the answers');
-  await twClickText('.qq[data-q="narrative"] [data-aiq="q1"] [data-aipick]', 'In a chair');
-  await twClickText('.qq[data-q="narrative"] [data-aiq="q2"] [data-aipick]', 'Family signed');
-  await twType('.qq[data-q="narrative"] [data-aiq="q2"] [data-aitext]', 'daughter Ann Smith');
-  // written: the test call left a narrative of its own in the box, so replacing it is asked first
-  await aic('[data-ai=write]');
+  assert.equal((await calls()).find(c => c.phase === 'check').narrative, '', 'checked before there is a narrative');
+  await twClickText(N + '[data-aiq="q1"] [data-aipick]', 'In a chair');
+  // fixed: checked again (ESO is asked afresh), and Generate narrative is there; an answer already given is kept
+  await T.control({ valExtra: null });
+  await aic('[data-ai=check]');
+  await waitFor(() => twHas(N + '[data-ai=gen]'), { label: 'Generate narrative' });
+  assert.ok(!(await twHas(N + '[data-aigate]')));
+  assert.match(await tw(N + '[data-aic="eso"]'), /✓ ESO's own validation: Nothing left that ESO requires but the narrative\./);
+  assert.ok(await twHas(N + '[data-aiq="q1"] [data-aipick].on'), 'the answer is still picked');
+  await twClickText(N + '[data-aiq="q2"] [data-aipick]', 'Family signed');
+  await twType(N + '[data-aiq="q2"] [data-aitext]', 'daughter Ann Smith');
+  // generated: the test call left a narrative of its own in the box, so replacing it is asked first
+  await aic('[data-ai=gen]');
   await waitFor(() => shEval(() => /Replace the narrative\?/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.askbox') || {}).textContent || '')), { label: 'asked before replacing' });
   await askChoose('Replace it');
   await waitFor(async () => /^D: Stand-in sentence\.\n\nA: In a chair \/ Family signed; daughter Ann Smith\n\nC: /.test((await nar()) || ''), { label: 'the narrative, in the box' });
@@ -4115,22 +4134,18 @@ test('Quick PCR, the AI: it asks what is missing with answers to tap, writes the
   const wrote = (await calls()).find(c => c.phase === 'generate');
   assert.deepEqual(wrote.answers, [{ question: 'Where was the patient when you arrived?', answer: 'In a chair' }, { question: 'Who signed, and if not the patient, why?', answer: 'Family signed; daughter Ann Smith' }]);
   assert.ok(!wrote.summary.includes('PATIENT'));
-  const f = (await draft()).fields['narrative.narrative.chiefNarrative'];
-  assert.match(f.v, /^D: Stand-in/, 'it is the form\'s narrative now, and goes with the send');
-  // the check: what is known here and what the AI judges, one list; kept for the billers by run number
-  await twClick('[data-aicheck] [data-ai=check]');
-  await waitFor(() => twHas('[data-aicheck] [data-aic="consistency"]'), { label: 'the check list' });
-  const list = await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-aicheck] [data-aic]')).map(e => [e.dataset.aic, e.dataset.status]));
-  assert.deepEqual(list.map(x => x[0]), ['callLog', 'eso', 'paperwork', 'narrative', 'complaint', 'history', 'assessment', 'treatment', 'transport', 'necessity', 'signatures', 'transfer', 'consistency']);
-  const st = Object.fromEntries(list);
-  assert.deepEqual([st.callLog, st.narrative, st.signatures, st.transfer, st.complaint], ['pass', 'pass', 'fix', 'na', 'pass']);
-  assert.match(await tw('[data-aicheck] [data-aic="signatures"]'), /! Signatures: Who signed is not documented\./);
+  assert.match((await draft()).fields['narrative.narrative.chiefNarrative'].v, /^D: Stand-in/, 'it is the form\'s narrative now, and goes with the send');
+  // generating is also when the billers' list is made: the run checked once more, with the narrative in it
   const row = await waitFor(async () => (await table('esosave_run_checks'))[0] || null, { label: 'the billers\' copy' });
+  await waitFor(async () => (await keys()).length === 13, { label: 'the last check on the card' });
+  assert.deepEqual((await keys()).map(x => x[0]), ['callLog', 'eso', 'paperwork', 'narrative', 'complaint', 'history', 'assessment', 'treatment', 'transport', 'necessity', 'signatures', 'transfer', 'consistency']);
+  assert.match(await tw(N + '[data-aicheck]'), /^The check, with the narrative .* this is what the billers see/);
   assert.deepEqual([row.run_number, row.call_log_entry_id, row.checked_by, row.checks.length, row.fix_count >= 1, row.sent_to_eso], [inc, 'cl-ai', 'GASTON, MICHAEL', 13, true, undefined]);
   assert.ok(!JSON.stringify(row).includes('PATIENT'), 'no name in it');
-  const chk = (await calls()).find(c => c.phase === 'check');
-  assert.match(chk.narrative, /^D: Stand-in/); assert.ok(!chk.summary.includes('PATIENT'));
-  assert.deepEqual(chk.answers.map(a => a.answer), ['In a chair', 'Family signed; daughter Ann Smith'], 'what the crew told the AI goes to the check too: it is documented');
+  const last = (await calls()).filter(c => c.phase === 'check').pop();
+  assert.match(last.narrative, /^D: Stand-in/); assert.ok(!last.summary.includes('PATIENT'));
+  assert.deepEqual(last.answers.map(a => a.answer), ['In a chair', 'Family signed; daughter Ann Smith'], 'what the crew told the AI goes to the check too: it is documented');
+  assert.equal(await tw(N + '[data-ai=gen]'), 'Generate the narrative again');
   // sent: the narrative is on ESO, and the billers' copy says the run went
   await twClick('.tophead [data-qact=send]');
   await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked first' });
@@ -4138,6 +4153,62 @@ test('Quick PCR, the AI: it asks what is missing with answers to tap, writes the
   await waitFor(async () => /^D: Stand-in/.test((await T.record(id)).tree.narrative?.narrative?.chiefNarrative || ''), { label: 'the narrative on ESO', timeout: 40000 });
   await waitFor(async () => ((await table('esosave_run_checks'))[0] || {}).sent_to_eso === true, { label: 'the billers\' copy says it was sent', timeout: 40000 });
   assert.equal((await table('esosave_run_checks')).length, 1, 'one row a run');
+});
+
+test('regular ESO, the AI: ESO\'s own narrative box has Check PCR before Narrative beside its OK; the run is read as ESO has it (no name), held back while ESO wants something, and the narrative is typed into ESO\'s box for the medic to read and save', async () => {
+  await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0', aiCalls: [], aiDown: false, aiQuestions: null, valExtra: null });
+  const table = (name) => fetch(`${T.base}/__db/${name}`, { headers: { apikey: 'test-anon' } }).then(r => r.json());
+  const seed = (name, rows) => fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table: name, rows }) });
+  const calls = () => fetch(T.base + '/__fn_ai').then(r => r.json());
+  const id = await freshRun();
+  await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'owner on the card' });
+  await waitFor(async () => !!(await T.storage()).catalog, { label: 'catalog' });
+  const inc = (await T.record(id)).incidentNumber;
+  await seed('call_log_entries', [{ id: 'cl-eso', runnumber: inc, callsign: 'M1' }]); await seed('esosave_run_checks', []);
+  // a run charted in ESO itself: the patient, a set of vitals, the impression; the priority is still missing
+  const k = await app(() => window.app.uuid());
+  await app((k) => {
+    window.app.edit('patient', 'patient.demographics.lastName', 'ZZTOPSON'); window.app.edit('patient', 'patient.demographics.dob', '03/14/1952 00:00:00', 'datetime');
+    window.app.add('vitals', `vitals.vitalSigns.['${k}']`, { vitalSignDateTime: '09/15/2026 14:12:35' });
+    window.app.edit('vitals', `vitals.vitalSigns.['${k}'].bloodPressure.bloodPressureSystolic`, '148');
+    window.app.edit('narrative', 'narrative.clinicalImpression.primaryImpressionId', 500, 'singleselect');
+    return window.app.flush();
+  }, k);
+  await waitFor(async () => (await T.record(id)).tree.narrative?.clinicalImpression?.primaryImpressionId === 500, { label: 'on ESO' });
+  const sh = (fn, arg) => shEval(fn, arg), root = () => "document.getElementById('esosave-host').shadowRoot";
+  const q = (sel) => sh((s) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector(s); return el ? el.textContent : null; }, sel);
+  const click = (sel) => sh((s) => document.getElementById('esosave-host').shadowRoot.querySelector(s).click(), sel);
+  assert.equal(await q('[data-aieso=open]'), null, 'no button until ESO\'s narrative box is open');
+  await app(() => window.app.openTab('Narrative')); await app(() => { window.app.openNarrative(); });
+  await waitFor(async () => (await q('[data-aieso=open]')) === 'Check PCR before Narrative', { label: 'the button in ESO\'s narrative box' });
+  const pos = await app(() => { const ok = document.querySelector('narrative-entry-shelf35ai .shelf-header-controls button').getBoundingClientRect(), b = document.getElementById('esosave-host').shadowRoot.querySelector('[data-aieso=open]').getBoundingClientRect(); return { gap: ok.left - b.right, top: Math.abs(ok.top - b.top) }; });
+  assert.ok(pos.gap >= 0 && pos.gap < 30 && pos.top < 2, 'right beside ESO\'s OK');
+  await click('[data-aieso=open]');
+  await waitFor(async () => (await q('[data-aiesowin] [data-ai=check]')) === 'Check PCR before Narrative', { label: 'the window' });
+  await click('[data-aiesowin] [data-ai=check]');
+  await waitFor(async () => /ESO still wants 1 thing/.test((await q('[data-aiesowin] [data-aigate]')) || ''), { label: 'held back: ESO wants the priority', timeout: 40000 });
+  assert.match(await q('[data-aiesowin] [data-aigate]'), /Fix it in ESO, then press Check again/);
+  assert.equal(await q('[data-aiesowin] [data-ai=gen]'), null, 'no Generate narrative yet');
+  // what went to the AI: the run as ESO has it, by tab, with its entries; not what was typed on the Patient page
+  const asked = (await calls()).find(c => c.phase === 'analyze');
+  assert.match(asked.summary, /--- THE RUN AS IT IS IN ESO, BY TAB ---/); assert.match(asked.summary, /Primary Impression: Chest Pain/); assert.match(asked.summary, /vital: .*Systolic 148/);
+  assert.match(asked.summary, /Age: \d+ years/); assert.ok(!asked.summary.includes('ZZTOPSON') && !asked.summary.includes('1952'), 'no name and no date of birth');
+  // fixed in ESO: checked again, generated, and the narrative is in ESO's own box
+  await app(() => { window.app.edit('incident', 'incident.response.priorityId', 331, 'singleselect'); return window.app.flush(); });
+  await click('[data-aiesowin] [data-ai=check]');
+  await waitFor(async () => (await q('[data-aiesowin] [data-ai=gen]')) === 'Generate narrative', { label: 'Generate narrative', timeout: 40000 });
+  await click('[data-aiesowin] [data-ai=gen]');
+  const box = () => app(() => document.querySelector('narrative-entry-shelf35ai textarea.input').value);
+  await waitFor(async () => /^D: Stand-in sentence\./.test(await box()), { label: 'typed into ESO\'s narrative box', timeout: 40000 });
+  const row = await waitFor(async () => (await table('esosave_run_checks'))[0] || null, { label: 'the billers\' copy' });
+  assert.deepEqual([row.run_number, row.call_log_entry_id, row.checks.length, row.sent_to_eso], [inc, 'cl-eso', 13, true], 'the run is in ESO already');
+  await waitFor(async () => /^The check, with the narrative/.test((await q('[data-aiesowin] [data-aicheck]')) || ''), { label: 'the last check in the window' });
+  await click('[data-aiesowin] [data-aiesoclose]');
+  await waitFor(async () => (await q('[data-aiesowin]')) === null && (await q('[data-aieso=open]')) === '✓ AI check and narrative', { label: 'closed; the button says it is done' });
+  // ESO's own OK saves it
+  await app(() => document.querySelector('narrative-entry-shelf35ai .shelf-header-controls button').click());
+  await waitFor(async () => /^D: Stand-in/.test((await T.record(id)).tree.narrative?.narrative?.chiefNarrative || ''), { label: 'saved by ESO' });
+  await waitFor(async () => (await q('[data-aieso=open]')) === null, { label: 'the button goes with ESO\'s box' });
 });
 
 test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts it on the form: a PCS, read by the website\'s own reader, gives the reasons for the ambulance (ESO\'s Justification for Transfer, held until the call is a transfer) and what is wrong with it, a facesheet the patient, a monitor printout its vitals at their printed times; each says what it put in and what it could not', async () => {
@@ -4203,6 +4274,7 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   const v = vs.find(it => it.from);
   assert.deepEqual([v.fields['bloodPressure.bloodPressureSystolic'].v, v.fields['bloodPressure.bloodPressureDiastolic'].v, new Date(v.at).getHours(), new Date(v.at).getMinutes()], ['142', '90', 14, 22]);
   assert.match(st.put[0], /^14:22 · HR 88, BP 142\/90, SpO₂ 96/);
+  assert.equal(v.fields['bloodPressure.bloodPressureMethodId']?.v, 9201, 'a monitor\'s pressure is an automated cuff: ticked with it');
   assert.ok(st.not.includes('a set of vitals with no printed time'), 'said, not guessed');
   // the reports stay with the draft, and what the paperwork says is in what the narrative is written from
   assert.deepEqual(d3.ai.docs.map(x => [x.type, x.busy]), [['Physician Certification', false], ['Facesheet', false], ['Monitor Printout', false]]);
@@ -4212,5 +4284,53 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   await waitFor(async () => (await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-aidoc] [data-aierr]').length)) === 1, { label: 'said' });
   assert.equal((((await T.storage()).qpcrAtt || {})[id] || []).length, 5, 'every paper is still attached; a kind that is not read is not sent to the AI');
   await T.control({ aiDown: false });
+});
+
+test('the paperwork reader has a switch of its own: with it off (and the AI check and narrative on) nothing is read when it is attached and nothing is put on the form; the papers are read only when a narrative is being made, for what they say', async () => {
+  const agency = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...agency.settings, features: { quickPcr: true, runTemplates: true, ai: true } } }) });
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', aiCalls: [], pcsCalls: [], aiDown: false, aiRead: null, valExtra: null });
+  const calls = () => fetch(T.base + '/__fn_ai').then(r => r.json());
+  const id = await freshRun();
+  await signedIn('TEST, MEDIC');
+  await waitFor(async () => { const f = ((await T.storage()).settings || {}).features; return f && f.ai === true && !f.aiPaper; }, { label: 'the AI on, the paperwork reader off' });
+  await app(() => window.app.openTab('Incident'));
+  await waitFor(async () => !!(await T.storage()).catalog, { label: 'catalog' });
+  await openRunCard(id); await runClick(id, 'quick');
+  await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' });
+  const draft = async () => (await T.storage())['qpcr:' + id];
+  await twClick('[data-qact=tip]');
+  await waitFor(() => twHas('[data-qtip]'), { label: 'the tip' });
+  assert.match(await tw('[data-qtip]'), /Tip: Adding your paperwork can fill many fields automatically\./);
+  assert.ok(!/As soon as it is attached it is read/.test(await tw('[data-qtip]')), 'the tip does not promise what is switched off');
+  await twClick('[data-qact=tip]');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const attach = async (type) => { const [chooser] = await Promise.all([T.page.waitForEvent('filechooser'), twClick(`[data-atttype="${type}"]`)]); await chooser.setFiles([{ name: 'page.png', mimeType: 'image/png', buffer: png }]); };
+  await twClick('.qhead [data-qact=att]');
+  await waitFor(() => twHas('[data-attfrom=file]'), { label: 'the attachments' });
+  await twClick('[data-attfrom=file]');
+  await waitFor(() => twHas('.bub.on[data-attfrom=file]'), { label: 'from a file' });
+  await attach('Monitor Printout');
+  await waitFor(async () => (((await T.storage()).qpcrAtt || {})[id] || []).length === 1, { label: 'attached' });
+  await attach('Other');
+  await waitFor(async () => (((await T.storage()).qpcrAtt || {})[id] || []).length === 2, { label: 'attached' });
+  await sleep(1200);
+  assert.equal((await calls()).length, 0, 'nothing is read when it is attached');
+  assert.ok(!(await twHas('[data-aidoc]')) && !(await draft()).items.some(it => it.kind === 'vital'), 'no report, and nothing put on the form');
+  // a narrative is being made: now they are read, only for what they say
+  await twClick('[data-qact=unatt]');
+  await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .pages [data-step]')).find(b => /^Review/.test(b.textContent)).click());
+  await waitFor(() => twHas('.qq[data-q="narrative"] [data-ai=check]'), { label: 'the narrative card' });
+  await twClick('.qq[data-q="narrative"] [data-ai=check]');
+  await waitFor(() => twHas('.qq[data-q="narrative"] [data-aicheck]'), { label: 'checked', timeout: 40000 });
+  const all = await calls();
+  assert.deepEqual(all.filter(c => c.phase === 'read').map(c => c.kind).sort(), ['notes', 'strip'], 'each paper read once, now');
+  const asked = all.find(c => c.phase === 'analyze');
+  assert.match(asked.summary, /--- WHAT THE PAPERWORK SAYS ---\nMonitor Printout: 14:22 HR 88 BP 142\/90 SpO₂ 96; HR 90; 14:22 ECG: Sinus rhythm, rate 88\nOther: Discharge orders: return to the nursing home on 2 L oxygen\./);
+  assert.ok(!(await draft()).items.some(it => it.kind === 'vital'), 'still nothing put on the form');
+  await twClick('.qhead [data-qact=att]');
+  await waitFor(() => twHas('[data-atttypes]'), { label: 'the attachments' });
+  assert.ok(!(await twHas('[data-aidoc]')), 'and no report on the Attachments page');
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: agency.settings }) });
 });
 
