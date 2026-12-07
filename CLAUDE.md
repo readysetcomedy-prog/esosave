@@ -426,6 +426,55 @@ fuzzy label matching (the owner's rule). In the Quick PCR the plan's ops become 
 has no question for (middle name, SSN, phones) is kept as `qk.fsExtra` (in the draft) and sent
 with `fillTemplate`'s `extra` (one `saveOps` on the patient scope), then cleared.
 
+## The AI (0.15.77)
+
+The owner's design (talked through 2026-10-28 to 2026-12-07; he has a BAA with OpenAI). Feature
+`ai` in `FEATURES` (off for crews until he turns it on; the owner always has it). Everything
+goes through one function on the agency's Supabase project, `esosave-ai`
+(`supabase/functions/esosave-ai/index.ts` in this repo is its source; `AI_FN`; called with the
+anon key like the tables). It holds `OPENAI_API_KEY` (a secret already on that project, used by
+the website's own `generate-narrative`). **The key is never in the extension and never in this
+repo.** The model is a constant in the function (`MODEL`). The function logs nothing of a run.
+
+- Phases: `analyze` (questions, each with `quickAnswers`), `generate` (the narrative), `check`
+  (nine judgments), `read` (a piece of paperwork: `kind` facesheet / pcs / strip, `pages` as
+  data URLs, `lists`). The prompts are in the function: the owner's D-CHART-MS sheet word for
+  word in meaning (`DCHARTMS`), his Medicare necessity list, and his rules: the headings are
+  literally `D:` `A:` `C:` `H:` `A:` `Rx:` `T:` `M:` `S:`; prose, not a recital of vitals and
+  data ("the narrative [should] make sense and be well written rather than just full of vitals
+  and data"); never invent. Change a rule there, redeploy, and say so in the README.
+- `aiSummary()` is what the first three phases are given: the run's times, crew, the age (worked
+  out here), `quickFacts()` (which never has a `priv` question: name, date of birth, address,
+  zip), every entry in full with its time, the AI boxes and necessity picks, what paperwork is
+  attached and what it said (`qk.ai.docs[].says`). Keep identifiers out of it: the test checks.
+- State is `qk.ai` (in the draft): `qs`, `ans`, `last` (what the AI wrote, to tell a narrative
+  the medic changed), `checks`, `checkedAt`, `run`, `entry`, `docs`. UI: `aiNarrativeUi` (on
+  the narrative card), `aiCheckUi` (under it), `aiDocsUi` (Attachments page), `aiWire`.
+- The check (`aiCheck`) is four lines worked out here (`callLog`, `eso`, `paperwork`,
+  `narrative`) and nine from the function; `aiStoreChecks` upserts one row a run into the
+  website's `esosave_run_checks` (`on_conflict=run_number`), and `quickSent` marks it
+  `sent_to_eso`. **That table is the website's to make** (the prompt for the website's own AI
+  is `docs/billers-check-prompt.md`); until it exists the write fails quietly.
+- Paperwork (`aiReadDoc`, from `attKeep` and `attFiles` when the feature is on; the older
+  on-device facesheet reader `attReadFacesheet` is the path when it is off). The owner's rule:
+  **put it in, do not ask; then say what was put in and what could not be.** A facesheet's
+  answer is shaped like `parseFacesheet`'s so `facesheetPlan` and `attFacesheetApply` do the
+  rest. A PCS is given `NECESSITY.transfer` and answers with its keys: they are added to the
+  `necessity` answer (so `quickJustification` carries them to ESO), and its `problems` plus a
+  name that is not the form's patient are "Wrong with this paperwork". A monitor printout's
+  vitals become `vital` items at their printed times (`MAP` of the function's names to ESO's
+  member fields; merged into an unsent entry of the same minute), with the ECG type, rhythm
+  and notes only as the monitor printed them. Only these three kinds are sent to be read.
+- Deploying the function: the Management API, `POST /v1/projects/<ref>/functions/deploy?slug=esosave-ai`
+  (multipart: `metadata` JSON with `entrypoint_path`, `name`, `verify_jwt: true`; `file`), with
+  a token of the owner's. The owner asked for it to be deployed from a session (2026-12-07).
+  **Not deployed yet as of 0.15.77**: the token in the website repo's instructions was refused
+  ("Invalid access token") and the session could not take a new one; and `MODEL` is empty until
+  the owner gives Astra's exact API name (he chose to type it). Until both, the AI buttons say
+  the AI could not be reached and nothing else changes. Do not guess the model name.
+- The mock: `/__fn/esosave-ai` (calls kept at `/__fn_ai`; `control.aiDown`, `aiQuestions`,
+  `aiRead`), and the table `esosave_run_checks`.
+
 ## Send to Ruralmed: the waste form (0.15.75)
 
 The owner's design (2026-12-07): ESO only, never in the Quick PCR; a button next to OK in ESO's

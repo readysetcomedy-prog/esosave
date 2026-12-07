@@ -1,0 +1,76 @@
+# Prompt for the website's AI: "ESO Save check" on the Billers page
+
+Paste everything below the line to the AI that builds the Ruralmed website.
+
+---
+
+I need a new, read-only section on the **Billers page** that shows the **ESO Save check** for a run, plus the table it reads. Follow this repo's own rules (a migration file for every database change, applied the usual way; work on a feature branch, not `main`; list the files you changed when done).
+
+## Background
+
+ESO Save is our browser extension for the ESO EHR. When a crew finishes a report in it, its AI checks the run against what billers and Medicare look for, and ESO Save writes the result into this website's database, one row per run, keyed by run number. It contains **no patient name, date of birth or address**: only the run number and a list of checks with a short reason each. The billers need to open that list from the Billers page.
+
+ESO Save writes the row itself with the anon key, exactly like this, so the table and its permissions must match:
+
+```
+POST /rest/v1/esosave_run_checks?on_conflict=run_number
+Prefer: resolution=merge-duplicates,return=minimal
+{ "run_number": "...", "call_log_entry_id": "... or null", "checks": [...], "fix_count": 2, "pass_count": 9,
+  "checked_by": "LAST, FIRST", "checked_at": "2026-12-07T18:22:00.000Z", "version": "0.15.77",
+  "sent_to_eso": true, "sent_at": "2026-12-07T18:25:00.000Z" }
+```
+
+`sent_to_eso` and `sent_at` are only in the body once the run has been sent to ESO; a later write for the same run number must update the same row (that is what `on_conflict=run_number` with `merge-duplicates` does, so `run_number` needs a unique constraint).
+
+## 1. Database (migration)
+
+Create `public.esosave_run_checks`:
+
+| column | type | notes |
+|---|---|---|
+| `id` | uuid, primary key, default `gen_random_uuid()` | |
+| `run_number` | text, not null, **unique** | matches `call_log_entries.runnumber` |
+| `call_log_entry_id` | same type as `call_log_entries.id`, nullable | set by ESO Save when it found the run in the call log; no foreign key needed |
+| `checks` | jsonb, not null, default `'[]'` | the list, see below |
+| `fix_count` | integer, not null, default 0 | how many checks are "fix" |
+| `pass_count` | integer, not null, default 0 | |
+| `checked_by` | text | the crew member's ESO login name, "LAST, FIRST" |
+| `checked_at` | timestamptz | |
+| `sent_to_eso` | boolean, not null, default false | |
+| `sent_at` | timestamptz | |
+| `version` | text | ESO Save's version |
+| `created_at` | timestamptz, default `now()` | |
+| `updated_at` | timestamptz, default `now()` | keep current with a trigger on update |
+
+Row level security on, with the same kind of policy our other anon-written tables use (for example `form_submissions`): the `anon` role may select, insert and update. Nobody deletes from the website UI.
+
+`checks` is an array, already in display order, of objects:
+
+```json
+{ "key": "necessity", "label": "Medical necessity", "status": "fix", "reason": "No specific statement of why an ambulance was needed." }
+```
+
+- `status` is `"pass"`, `"fix"` or `"na"` (does not apply to this call).
+- `label` and `reason` are plain text written for people: show them as they are.
+- The keys, in order: `callLog` (run number in the call log), `eso` (ESO's own validation), `paperwork`, `narrative`, `complaint`, `history`, `assessment`, `treatment`, `transport`, `necessity`, `signatures`, `transfer`, `consistency`. New keys may be added later: render whatever is in the array, do not hard-code this list.
+
+## 2. Billers page
+
+- For each run in the billers' table, match `esosave_run_checks.run_number` to the row's run number. Load the checks for all the runs on screen in **one** query (an `in` filter on `run_number`), not one query per row, and refresh them when the table's own data refreshes.
+- Add a small indicator on each row that has a check (a narrow column or a badge beside the run number, whichever fits the page best without making rows taller):
+  - green **ESO Save ✓** when `fix_count` is 0,
+  - red **ESO Save ! N** (N = `fix_count`) when there is anything to fix,
+  - nothing when the run has no row.
+  - If `sent_to_eso` is false, show it muted with the hint "checked, not sent to ESO yet".
+- Clicking the indicator opens a panel (a modal or side drawer in the page's existing style) titled **ESO Save check: run {run_number}**:
+  - one line under the title: checked by `checked_by` on `checked_at` (local time), "sent to ESO {sent_at}" or "not sent to ESO yet", and "ESO Save v{version}" small and muted;
+  - **To fix (N)** first, each as a red "!" with the label in bold and the reason;
+  - then **Passed (N)**, each as a green "✓" with label and reason;
+  - then **Does not apply (N)**, grey, collapsed by default;
+  - a Close button. Nothing here is editable.
+- It must work on the phone layout of the Billers page too.
+- Do not change how the Billers page marks, colors or clears runs, and do not change anything ESO Save writes.
+
+## 3. When done
+
+Tell me the migration file name, the files changed, and how the indicator looks for a run with nothing to fix, a run with something to fix, and a run with no check.

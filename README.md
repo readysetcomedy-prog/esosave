@@ -121,6 +121,42 @@ to bad signal or a hung page.
   template in the agency (by who made them once there are more than six). A folder shows how
   many settings it holds and how many are locked. All start shut; a tap opens one, and what is
   open stays open on that device, through redraws and the next time the panel is opened.
+- **The AI** (0.15.77), in the Quick PCR. A feature the owner turns on under Management (it is
+  the owner's alone until then). The OpenAI key is never in the extension: the agency's own
+  Supabase project has a small function, `esosave-ai` (its source is in
+  `supabase/functions/esosave-ai`), that holds it. Four things:
+  - **It asks what is missing.** On the review, **Write the narrative with AI** first has the AI
+    read the run for what a complete, payable narrative still needs, and ask for it: up to six
+    questions, each with answers to tap (several, or typed). Nothing already answered is asked.
+  - **It writes the narrative**, D-CHART-MS, under the literal headings `D:` `A:` `C:` `H:`
+    `A:` `Rx:` `T:` `M:` `S:` as the agency teaches them, as prose that reads as an account of
+    the call: it does not recite the chart ("vitals obtained as listed", and only what matters
+    clinically), never invents (a section with nothing says "Not documented."), and never
+    writes the patient's name. It lands in ESO's narrative box on the form for the medic to
+    read and correct, and goes with Send to ESO. A narrative already in the box is only
+    replaced after asking.
+  - **It checks the run** (Check the run, under the narrative): the run number is in the call
+    log, what ESO's own validation still wants, the paperwork (a PCS on a transfer), the
+    narrative, and the AI's own reading of the chief complaint, history, assessment,
+    treatments, transport and hand-over, medical necessity, signatures, transfer or discharge
+    details and whether the narrative agrees with the run. Each line is ✓, ! with what to fix,
+    or – where it does not apply. The list is kept for the billers, one row a run by run
+    number, in the website's table `esosave_run_checks` (no name in it), and marked sent when
+    the run goes to ESO.
+  - **It reads the paperwork as soon as it is attached, and puts it in** (nothing is asked). A
+    **facesheet** fills the patient (name, date of birth, sex, race, ethnicity, address; the
+    middle name, SSN and phones ride with the next send). A **Physician Certification** picks
+    the reasons for the ambulance it ticks, which become ESO's Justification for Transfer, and
+    says **what is wrong with it** (not signed, no printed name or credentials, no date, bed
+    confined without all three conditions, made out to someone else). A **monitor printout**
+    adds its vitals as entries at their printed times, with what the monitor itself printed of
+    the ECG; a value with no printed time is not entered, and the waveform is never
+    interpreted. Each paper gets a report on the Attachments page: **Put on the form**,
+    **Wrong with this paperwork**, **Could not be put in**.
+  What goes to the AI for the questions, the narrative and the check is the run in words
+  without the patient's name, date of birth, address, zip, phone or SSN (the age is worked out
+  on the device). The paperwork goes as it is, the whole page. Both go to the agency's function
+  and from there to OpenAI, under the agency's agreement with OpenAI; the function logs nothing.
 - **Send to Ruralmed** (0.15.75), in ESO's own **Controlled Substances** form on the Signatures
   tab (not in the Quick PCR). A blue **Send to Ruralmed** button sits right beside ESO's OK, and
   the first thing in the form is the note: "While using ESO Save, you do not need to also do a
@@ -692,6 +728,12 @@ Not yet verified on the real ESO, and the first things to watch on a real call:
 4. **Signature pad snapshots** find the label by looking near the canvas. On ESO the label text may
    need tuning; the image is captured regardless.
 
+6. **The AI** (0.15.77) is tested against a stand-in of the function, not against OpenAI: the
+   questions it asks, the quality of the narrative, the check's judgment and how well it reads
+   real paperwork are all still to be seen on real calls. The first things to look at: that a
+   narrative reads well and invents nothing, that a real facesheet, PCS and monitor printout
+   put in the right values (check every one against the paper at first), and how long each
+   takes on the tablet's signal.
 5. **Send to Ruralmed** (0.15.75) is built from one capture of ESO's Controlled Substances form
    and the website's own code, and tested against stand-ins of both. To watch on the first real
    one: the button beside OK and the note on an iPad, that the medication's name on ESO's form
@@ -793,7 +835,7 @@ that device only. A Quick PCR draft is the same: on the device, with its run, un
 are meant to carry no patient: they are the crew member's own fill-ins (one made from a run
 leaves out what was typed on the Patient and Billing pages, and the editor warns before a save)
 and go to
-the agency's table (`esosave_templates`, `esosave_template_shares`) under their ESO id. It is never sent anywhere but ESO, with two exceptions the owner asked for, both to the agency's own website: the Billing tab's marks (run numbers only) and Send to Ruralmed (the waste form: run number, drug, dose, waste, witness and their signature, the patient's age and weight, the impression; no name). Locked runs are purged automatically as soon as the lock is seen; a
+the agency's table (`esosave_templates`, `esosave_template_shares`) under their ESO id. It is never sent anywhere but ESO, with three exceptions the owner asked for. The AI (0.15.77, where the owner has turned it on): the run in words without the patient's name, date of birth or address, and the attached paperwork as it is, go through the agency's own function to OpenAI, under the agency's agreement with OpenAI. And two to the agency's own website: the Billing tab's marks (run numbers only) and Send to Ruralmed (the waste form: run number, drug, dose, waste, witness and their signature, the patient's age and weight, the impression; no name). Locked runs are purged automatically as soon as the lock is seen; a
 retention window can be set in Settings.
 
 ## Development

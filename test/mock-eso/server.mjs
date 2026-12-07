@@ -66,7 +66,7 @@ export function createMockEso() {
   const control = { loggedOut: false, rejectValue: null, failAutosaves: 0, refuseAutosaves: 0, failAttachments: 0, faxStatus: 'SUCCESS', userName: 'TEST, MEDIC', userId: 'person-1', dbDown: false, scanner: false, log: [] };
   // a stand-in for the extension's settings table (Supabase's REST shape): one row per ESO login
   const dbUsers = new Map();
-  const dbTables = { call_log_entries: [], users: [], ambulances: [], biller_row_highlights: [], biller_highlight_history: [], incomplete_run_status: [], form_submissions: [] }; // the agency's own tables, seeded by tests
+  const dbTables = { call_log_entries: [], users: [], ambulances: [], biller_row_highlights: [], biller_highlight_history: [], incomplete_run_status: [], form_submissions: [], esosave_run_checks: [] }; // the agency's own tables, seeded by tests
   const dbTpl = { esosave_templates: new Map(), esosave_template_shares: [] }; // the crew's templates
   const faxHistory = []; // agency-wide, like ESO's Fax History
   const emails = [];
@@ -575,9 +575,29 @@ export function createMockEso() {
       // the website's function that tells its managers of a new form: what it was sent is kept for the tests
       if (path === '/__fn/send-notification-email' && req.method === 'POST') { control.mails = control.mails || []; control.mails.push({ auth: req.headers.authorization || '', ...JSON.parse(body || '{}') }); return send(200, { ok: true }); }
       if (path === '/__fn_mails') return send(200, control.mails || []);
+      // the agency's AI function (supabase/functions/esosave-ai), stood in for: what it was asked is kept for the tests
+      if (path === '/__fn/esosave-ai' && req.method === 'POST') {
+        const b = JSON.parse(body || '{}'); control.aiCalls = control.aiCalls || []; control.aiCalls.push(b);
+        if (req.headers.apikey !== 'test-anon') return send(401, { message: 'No API key found in request' });
+        if (control.aiDown) return send(500, { error: 'OpenAI 503: overloaded' });
+        if (b.phase === 'read') { // a piece of paperwork: what a test says it holds, else a plain one of its kind
+          const given = control.aiRead && control.aiRead[b.kind];
+          const plain = { facesheet: { patient: { last: 'DOE', first: 'JANE', middle: 'Q', dob: '03/14/1952', sex: 'Female', address: '812 N 3rd St', city: 'Beecher City, IL 62414', ssn: 'XXX-XX-1234' }, guarantor: {}, primary: { company: 'Medicare' }, secondary: {}, unreadable: ['the work phone'] },
+            pcs: { isPcs: true, patientName: 'JOHN ROE', reasons: ((b.lists || {}).reasons || []).slice(0, 2).map(r => r[0]), otherReasons: '', says: 'Bed confined; needs monitoring on the way.', signed: true, signerName: 'Pat Lee', signerCredential: 'RN', dateSigned: '', problems: ['The date signed is missing.'] },
+            strip: { vitals: [{ time: '14:22', hr: '88', sys: '142', dia: '90', spo2: '96' }, { time: '', hr: '90' }], ekg: [{ time: '14:22', type: '', rhythm: [], notes: 'Sinus rhythm, rate 88' }], unreadable: [] } }[b.kind];
+          const ok = Array.isArray(b.pages) && b.pages.length && b.pages.every(p => /^data:(image\/jpeg|application\/pdf);base64,/.test(p));
+          return ok && plain ? send(200, { ok: true, kind: b.kind, data: given || plain }) : send(400, { error: 'no pages' });
+        }
+        if (!b.summary) return send(400, { error: 'summary is required' });
+        if (b.phase === 'analyze') return send(200, { ok: true, questions: control.aiQuestions || [{ id: 'q1', question: 'Where was the patient when you arrived?', quickAnswers: ['In bed', 'In a chair', 'On the floor'] }, { id: 'q2', question: 'Who signed, and if not the patient, why?', quickAnswers: ['Patient signed', 'Family signed', 'Unable to sign: altered'] }] });
+        if (b.phase === 'generate') return send(200, { ok: true, narrative: ['D', 'A', 'C', 'H', 'A', 'Rx', 'T', 'M', 'S'].map((h, i) => `${h}: ${i === 1 && (b.answers || []).length ? b.answers.map(a => a.answer).join(' / ') : 'Stand-in sentence.'}`).join('\n\n') });
+        if (b.phase === 'check') return send(200, { ok: true, checks: ['complaint', 'history', 'assessment', 'treatment', 'transport', 'necessity', 'signatures', 'transfer', 'consistency'].map(k => ({ key: k, status: k === 'signatures' ? 'fix' : k === 'transfer' ? 'na' : 'pass', reason: k === 'signatures' ? 'Who signed is not documented.' : 'Documented.' })) });
+        return send(400, { error: 'unknown phase' });
+      }
+      if (path === '/__fn_ai') return send(200, control.aiCalls || []);
       if (path === '/__db_seed' && req.method === 'POST') { const b = JSON.parse(body || '{}'); dbTables[b.table] = b.rows || []; return send(200, { ok: true }); }
       // the agency's tables, read the way Supabase's REST answers: ?col=eq.v, ?col=in.(a,b)
-      { const m = /^\/__db\/(call_log_entries|users|ambulances|biller_row_highlights|biller_highlight_history|incomplete_run_status|form_submissions)$/.exec(path);
+      { const m = /^\/__db\/(call_log_entries|users|ambulances|biller_row_highlights|biller_highlight_history|incomplete_run_status|form_submissions|esosave_run_checks)$/.exec(path);
         if (m) {
           if (control.dbDown) { res.writeHead(503); return res.end(); }
           if (req.headers.apikey !== 'test-anon') return send(401, { message: 'No API key found in request' });

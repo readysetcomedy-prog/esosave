@@ -115,7 +115,7 @@
   const can = (perm) => isAdmin() || !!(myManager() && myManager().perms && myManager().perms[perm]);
   // New features are off for the crews until the owner turns each on under Management (`features` in the agency row);
   // off, a feature is there only for the owner and for a manager given "Try new features", so it can be tried before it is released
-  const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs']];
+  const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs'], ['ai', 'AI', 'in the Quick PCR: the AI asks what is missing, writes the narrative (D-CHART-MS), checks the run and reads the paperwork']];
   // The owner can also turn a feature on or off for a person by name (`features.people[<feature>][<person id>] = { on, name }`),
   // whatever it is for everyone: a few can have it first, or a few can be left without it. The owner always has it.
   const featureOn = (k) => {
@@ -3414,6 +3414,8 @@
   // The tip beside Attach. For now only a facesheet fills anything (the Patient tab, on an iPad). UPDATE THIS TEXT when the AI
   // reads the paperwork: say what each kind really fills by then (the owner's instruction, 2026-12-06).
   const ATTACH_TIP = 'Adding your paperwork can fill many fields automatically. Be sure to attach things like the facesheet, PCS and monitor strips when you get them to take advantage.';
+  // with the AI on, what each kind of paperwork really fills (the owner's instruction, 2026-12-06: keep this in step with what is read)
+  const attachTip = () => ATTACH_TIP + (featureOn('ai') ? ' As soon as it is attached it is read and put on the form for you: a facesheet fills the patient; a PCS fills the reasons for the ambulance (the Justification for Transfer) and tells you what is wrong with it; a monitor printout fills its vitals, and what the monitor printed of the ECG, at their printed times. Each one says what it put in and what it could not.' : '');
   // the camera or the file chooser, opened in the tap itself: what is picked comes back onto the form
   function attCapture(type, docId, replace) {
     const qk = ed.quick, file = attFrom() === 'file', single = (DOC_TYPES.find(t => t[0] === type) || [])[1];
@@ -3457,7 +3459,7 @@
     if (doc.n === 1) attThumbs.set(doc.id, thumbOf(s.out));
     qk.shot = null;
     renderEditor();
-    if (s.type === 'Facesheet') attReadFacesheet(jpeg);
+    if (featureOn('ai')) aiReadDoc(doc); else if (s.type === 'Facesheet') attReadFacesheet(jpeg);
   }
   // files: the pictures become the pages of one document, as they are (nothing is straightened and nothing is asked); a PDF is
   // a document by itself and goes to ESO as the file it is, under its own name
@@ -3473,12 +3475,12 @@
       }
     }
     if (!ed || ed.quick !== qk) return;
-    let rep = replace;
-    if (urls.length) { const doc = await attPut(type, docId, rep, urls); rep = null; if (!attThumbs.has(doc.id) && first) attThumbs.set(doc.id, thumbOf(first)); }
-    for (const [u, name] of pdfs) { await attPut(type, null, rep, [u], { pdf: true, names: [name] }); rep = null; }
+    let rep = replace; const kept = [];
+    if (urls.length) { const doc = await attPut(type, docId, rep, urls); rep = null; kept.push(doc); if (!attThumbs.has(doc.id) && first) attThumbs.set(doc.id, thumbOf(first)); }
+    for (const [u, name] of pdfs) { kept.push(await attPut(type, null, rep, [u], { pdf: true, names: [name] })); rep = null; }
     renderEditor();
     if (said.length) alert(`ESO Save: left out:\n${said.map(x => '• ' + x).join('\n')}`);
-    if (type === 'Facesheet' && urls.length) attReadFacesheet(urls[0]);
+    if (featureOn('ai')) { for (const d of kept) aiReadDoc(d); } else if (type === 'Facesheet' && urls.length) attReadFacesheet(urls[0]);
   }
   async function attRemove(id) {
     const qk = ed.quick; await attLoad();
@@ -3651,7 +3653,7 @@
     return `<h2>Attachments</h2><div class="muted">${from === 'file' ? 'Tap what the paperwork is and pick the file: pictures or a PDF, kept as they are.' : 'Tap what the paperwork is and the camera opens. Each page is straightened.'} They are kept on this device and go onto the run with <b>Send to ESO</b>, named for what they are.</div>
       <div class="qq" data-atttypes style="margin:12px 0"><div class="qa" style="margin-bottom:12px"><button type="button" class="bub ${from === 'camera' ? 'on' : ''}" data-attfrom="camera" ${small}>📷 Take a photo</button><button type="button" class="bub ${from === 'file' ? 'on' : ''}" data-attfrom="file" ${small}>📁 From a file</button></div><div class="qt">What is this paperwork?</div><div class="qa">${DOC_TYPES.map(([t]) => `<button type="button" class="bub ${ask === t ? 'on' : ''}" data-atttype="${esc(t)}">${esc(t)}</button>`).join('')}</div>
         ${ask ? `<div style="margin-top:10px"><b>This run already has a ${esc(ask)}.</b><div class="qa" style="margin-top:8px"><button type="button" class="bub" data-attask="replace">Replace it</button><button type="button" class="bub" data-attask="keep">Keep both</button><button type="button" class="bub more" data-attask="cancel">Cancel</button></div></div>` : ''}</div>
-      ${fs}
+      ${fs}${aiDocsUi()}
       ${docs.length ? docs.map(row).join('') : '<div class="muted" style="margin:10px 0">Nothing attached from this form yet.</div>'}
       ${eso !== null ? `<div class="muted" data-attEso style="margin:8px 0">ESO shows ${eso} file${eso === 1 ? '' : 's'} on this run in all (each page is one file there).</div>` : ''}
       <div class="stepnav"><button type="button" class="tb sec" data-qact="unatt">Back to the form</button><span></span></div>`;
@@ -5310,7 +5312,7 @@
   function quickFrame(content, tabs, modal) {
     const qk = ed.quick, ph = QPCR[qk.step];
     return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button>${isAdmin() ? '<button class="tb sec" data-qact="test" title="Fill the form for a kind of call, to test it">Test call</button>' : ''}<button class="tb pri" data-qact="send">Send to ESO</button><button class="tb sec" data-qact="close">Close</button></div>
-      <div class="qhead"><div class="qcol"><div class="pages">${tabs}<button type="button" data-qact="att" class="${qk.attView ? 'on' : ''}" title="The paperwork: photograph it or pick a file; it goes onto the run with Send to ESO" style="border-color:#15803d;${qk.attView ? '' : 'color:#166534;'}">${attButton(qk.recordId)}</button><button type="button" data-qact="tip" class="${qk.tip ? 'on' : ''}" title="A tip about the paperwork" style="border-style:dashed">ⓘ Tip</button></div>${quickTimes()}</div>${qk.tip ? `<div class="qcol" data-qtip style="margin-top:8px"><div style="flex:1;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;font-size:15px;color:#1e3a8a"><b>Tip:</b> ${esc(ATTACH_TIP)}</div></div>` : ''}</div>
+      <div class="qhead"><div class="qcol"><div class="pages">${tabs}<button type="button" data-qact="att" class="${qk.attView ? 'on' : ''}" title="The paperwork: photograph it or pick a file; it goes onto the run with Send to ESO" style="border-color:#15803d;${qk.attView ? '' : 'color:#166534;'}">${attButton(qk.recordId)}</button><button type="button" data-qact="tip" class="${qk.tip ? 'on' : ''}" title="A tip about the paperwork" style="border-style:dashed">ⓘ Tip</button></div>${quickTimes()}</div>${qk.tip ? `<div class="qcol" data-qtip style="margin-top:8px"><div style="flex:1;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;font-size:15px;color:#1e3a8a"><b>Tip:</b> ${esc(attachTip())}</div></div>` : ''}</div>
       <div class="body"><div class="qcol">${content}</div></div>${modal}${quickMore()}`;
   }
   // the time of an entry: the stretch it belongs to, the time itself, and a few likely ones to tap
@@ -5969,9 +5971,10 @@
       }
       if (q.field) {
         const f = quickField(q.field), cur = ed.fields[f.a];
-        const hint = q.id === 'narrative' ? '<div class="muted" style="margin-bottom:8px">Written by hand for now. Once the AI writer is connected it will be written here from your answers, for you to read and correct.</div>' : '';
+        const hint = q.id === 'narrative' ? aiNarrativeUi() : '';
         const more = q.more && qk.ans[q.more[0]] !== 'yes' ? `<button type="button" class="tb sec" data-qmore-q="${esc(q.more[0])}" style="margin-top:8px">＋ ${esc(q.more[1])}</button>` : '';
         html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div>${hint}<div class="tf ${cur ? 'on' : ''}" data-key="${esc(f.a)}" style="display:block;border:0;padding:0"><input type="checkbox" data-sel ${cur ? 'checked' : ''} style="display:none">${q.under ? quickInputFor(f, cur ? cur.v : null, f.a) : quickInputFor(f, cur ? cur.v : null, f.a, q.top, q.max)}</div>${(() => { const u = q.under && quickField(q.under); if (!u) return ''; const cu = ed.fields[u.a]; return `<div class="tf ${cu ? 'on' : ''}" data-key="${esc(u.a)}" style="display:block;border:0;padding:0;margin-top:10px"><input type="checkbox" data-sel ${cu ? 'checked' : ''} style="display:none">${quickInputFor(u, cu ? cu.v : null, u.a, q.top, q.max)}</div>`; })()}${more}</div>`;
+        if (q.id === 'narrative') html += aiCheckUi();
         continue;
       }
       const v = qk.ans[q.id]; const on = (x) => (Array.isArray(v) ? v : [v]).includes(x);
@@ -6003,12 +6006,220 @@
     return `${html}<div class="stepnav"><button class="tb sec" data-qnav="${at > 0 ? tabs[at - 1] : ''}" ${at > 0 ? '' : 'disabled'}>◀ Back</button>${at < tabs.length - 1 ? `<button class="tb pri" data-qnav="${tabs[at + 1]}">Next: ${esc(QPCR[tabs[at + 1]].n)} ▶</button>` : '<span></span>'}</div>`;
   }
   let quickSaveTimer = null;
+  // ---- The AI (0.15.77; the owner's design, 2026-12-07). A feature the owner turns on (`ai`). The key is never here: the
+  // agency's Supabase project has a function (`esosave-ai`, its source in supabase/functions) that holds it. What goes to it
+  // is `aiSummary()`: the form's answers and entries in words, WITHOUT the patient's name, date of birth, address, zip, phone
+  // or SSN (the questions marked `priv` are never in it; the age is worked out here). Three things:
+  //   analyze  -> what is missing for a complete narrative, as questions with answers to tap (`qk.ai.qs`, `qk.ai.ans`)
+  //   generate -> the narrative, under the literal headings D: A: C: H: A: Rx: T: M: S:, into ESO's narrative box for the medic to read and correct
+  //   check    -> the whole run looked over; with what is known here (the call log, ESO's validation, the paperwork) it is
+  //               `qk.ai.checks`, kept for the billers in the website's table `esosave_run_checks` (no name in it)
+  const AI_FN = `${SITE_FN}/esosave-ai`;
+  const AI_CHECKS = { callLog: 'Run number in the call log', eso: 'ESO\'s own validation', paperwork: 'Paperwork attached', narrative: 'Narrative written', complaint: 'Chief complaint', history: 'History', assessment: 'Assessment', treatment: 'Treatments', transport: 'Transport and hand-over', necessity: 'Medical necessity', signatures: 'Signatures', transfer: 'Transfer or discharge details', consistency: 'Narrative agrees with the run' };
+  async function aiCall(phase, extra) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 150000);
+    try {
+      const r = await fetch(AI_FN, { method: 'POST', signal: ctl.signal, headers: { apikey: AGENCY_DB.key, Authorization: 'Bearer ' + AGENCY_DB.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ phase, ...extra }) });
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j || j.error) throw new Error((j && j.error) || `the AI answered ${r.status}`);
+      return j;
+    } catch (e) { throw new Error(e && e.name === 'AbortError' ? 'the AI took too long to answer' : e && /Failed to fetch|NetworkError|Load failed/i.test(e.message || '') ? 'no signal, or the AI is not reachable' : (e && e.message) || 'no answer'); } finally { clearTimeout(t); }
+  }
+  // the run in words, for the AI: nothing that names the patient
+  function aiSummary() {
+    const qk = ed.quick, a = qk.ans, run = currentRun() || {}, L = [];
+    const add = (k, v) => { if (v != null && String(v).trim() !== '') L.push(`${k}: ${String(v).trim()}`); };
+    const human = (k) => String(k).replace(/Time$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase();
+    L.push('--- TIMES OF THE CALL ---');
+    for (const [k, v] of Object.entries(run.times || {})) if (v) add(human(k), v);
+    L.push('', '--- CREW ---');
+    for (const c of runCrew()) add(titleName(c.name), (c.roles || []).map(r => (CREW_ROLES.find(x => String(x[2]) === String(r)) || [0, String(r)])[1]).join(', ') || 'on the run');
+    L.push('', '--- WHO THE CALL WAS FOR (no name, date of birth or address is given to you) ---');
+    { const d = a.dob, y = d && Number(d.y), m = d && Number(d.m), day = d && Number(d.d);
+      if (y && m && day) { const n = new Date(); let yrs = n.getFullYear() - y; if (n.getMonth() + 1 < m || (n.getMonth() + 1 === m && n.getDate() < day)) yrs--; if (yrs >= 0 && yrs < 130) add('Age', yrs >= 2 ? `${yrs} years` : `${Math.max(0, (n.getFullYear() - y) * 12 + n.getMonth() + 1 - m)} months`); } }
+    L.push('', '--- WHAT THE CREW ANSWERED, BY PART OF THE CALL ---');
+    let ph = null;
+    for (const f of quickFacts()) { if (/^AI narrative|^Anything else the narrative|^For the AI narrative/.test(f.q)) continue; if (f.phase !== ph) { ph = f.phase; L.push(`[${ph}]`); } add(f.q, f.a); }
+    L.push('', '--- ENTRIES: VITALS, TREATMENTS, ASSESSMENTS AND THE REST, WITH THEIR TIMES ---');
+    const items = ed.items.filter(it => !quickEmpty(it)).slice().sort((x, y) => (x.at || 0) - (y.at || 0));
+    for (const it of items) {
+      const F = it.fields || {}, say = (m) => { const f = F[m.rel]; const vs = Array.isArray(f.v) ? f.v : [f.v]; return `${m.n} ${vs.map(v => f.l ? nameOf(f.l, v) : f.t === 'boolean' ? (v ? 'yes' : 'no') : v).join(', ')}`; };
+      const rest = memberFields(it.root).filter(m => F[m.rel] && m.rel !== ITEM_KEY[it.kind] && !/softDeleted|DateTime$|treatmentDate$/.test(m.rel)).map(say);
+      const finds = it.kind === 'assessment' ? (it.findings || []).filter(x => x && x.loc && x.id).map(x => `${String(x.loc).replace(/_/g, ' ')}: ${x.present === false ? 'no ' : ''}${String(x.id).replace(/_/g, ' ')}`) : [];
+      L.push(`${it.at ? hhmm(it.at) : '--:--'} ${it.kind}: ${[itemTitle(it)].concat(rest, finds).filter(Boolean).join('; ')}`);
+    }
+    if (!items.length) L.push('(none entered)');
+    L.push('', '--- WHAT HAPPENED IN EACH PART OF THE CALL, IN THE CREW\'S OWN WORDS (rough notes: use their meaning) ---');
+    for (const { q } of quickAll()) { if (!(q.ai || q.id === 'note' || q.id === 'necessity')) continue; const v = quickAnswered(q); if (v) add(qText(q).replace(/^AI narrative: /, ''), v); }
+    const att = (attIndex[qk.recordId] || []).map(d => d.type);
+    L.push('', '--- PAPERWORK ATTACHED ---', att.length ? att.join(', ') : '(none)');
+    if (qk.ai && qk.ai.docs && qk.ai.docs.length) { L.push('', '--- WHAT THE PAPERWORK SAYS ---'); for (const d of qk.ai.docs) add(d.type, d.says); }
+    return L.join('\n').slice(0, 58000);
+  }
+  const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = { qs: null, ans: {}, last: '', checks: null }; if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
+  const aiAnswers = () => { const ai = aiState(); return (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}; return { question: q.question, answer: (x.p || []).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ') }; }).filter(x => x.answer); };
+  // the narrative card's own: the questions the AI asked, and the buttons
+  function aiNarrativeUi() {
+    const qk = ed.quick;
+    if (!featureOn('ai')) return '<div class="muted" style="margin-bottom:8px">Written by hand.</div>';
+    if (qk.ans.aiOff) return '<div class="muted" style="margin-bottom:8px">Written by hand: "I am not using the AI generator" is ticked above.</div>';
+    const ai = aiState(), busy = ai.busy === 'ask' ? 'The AI is reading the run for what is missing…' : ai.busy === 'write' ? 'The AI is writing the narrative…' : '';
+    const qs = ai.qs || [];
+    const qHtml = qs.map(q => { const x = ai.ans[q.id] || {}; return `<div class="aiq" data-aiq="${esc(q.id)}" style="border:1px solid #cbd5e1;border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fff"><div style="font-weight:700;margin-bottom:8px">${esc(q.question)}</div><div class="qa">${q.quickAnswers.map(o => `<button type="button" class="bub ${(x.p || []).includes(o) ? 'on' : ''}" data-aipick="${esc(o)}">${esc(o)}</button>`).join('')}</div><textarea data-aitext placeholder="Or in your own words…" style="margin-top:8px;min-height:44px">${esc(x.t || '')}</textarea></div>`; }).join('');
+    return `<div data-aibox style="margin-bottom:10px">
+      ${busy ? `<div class="aihead" data-aibusy><b>${busy}</b><div class="muted" style="font-weight:400">This can take up to a minute. The form can be used meanwhile.</div></div>` : ''}
+      ${ai.error ? `<div data-aierr style="color:#b91c1c;font-weight:700;margin:0 0 8px">${esc(ai.error)}</div>` : ''}
+      ${qs.length && !busy ? `<div class="muted" style="margin-bottom:8px">The AI asks ${qs.length === 1 ? 'one thing' : `${qs.length} things`} that would make the narrative complete. Tap all that apply or type; skip what does not apply.</div>${qHtml}` : ''}
+      ${busy ? '' : `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${ai.qs === null
+        ? '<button type="button" class="tb pri" data-ai="start">Write the narrative with AI</button>'
+        : `<button type="button" class="tb pri" data-ai="write">${ai.last ? 'Write it again' : 'Write the narrative'}</button><button type="button" class="tb sec" data-ai="start">Ask again</button>`}
+        <span class="muted">${ai.last ? 'Written by the AI from your answers: read it and correct it, it is yours to sign.' : 'It is written here from your answers, under D: A: C: H: A: Rx: T: M: S:, for you to read and correct.'}</span></div>`}</div>`;
+  }
+  function aiCheckUi() {
+    const qk = ed.quick; if (!featureOn('ai')) return '';
+    const ai = aiState(), cs = ai.checks || [], fix = cs.filter(c => c.status === 'fix').length;
+    const mark = { pass: ['✓', '#15803d'], fix: ['!', '#b91c1c'], na: ['–', '#64748b'] };
+    return `<div class="qq" data-aicheck${cs.length ? ` style="border-color:${fix ? '#dc2626' : '#16a34a'}"` : ''}><div class="qt">Check the run${cs.length ? ` <span class="muted" style="font-weight:400">${fix ? `${fix} to fix` : 'nothing to fix'} · checked ${hhmm(ai.checkedAt)}</span>` : ''}</div>
+      ${ai.busy === 'check' ? '<div class="aihead" data-aibusy><b>The AI is checking the run…</b></div>' : ''}${ai.checkError ? `<div data-aierr style="color:#b91c1c;font-weight:700;margin:0 0 8px">${esc(ai.checkError)}</div>` : ''}
+      ${cs.map(c => `<div class="fact" data-aic="${esc(c.key)}" data-status="${esc(c.status)}"><span><b style="color:${mark[c.status][1]}">${mark[c.status][0]} ${esc(c.label)}</b>${c.reason ? `: ${esc(c.reason)}` : ''}</span></div>`).join('')}
+      ${ai.busy === 'check' ? '' : `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:${cs.length ? 10 : 0}px"><button type="button" class="tb ${cs.length ? 'sec' : 'pri'}" data-ai="check">${cs.length ? 'Check again' : 'Check the run'}</button><span class="muted">What a biller and Medicare look for, against the run as it is in this form. The billers see this list for the run.</span></div>`}</div>`;
+  }
+  function aiWire(W) {
+    const qk = ed.quick;
+    { const t = W.querySelector('.qq[data-q="narrative"] .tf textarea'); if (t) t.rows = Math.max(3, Math.min(28, Math.ceil(t.value.length / 70) + t.value.split('\n').length)); } // a whole narrative is read without a box three lines high
+    W.querySelectorAll('[data-aipick]').forEach(b => b.addEventListener('click', () => { const ai = aiState(), id = b.closest('[data-aiq]').dataset.aiq, x = ai.ans[id] || (ai.ans[id] = { p: [], t: '' }), o = b.dataset.aipick; x.p = x.p.includes(o) ? x.p.filter(v => v !== o) : x.p.concat(o); b.classList.toggle('on', x.p.includes(o));  }));
+    W.querySelectorAll('[data-aitext]').forEach(t => t.addEventListener('input', () => { const ai = aiState(), id = t.closest('[data-aiq]').dataset.aiq, x = ai.ans[id] || (ai.ans[id] = { p: [], t: '' }); x.t = t.value;  }));
+    W.querySelectorAll('[data-ai]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.ai; if (k === 'start') aiAsk(); else if (k === 'write') aiWrite(); else if (k === 'check') aiCheck(); }));
+  }
+  const aiMine = (qk) => !!ed && ed.quick === qk;
+  // ---- the paperwork, read as soon as it is kept (the owner, 2026-12-07: "not ask, but put it in ... this is what I put, this
+  // is what I couldn't"). A facesheet gives the patient's answers; a Physician Certification the reasons for the ambulance (they
+  // become ESO's Justification for Transfer) and what is wrong with the form; a monitor printout its vitals and what the monitor
+  // printed of the ECG, each at its printed time. The report of each stays on the Attachments page and in the draft.
+  const AI_DOC_KIND = { 'Facesheet': 'facesheet', 'Physician Certification': 'pcs', 'Monitor Printout': 'strip' };
+  async function aiReadDoc(doc) {
+    const qk = ed.quick, kind = doc && AI_DOC_KIND[doc.type]; if (!kind || !featureOn('ai')) return;
+    const ai = aiState(); ai.docs = (ai.docs || []).filter(d => d.id !== doc.id);
+    const rep = { id: doc.id, type: doc.type, busy: true, put: [], not: [], wrong: [], says: '', error: '' }; ai.docs.push(rep); renderEditor();
+    const names = (l) => l ? listOf(l).map(e => String(e.n).trim()) : [];
+    const root = Object.keys(catalog.items || {}).find(r => catalog.items[r] === 'vital'), VM = root ? memberFields(root) : [], vm = (rel) => VM.find(m => m.rel === rel);
+    try {
+      const key = attKey(qk.recordId, doc.id), pages = ((await sget(key))[key] || []).slice(0, 8);
+      const lists = kind === 'pcs' ? { reasons: NECESSITY.transfer.map(([k, t]) => [k, t.replace(/\*\*/g, '')]) } : kind === 'strip' ? { rhythms: names((vm('cardiacMonitoring.ecgRhythm') || {}).l), ecgTypes: names((vm('cardiacMonitoring.ecgTypeId') || {}).l) } : {};
+      const r = await aiCall('read', { kind, pages, lists }), d = r.data || {};
+      if (!aiMine(qk)) return;
+      const cant = (Array.isArray(d.unreadable) ? d.unreadable : []).map(x => String(x)).filter(Boolean);
+      if (kind === 'facesheet') {
+        const f = { patient: d.patient || {}, guarantor: d.guarantor || {}, primary: d.primary || {}, secondary: d.secondary || {} };
+        const plan = facesheetPlan ? facesheetPlan(f, (facilityTypes && facilityTypes.lists) || null) : null;
+        if (plan && plan.lines.length) { rep.put = plan.lines.slice(); rep.not = plan.skipped.concat(cant); qk.fs = { plan, lines: plan.lines, skipped: plan.skipped, text: '' }; attFacesheetApply(); }
+        else rep.not = ['Nothing on it could be read as the patient\'s name, date of birth, sex or address'].concat(cant);
+      } else if (kind === 'pcs') {
+        const a = qk.ans, known = NECESSITY.transfer.map(x => x[0]), hits = (Array.isArray(d.reasons) ? d.reasons : []).filter(k => known.includes(k));
+        const who = norm(d.patientName || ''), mine = [a.pLast, a.pFirst].map(x => nameKey(x)).filter(Boolean);
+        if (d.isPcs === false) rep.wrong.push('This does not look like a Physician Certification.');
+        if (who && mine.length && !mine.every(x => nameKey(who).includes(x))) rep.wrong.push(`It is made out to ${who}, not the patient on this form.`);
+        for (const p of (Array.isArray(d.problems) ? d.problems : [])) if (norm(p)) rep.wrong.push(norm(p));
+        if (hits.length || norm(d.otherReasons || '')) {
+          const cur = a.necessity || {}, p = [...new Set((cur.p || []).concat(qTransfer(a) ? hits : []))], t = norm(d.otherReasons || '') && !String(cur.t || '').includes(norm(d.otherReasons)) ? [cur.t, norm(d.otherReasons)].filter(Boolean).join('; ') : (cur.t || '');
+          if (qTransfer(a)) { quickAnswer(quickAll().find(x => x.q.id === 'necessity').q, { p, t }); rep.put.push(`Ambulance necessity, from the PCS: ${NECESSITY.transfer.filter(([k]) => hits.includes(k)).map(x => x[2]).concat(norm(d.otherReasons || '') ? [norm(d.otherReasons)] : []).join(', ')}`); if (quickJustification()) rep.put.push(`Justification for Transfer (goes to ESO with Send): ${quickJustification()}`); }
+          else rep.not.push('Its reasons: this call is not marked as a transfer, so there is no Justification for Transfer to fill');
+        } else rep.not.push('No reason for the ambulance could be read off it');
+        rep.says = [norm(d.says || ''), d.signed === false ? 'Not signed.' : (norm(d.signerName || '') ? `Signed by ${norm(d.signerName)}${norm(d.signerCredential || '') ? ', ' + norm(d.signerCredential) : ''}${norm(d.dateSigned || '') ? ' on ' + norm(d.dateSigned) : ''}.` : '')].filter(Boolean).join(' ');
+        rep.not = rep.not.concat(cant);
+      } else {
+        const pi = (hm) => { const m = hmMin(hm); let best = phaseOf('atPatient'); QPCR.forEach((ph, i) => { const w = phaseWindow(i), s = w && hmMin(w[0].hm), e = w && hmMin(w[1].hm); if (m !== null && s !== null && m >= s && (e === null || m <= e) && quickShown(ph)) best = i; }); return best; };
+        const MAP = { hr: 'pulse.pulseRate', sys: 'bloodPressure.bloodPressureSystolic', dia: 'bloodPressure.bloodPressureDiastolic', spo2: 'etCO2SPO2CO.spO2', rr: 'respiration.respirationRate', etco2: 'etCO2SPO2CO.etCO2' }, SAY = { hr: 'HR', sys: 'BP', dia: '', spo2: 'SpO₂', rr: 'RR', etco2: 'EtCO₂' };
+        const at = new Map(), entry = (hm) => { if (!at.has(hm)) at.set(hm, { said: [], fields: {} }); return at.get(hm); }, lost = new Set();
+        for (const v of (Array.isArray(d.vitals) ? d.vitals : [])) { const hm = hmMin(v && v.time) !== null ? minHm(hmMin(v.time)) : null; if (!hm) { lost.add('a set of vitals with no printed time'); continue; }
+          for (const k of Object.keys(MAP)) { const val = norm(v[k] == null ? '' : String(v[k])).replace(/[^\d.]/g, ''); if (!val) continue; const m = vm(MAP[k]); if (!m) { lost.add(`${SAY[k] || 'BP'} (this ESO has no place for it in the form)`); continue; } entry(hm).fields[m.rel] = { r: m.r, t: m.t, v: val }; }
+          const e = at.get(hm); if (e) { const g = (k) => norm(v[k] == null ? '' : String(v[k])); e.said.push([g('hr') && `HR ${g('hr')}`, (g('sys') || g('dia')) && `BP ${g('sys') || '?'}/${g('dia') || '?'}`, g('spo2') && `SpO₂ ${g('spo2')}`, g('rr') && `RR ${g('rr')}`, g('etco2') && `EtCO₂ ${g('etco2')}`].filter(Boolean).join(', ')); } }
+        for (const k of (Array.isArray(d.ekg) ? d.ekg : [])) { const hm = hmMin(k && k.time) !== null ? minHm(hmMin(k.time)) : null; if (!hm) { lost.add('an ECG with no printed time'); continue; }
+          const ty = vm('cardiacMonitoring.ecgTypeId'), rh = vm('cardiacMonitoring.ecgRhythm'), nt = vm('cardiacMonitoring.ecgNotes'), said = [];
+          const tid = ty && norm(k.type || '') ? listOf(ty.l).find(e => String(e.n).trim().toLowerCase() === norm(k.type).toLowerCase()) : null; if (tid) { entry(hm).fields[ty.rel] = { r: ty.r, t: ty.t, v: tid.id, l: ty.l }; said.push(String(tid.n).trim()); }
+          const rids = rh ? (Array.isArray(k.rhythm) ? k.rhythm : []).map(n => listOf(rh.l).find(e => String(e.n).trim().toLowerCase() === norm(n).toLowerCase())).filter(Boolean) : []; if (rids.length) { entry(hm).fields[rh.rel] = { r: rh.r, t: rh.t, v: rids.map(e => e.id), l: rh.l }; said.push(rids.map(e => String(e.n).trim()).join(', ')); }
+          if (nt && norm(k.notes || '')) { entry(hm).fields[nt.rel] = { r: nt.r, t: nt.t, v: norm(k.notes).slice(0, 1000) }; said.push(norm(k.notes).slice(0, 80)); }
+          if (said.length) at.get(hm).said.push(`ECG: ${said.join('; ')}`); else if (norm(k.notes || '') || (k.rhythm || []).length) lost.add('an ECG (this ESO has no place for it in the form)'); }
+        if (root) for (const [hm, e] of [...at.entries()].sort()) { if (!Object.keys(e.fields).length) continue; const p = pi(hm), ms = stampFor(hm, p);
+          const same = ed.items.find(it => it.kind === 'vital' && !it.sent && it.at && hhmm(it.at) === hm);
+          const it = same || { root, kind: 'vital', r: rootRef(root), t: rootType('vital'), fields: {}, findings: [], ph: p, at: ms || Date.now(), from: doc.id };
+          Object.assign(it.fields, e.fields); if (!same) ed.items.push(it);
+          rep.put.push(`${hm} · ${e.said.filter(Boolean).join(' · ')}${same ? ' (added to the vitals already entered for that time)' : ''}`); }
+        if (!rep.put.length) rep.not.push('No value with a printed time could be read off it');
+        rep.not = rep.not.concat([...lost], cant);
+        rep.says = rep.put.join('; ');
+      }
+    } catch (e) { rep.error = `It could not be read (${e.message}). It is still attached; fill in from it by hand, or attach it again to have it read.`; }
+    rep.busy = false; if (!aiMine(qk)) return;
+    quickSettle(); quickSave(); if (tplWin) renderEditor();
+  }
+  function aiDocsUi() {
+    const qk = ed.quick, docs = (qk.ai && qk.ai.docs) || []; if (!featureOn('ai') || !docs.length) return '';
+    const ul = (xs) => `<ul style="margin:4px 0 8px 18px;padding:0;line-height:1.5">${xs.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
+    return docs.map(d => `<div class="qq" data-aidoc="${esc(d.id)}" style="border-color:${d.busy ? '#cbd5e1' : d.error || d.wrong.length ? '#dc2626' : d.not.length ? '#eab308' : '#16a34a'}"><div class="qt">${esc(d.type)}: ${d.busy ? 'reading it…' : d.error ? 'not read' : 'read'}</div>
+      ${d.busy ? '<div class="muted">What it says is put on the form for you. This can take up to a minute; the form can be used meanwhile.</div>' : ''}${d.error ? `<div data-aierr style="color:#b91c1c;font-weight:700">${esc(d.error)}</div>` : ''}
+      ${d.put.length ? `<div data-aiput><b style="color:#15803d">Put on the form</b> <span class="muted">(check it there; it is yours to change)</span>${ul(d.put)}</div>` : ''}
+      ${d.wrong.length ? `<div data-aiwrong><b style="color:#b91c1c">Wrong with this paperwork</b>${ul(d.wrong)}</div>` : ''}
+      ${d.not.length ? `<div data-ainot><b style="color:#a16207">Could not be put in</b>${ul(d.not)}</div>` : ''}</div>`).join('');
+  }
+  const aiDraw = (qk) => { if (aiMine(qk)) { quickSave(); if (tplWin && tplView === 'edit' && !qk.modal) renderEditor(); } };
+  async function aiAsk() {
+    const qk = ed.quick, ai = aiState(); if (ai.busy) return;
+    ai.busy = 'ask'; ai.error = ''; renderEditor();
+    try { const r = await aiCall('analyze', { summary: aiSummary() }); ai.qs = Array.isArray(r.questions) ? r.questions : []; ai.ans = {}; ai.busy = null; }
+    catch (e) { ai.busy = null; ai.error = `The AI could not be asked (${e.message}). The narrative can be written by hand, or try again.`; aiDraw(qk); return; }
+    if (!aiMine(qk)) return;
+    if (!ai.qs.length) { aiWrite(); return; } // nothing is missing: it writes at once
+    aiDraw(qk);
+  }
+  async function aiWrite() {
+    const qk = ed.quick, ai = aiState(); if (ai.busy) return;
+    const f = quickField('NARRATIVETEXT'); if (!f) return;
+    const cur = ed.fields[f.a] ? norm(ed.fields[f.a].v || '') : '';
+    if (cur && cur !== norm(ai.last || '')) { const go = await new Promise(res => askBox('Replace the narrative?', 'There is a narrative in the box that the AI did not write (or that you changed). Writing it with the AI replaces it.', [['Replace it', true], ['Keep mine', false]], res)); if (!go || !aiMine(qk)) return; }
+    ai.busy = 'write'; ai.error = ''; renderEditor();
+    try {
+      const r = await aiCall('generate', { summary: aiSummary(), answers: aiAnswers() });
+      ai.busy = null; if (!aiMine(qk)) return;
+      ai.last = String(r.narrative || '').trim(); ai.wroteAt = Date.now();
+      ed.fields[f.a] = { r: f.r, t: f.t, v: ai.last };
+    } catch (e) { ai.busy = null; ai.error = `The AI could not write it (${e.message}). Nothing was changed: try again, or write it by hand.`; }
+    aiDraw(qk);
+  }
+  async function aiCheck() {
+    const qk = ed.quick, ai = aiState(); if (ai.busy) return;
+    ai.busy = 'check'; ai.checkError = ''; renderEditor();
+    const a = qk.ans, out = [], put = (key, status, reason) => out.push({ key, label: AI_CHECKS[key], status, reason });
+    // what is known here without the AI
+    let entry = null;
+    if (qk.incident) { try { const rows = await agencyGet(`call_log_entries?select=id,runnumber&runnumber=eq.${encodeURIComponent(qk.incident)}&limit=1`); entry = rows && rows[0] ? rows[0].id : null; put('callLog', entry ? 'pass' : 'fix', entry ? `Run ${qk.incident} is in the call log.` : `Run ${qk.incident} is not in the call log: check the incident number on the run.`); } catch (e) { put('callLog', 'na', 'The call log could not be reached to look the run number up.'); } }
+    else put('callLog', 'fix', 'The run has no incident number yet.');
+    await quickValidation(true); if (!aiMine(qk)) return;
+    { const w = quickWants(); put('eso', w.length ? 'fix' : 'pass', w.length ? `ESO still wants ${w.length}: ${w.slice(0, 4).join('; ')}${w.length > 4 ? '…' : ''}` : 'Nothing left that ESO requires, beyond what this form is about to send.'); }
+    { const types = (attIndex[qk.recordId] || []).map(d => d.type), pcs = types.includes('Physician Certification');
+      if (qTransfer(a) && qWent(a)) put('paperwork', pcs ? 'pass' : 'fix', pcs ? `Attached: ${types.join(', ')}.` : `A transfer with no Physician Certification attached${types.length ? ` (attached: ${types.join(', ')})` : ''}.`);
+      else put('paperwork', types.length ? 'pass' : 'na', types.length ? `Attached: ${types.join(', ')}.` : 'Nothing attached from this form.'); }
+    const f = quickField('NARRATIVETEXT'), narrative = f && ed.fields[f.a] ? String(ed.fields[f.a].v || '') : '';
+    put('narrative', norm(narrative) ? 'pass' : 'fix', norm(narrative) ? (/^D:/.test(narrative.trim()) ? 'Written, in D-CHART-MS.' : 'Written, but not under the D: A: C: H: A: Rx: T: M: S: headings.') : 'No narrative yet.');
+    try { const r = await aiCall('check', { summary: aiSummary(), narrative }); for (const c of (r.checks || [])) if (AI_CHECKS[c.key] && ['pass', 'fix', 'na'].includes(c.status)) put(c.key, c.status, String(c.reason || '')); }
+    catch (e) { ai.checkError = `The AI's part of the check did not come back (${e.message}): what is listed is what could be checked here.`; }
+    ai.busy = null; if (!aiMine(qk)) return;
+    ai.checks = out; ai.checkedAt = Date.now(); ai.run = qk.incident || ''; ai.entry = entry;
+    aiStoreChecks(ai, false);
+    aiDraw(qk);
+  }
+  // the billers' copy: one row a run in the website's own table, the check list and nothing that names the patient
+  function aiStoreChecks(ai, sent) {
+    if (!ai || !ai.run || !Array.isArray(ai.checks)) return;
+    const row = { run_number: ai.run, call_log_entry_id: ai.entry || null, checks: ai.checks, fix_count: ai.checks.filter(c => c.status === 'fix').length, pass_count: ai.checks.filter(c => c.status === 'pass').length, checked_by: user || null, checked_at: new Date(ai.checkedAt || Date.now()).toISOString(), version: api.runtime.getManifest().version, ...(sent ? { sent_to_eso: true, sent_at: new Date().toISOString() } : {}) };
+    agencyWrite('POST', 'esosave_run_checks?on_conflict=run_number', row, 'resolution=merge-duplicates,return=minimal').catch(() => { /* the table is the website's to make: until it is there the list stays on the form */ });
+  }
   function quickSave() {
     clearTimeout(quickSaveTimer); quickSaveTimer = null;
     if (!ed || !ed.quick) return Promise.resolve();
     const qk = ed.quick;
     const items = ed.items.map(it => { const { _open, _cat, ...rest } = it; return rest; });
-    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
+    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
   }
   // a new entry under the open tab, its window opened
   const VITAL_READ = /^(bloodPressure\.(bloodPressureSystolic|bloodPressureDiastolic|shockIndex)|pulse\.pulseRate|respiration\.respirationRate|etCO2SPO2CO\.(spO2|etCO2\w*|co|coDecimal)|glucoseAndTemp\.(glucose|temperature[FC])|revisedTraumaScore\.\w+)$/;
@@ -6292,6 +6503,7 @@
     // a list of sentences: opened, picked from, closed (an AI part closed opens the next one not done yet)
     W.querySelectorAll('[data-mic]').forEach(b => b.addEventListener('click', () => micStart(qOf(b))));
     W.querySelectorAll('[data-plopen]').forEach(b => b.addEventListener('click', () => { qk.plOpen = qOf(b).id; renderEditor(); }));
+    aiWire(W);
     W.querySelectorAll('[data-pldone]').forEach(b => b.addEventListener('click', () => { const q = qOf(b), nxt = q.ai ? quickQs(qk.step).find(x => x.ai && x !== q && !quickAnswered(x)) : null; qk.plOpen = nxt ? nxt.id : null; renderEditor(); }));
     const plPut = (q, fn) => { const a = { p: [], ...(qk.ans[q.id] || {}) }; fn(a); if (!a.t) delete a.t; quickAnswer(q, a.p.length || a.t ? a : null); };
     W.querySelectorAll('[data-plk]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.plk; plPut(qOf(b), a => { a.p = a.p.includes(k) ? a.p.filter(x => x !== k) : k === 'none' ? ['none'] : a.p.filter(x => x !== 'none').concat([k]); }); renderEditor(); }));
@@ -6374,7 +6586,7 @@
     const key = 'qpcr:' + run.recordId; let d = (await sget(key))[key] || {};
     if (d.v !== 5) d = {}; // a draft from an earlier shape of the form does not carry over
     ensureTplWin();
-    ed = { quick: { recordId: run.recordId, incident: run.incidentNumber || '', step: 0, pick: false, modal: null, ans: d.ans || {}, set: d.set || {}, miss: d.miss || {}, roles: d.roles && typeof d.roles === 'object' ? d.roles : {} },
+    ed = { quick: { recordId: run.recordId, incident: run.incidentNumber || '', step: 0, pick: false, modal: null, ans: d.ans || {}, set: d.set || {}, miss: d.miss || {}, roles: d.roles && typeof d.roles === 'object' ? d.roles : {}, ai: d.ai && typeof d.ai === 'object' ? { ...d.ai, busy: null, error: '' } : null },
       id: null, name: '', desc: '', share: 'private', people: [], page: 'incident', q: '', from: null, offered: null, note: '',
       fields: onlyOffered({ fields: d.fields || {} }).fields, items: Array.isArray(d.items) ? d.items : [] };
     ed.quick.test = d.test || null; ed.quick.testReport = d.testReport || null; ed.quick.fsExtra = Array.isArray(d.fsExtra) ? d.fsExtra : [];
@@ -6435,6 +6647,7 @@
   // sent: the entries that went are marked, so the next send does not add them again
   async function quickSent(recordId) {
     const key = 'qpcr:' + recordId; const d = (await sget(key))[key]; if (!d) return;
+    if (d.ai && d.ai.checks && d.ai.run) aiStoreChecks(d.ai, true); // the biller's copy of the check says the run went to ESO
     d.items = (d.items || []).map(it => ({ ...it, sent: true })); d.sentAt = Date.now(); d.roles = {}; d.fsExtra = []; // the roles are the run's now, and what the facesheet gave has gone
     await sset({ [key]: d });
   }
