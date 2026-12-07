@@ -163,8 +163,9 @@ to bad signal or a hung page.
   the first thing in the form is the note: "While using ESO Save, you do not need to also do a
   separate waste form for Ruralmed. After you have added the waste data, click Send to Ruralmed
   and the form will be created for you." The button opens a check-and-send window that makes the
-  Ruralmed website's **Drug Administration/Waste form**, one for each medication on ESO's form
-  (it has three places):
+  Ruralmed website's **Drug Administration/Waste form**: one form for the run, with every
+  medication on ESO's form (it has three places) in it, as the website's own form is now
+  (0.15.79; before, one form for each medication and no tag numbers):
   - From ESO's form: the medication, the amount wasted, the witness (the crew member picked, or
     the name typed), the witness's title, and the witness's signature as it was signed there.
   - From the run: the run number, the crew, the patient's age and weight, the primary impression
@@ -172,11 +173,15 @@ to bad signal or a hung page.
     time of that drug (matched by the drug's name; given more than once, the last is shown and
     every dose goes in the notes). The day is the day the drug was given.
   - Asked, because ESO's form has no place for them and the website requires them: the **drug
-    box number** and **Replaced / Not replaced**. Anything the Flowchart did not give (dose,
+    box number**, the **old tag number** (the tag taken off the box; or **No tag present**),
+    the **new tag number** (the tag put on to reseal it), and for each medication **Replaced /
+    Not replaced**. The box and the two tags are three different numbers. Anything the Flowchart did not give (dose,
     route, time) is asked too. Nothing is sent until every field the website requires is there.
   - The paramedic is the website user whose name matches the ESO login, with their saved
     signature (Settings, Signature) where they have one.
-  The forms land on the website's Forms page flagged red like any new drug form, and the
+  The website's form has one witness: the first named on ESO's form, with their signature; a
+  different witness for another medication is named in the notes.
+  The form lands on the website's Forms page flagged red like any new drug form, and the
   website's managers get its usual two messages (the urgent one and the "new form" one). The
   button then reads **✓ Sent to Ruralmed**; pressing it again asks first, since a second send
   makes a second form. If the website does not answer, the window stays with the reason and

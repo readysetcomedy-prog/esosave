@@ -614,7 +614,7 @@ export function createMockEso() {
             const r = JSON.parse(body || '{}'), cols = u.searchParams.get('on_conflict').split(','), hit = dbTables[m[1]].find(x => cols.every(c => String(x[c]) === String(r[c])));
             if (!/resolution=merge-duplicates/.test(req.headers.prefer || '')) return send(409, { message: 'duplicate' });
             if (hit) Object.assign(hit, r); else dbTables[m[1]].push({ id: randomUUID(), ...r }); res.writeHead(201); return res.end(); }
-          if (req.method === 'POST') { if (control.dbRefuse === m[1]) return send(400, { message: 'refused' }); const r = JSON.parse(body || '{}'); dbTables[m[1]].push({ id: randomUUID(), ...(m[1] === 'biller_highlight_history' ? { undone: false } : {}), ...r }); res.writeHead(201); return res.end(); }
+          if (req.method === 'POST') { if (control.dbRefuse === m[1]) return send(400, { message: 'refused' }); const r = JSON.parse(body || '{}'); if (m[1] === 'form_submissions' && r.source != null && !['app', 'web'].includes(r.source)) return send(400, { message: 'violates check constraint form_submissions_source_check' }); /* as the live table has it (seen 2026-12-07) */ dbTables[m[1]].push({ id: randomUUID(), ...(m[1] === 'biller_highlight_history' ? { undone: false } : {}), ...r }); res.writeHead(201); return res.end(); }
           if (req.method === 'PATCH') { if (control.dbRefuse === m[1]) return send(400, { message: 'refused' }); const r = JSON.parse(body || '{}'); for (const row of rows) Object.assign(row, r); res.writeHead(204); return res.end(); }
           const lim = Number(u.searchParams.get('limit')); if (lim) rows = rows.slice(0, lim);
           return send(200, rows);

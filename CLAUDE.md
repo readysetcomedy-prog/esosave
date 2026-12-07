@@ -503,16 +503,28 @@ from `currentModel`).
   The note is a plain element put in as the first child of the form's `main .content` (marked
   `data-esosave-waste-note`), so it scrolls with the form and covers nothing; it is taken out
   with the button. It is the one place ESO Save puts an element inside ESO's own markup.
-- The website (`rmedwebsite`, `src/forms/DrugForm.tsx`, `src/pages/FormsPage.tsx`,
-  `src/utils/emailNotifications.ts`): one `form_submissions` row per medication,
-  `{ form_id: null, form_type: 'drug_form', data, submitted_by, status_flag: 'red_alert',
-  is_expiration_check: false, expiration_data: null }`, `data` in the page's `DrugFormData`
-  shape (`ambulance_number` is its "DrugBox Number"; `drug_route` one of IV IM IO PO SL IN ET;
-  `replaced` a required yes/no; `signatureParamedic { userId, dataUrl, name }`,
-  `signatureWitness { dataUrl }`), then the page's two messages to
-  `functions/v1/send-notification-email` (`SITE_FN`; categories
-  `form_drug_administration_red_alert` and `form_drug_administration`). If the website's form
-  gains or loses a required field, `wasteSend` and the test must follow it.
+- **The website's GitHub repo is stale** (`rmedwebsite` `main` stops at 2026-04-22; the live
+  site is built elsewhere and is months ahead). Never take the shape of anything from that repo
+  alone: read the live table's structure with the Management API, names and types only, never
+  the values (`jsonb_each` / `jsonb_typeof` over recent rows, `information_schema`,
+  `pg_policies`, `pg_constraint`). The first waste form (0.15.75) was built from the repo and
+  lacked the tag numbers; the owner caught it.
+- The live drug form (`form_submissions`, `form_type` `drug_form`, seen 2026-12-07): ONE row a
+  form, `{ form_id: null, form_type, data, submitted_by, status_flag: 'red_alert',
+  is_expiration_check: false, expiration_data: null, source: 'web' }` (`source` has a check:
+  'app' or 'web' only). `data`: `date` (yyyy-mm-dd), `ambulance_number` (the drug box number),
+  `old_tag_number`, `new_tag_number`, `old_tag_missing` (the "No Tag Present" tick),
+  `crew_members[]`, `medications[]` of `{ drug_name, drug_dosage, drug_route, drug_time,
+  indication, replaced, waste_amount }` with the first one repeated at the top level,
+  `run_number`, `patient_age`, `patient_weight`, `notes`, `signatureParamedic { userId,
+  dataUrl, name }`, `witnessName`, `signatureWitness { dataUrl }`. `drug_route` is one of IV IM
+  IO PO SL IN ET. Then the website's two messages to `functions/v1/send-notification-email`
+  (`SITE_FN`; categories `form_drug_administration_red_alert` and `form_drug_administration`).
+  The box number and the two tag numbers are three different things (the owner, 2026-12-07).
+- The site is moving to real sign-ins (there are `authenticated` policies beside the `anon`
+  ones, and an `auth-migrate` function). ESO Save writes as `anon`: if the anon policies are
+  ever dropped, the waste form, the Billing tab, the settings and the templates all stop. Say
+  so to the owner before that happens.
 - A run a form went for is remembered a week (`wasteSent` in storage): the button says so and a
   second send is asked about. Switch: `wasteForm` (`#qwaste`).
 - The mock: `app.openControlled(entries)` builds the form; `/__db/form_submissions`;

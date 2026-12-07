@@ -3734,7 +3734,7 @@ test('Settings and Management are kept in folders that stay the way they are lef
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
 });
 
-test('Signatures tab: ESO\'s Controlled Substances form has a Send to Ruralmed button beside its OK with its note; it makes the website\'s Drug Administration/Waste form from what ESO\'s form and the Flowchart say, one for each medication, asks for what ESO does not have, and tells the managers the way the website does', async () => {
+test('Signatures tab: ESO\'s Controlled Substances form has a Send to Ruralmed button beside its OK with its note; it makes the website\'s Drug Administration/Waste form from what ESO\'s form and the Flowchart say, every medication on the one form, asks for what ESO does not have (the drug box, the old tag and the new tag), and tells the managers the way the website does', async () => {
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', partner: 'person-2', mails: [] });
   const table = (name) => fetch(`${T.base}/__db/${name}`, { headers: { apikey: 'test-anon' } }).then(r => r.json());
   const seed = (name, rows) => fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table: name, rows }) });
@@ -3777,7 +3777,7 @@ test('Signatures tab: ESO\'s Controlled Substances form has a Send to Ruralmed b
   await wclick('[data-waste=send]');
   await waitFor(async () => (await wval('[data-w=date]')) !== null, { label: 'the check-and-send window' });
   const e0 = '[data-wentry="0"] ', e1 = '[data-wentry="1"] ';
-  assert.deepEqual([await wval('[data-w=date]'), await wval('[data-w=box]')], ['2026-09-15', ''], 'the day the drug was given; the drug box is asked');
+  assert.deepEqual([await wval('[data-w=date]'), await wval('[data-w=box]'), await wval('[data-w=oldTag]'), await wval('[data-w=newTag]')], ['2026-09-15', '', '', ''], 'the day the drug was given; the drug box and the two tags are asked');
   assert.deepEqual([await wval(e0 + '[data-we=dosage]'), await wval(e0 + '[data-we=route]'), await wval(e0 + '[data-we=time]'), await wval(e0 + '[data-we=amount]'), await wval(e0 + '[data-we=witness]')], ['4 mg', 'IV', '14:31', '1 mg', 'BERG, CHAD'], 'the last dose with its measure, the route, the time, the waste and the witness');
   assert.match((await q('[data-wentry="0"]')).text, /Given more than once on this run \(14:22 2 mg; 14:31 4 mg\)/);
   assert.deepEqual([await wval(e1 + '[data-we=dosage]'), await wval(e1 + '[data-we=route]'), await wval(e1 + '[data-we=time]'), await wval(e1 + '[data-we=witness]')], ['', '', '', 'Nurse Jones'], 'a drug that is not on the Flowchart is asked about');
@@ -3786,25 +3786,28 @@ test('Signatures tab: ESO\'s Controlled Substances form has a Send to Ruralmed b
   await wclick('[data-wact=send]');
   await waitFor(async () => !!(await q('[data-werr]')), { label: 'refused' });
   const err = (await q('[data-werr]')).text;
-  for (const need of ['the drug box number', 'replaced or not', 'the dosage of Oxygen', 'the route of Oxygen', 'the time Oxygen was given']) assert.ok(err.includes(need), need);
-  assert.ok(!/Aspirin/.test(err));
+  for (const need of ['the drug box number', 'the old tag number (or tick No tag present)', 'the new tag number', 'whether Aspirin was replaced', 'whether Oxygen was replaced', 'the dosage of Oxygen', 'the route of Oxygen', 'the time Oxygen was given']) assert.ok(err.includes(need), need);
   assert.deepEqual([(await table('form_submissions')).length, (await mails()).length], [0, 0], 'nothing was sent');
-  await wset('[data-w=box]', 'DB-7'); await wclick('[data-wrep=yes]');
-  await waitFor(async () => (await wval('[data-w=box]')) === 'DB-7', { label: 'redrawn with what was typed' });
+  // the box, the tag taken off the box and the tag put on it: three different numbers, each asked; each medication replaced or not
+  await wset('[data-w=box]', 'DB-7'); await wset('[data-w=oldTag]', '0041877'); await wset('[data-w=newTag]', '0041902');
+  await wclick('[data-wentry="0"] [data-wrep=yes]');
+  await waitFor(async () => (await wval('[data-w=box]')) === 'DB-7' && (await wval('[data-w=newTag]')) === '0041902', { label: 'redrawn with what was typed' });
+  await wclick('[data-wentry="1"] [data-wrep=no]');
+  await waitFor(async () => (await wval('[data-w=oldTag]')) === '0041877', { label: 'redrawn' });
   await wset(e1 + '[data-we=dosage]', '15 L/min'); await wset(e1 + '[data-we=route]', 'IN'); await wset(e1 + '[data-we=time]', '14:25');
   await wclick('[data-wact=send]');
-  await waitFor(async () => (await table('form_submissions')).length === 2 && (await mails()).length === 2, { label: 'the forms are on the website, the managers told' });
-  const rows = await table('form_submissions'), d0 = rows[0].data, d1 = rows[1].data;
-  assert.deepEqual(rows.map(r => [r.form_id, r.form_type, r.submitted_by, r.status_flag, r.is_expiration_check, r.expiration_data]), [[null, 'drug_form', 'u-medic', 'red_alert', false, null], [null, 'drug_form', 'u-medic', 'red_alert', false, null]], 'rows as the website\'s Forms page makes them, by the website user this ESO login is');
-  assert.deepEqual([d0.form_type, d0.date, d0.ambulance_number, d0.drug_name, d0.drug_dosage, d0.drug_route, d0.drug_time, d0.run_number, d0.patient_weight, d0.indication, d0.waste_amount, d0.waste_witness, d0.witnessName, d0.replaced, d0.status_flag],
-    ['drug_form', '2026-09-15', 'DB-7', 'Aspirin', '4 mg', 'IV', '14:31', inc, '81.6', 'Chest Pain', '1 mg', 'BERG, CHAD', 'BERG, CHAD', true, 'red_alert'], 'the website\'s own fields');
+  await waitFor(async () => (await table('form_submissions')).length === 1 && (await mails()).length === 2, { label: 'the form is on the website, the managers told' });
+  const rows = await table('form_submissions'), d0 = rows[0].data;
+  assert.deepEqual(rows.map(r => [r.form_id, r.form_type, r.submitted_by, r.status_flag, r.is_expiration_check, r.expiration_data, r.source]), [[null, 'drug_form', 'u-medic', 'red_alert', false, null, 'web']], 'one row, as the website\'s Forms page makes it, by the website user this ESO login is');
+  assert.deepEqual([d0.form_type, d0.date, d0.ambulance_number, d0.old_tag_number, d0.new_tag_number, d0.old_tag_missing, d0.run_number, d0.patient_weight, d0.witnessName], ['drug_form', '2026-09-15', 'DB-7', '0041877', '0041902', false, inc, '81.6', 'BERG, CHAD'], 'the box and both tags, each in its own place');
+  assert.deepEqual(d0.medications, [{ drug_name: 'Aspirin', drug_dosage: '4 mg', drug_route: 'IV', drug_time: '14:31', indication: 'Chest Pain', replaced: true, waste_amount: '1 mg' }, { drug_name: 'Oxygen', drug_dosage: '15 L/min', drug_route: 'IN', drug_time: '14:25', indication: 'Chest Pain', replaced: false, waste_amount: null }], 'every medication on the one form');
+  assert.deepEqual([d0.drug_name, d0.drug_dosage, d0.drug_route, d0.drug_time, d0.indication, d0.replaced, d0.waste_amount], ['Aspirin', '4 mg', 'IV', '14:31', 'Chest Pain', true, '1 mg'], 'the first one repeated at the top, as the website does');
   assert.ok(Number(d0.patient_age) >= 74, 'the age, from the date of birth');
   assert.deepEqual(d0.crew_members.length, 2, 'both crew on the run');
   assert.equal(d0.crew_members[0], 'Medic Test', 'named as the website names them');
   assert.deepEqual([d0.signatureParamedic.userId, d0.signatureParamedic.name], ['u-medic', 'Medic Test']);
   assert.match(d0.signatureWitness.dataUrl, /^data:image\/png;base64,/, 'the witness\'s signature, as signed in ESO');
-  assert.match(d0.notes, /Made by ESO Save.*Witness title: EMT\..*Doses on the run: 14:22 2 mg; 14:31 4 mg\./);
-  assert.deepEqual([d1.drug_name, d1.drug_dosage, d1.drug_route, d1.drug_time, d1.waste_amount, d1.waste_witness, d1.signatureWitness.dataUrl], ['Oxygen', '15 L/min', 'IN', '14:25', '', 'Nurse Jones', '']);
+  assert.match(d0.notes, /Made by ESO Save.*Witness title: EMT\..*Other witnesses: Oxygen: Nurse Jones\..*Aspirin doses on the run: 14:22 2 mg; 14:31 4 mg\./);
   const m = await mails();
   assert.deepEqual(m.map(x => [x.category, x.subject, x.auth, x.metadata.formType, x.metadata.hasRedAlert]), [['form_drug_administration_red_alert', '[URGENT] Drug Administration Needs Attention', 'Bearer test-anon', 'drug_form', true], ['form_drug_administration', 'New Drug Administration Submitted', 'Bearer test-anon', 'drug_form', false]], 'the website\'s own two messages to its managers');
   assert.match(m[1].message, /submitted by Medic Test\.$/);
@@ -3820,12 +3823,19 @@ test('Signatures tab: ESO\'s Controlled Substances form has a Send to Ruralmed b
   await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked again' });
   await askChoose('Send again');
   await waitFor(async () => (await wval('[data-w=date]')) !== null, { label: 'the window again' });
-  await wset('[data-w=box]', 'DB-7'); await wclick('[data-wrep=no]');
-  await waitFor(async () => (await wval('[data-w=box]')) === 'DB-7', { label: 'redrawn' });
+  // no tag on the box: said with a tick, and no old tag number is asked
+  await wset('[data-w=box]', 'DB-7'); await wset('[data-w=newTag]', '0041950');
+  await shEval(() => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('[data-wastebox] [data-wnotag]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
+  await waitFor(() => shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-wastebox] [data-w=oldTag]').disabled), { label: 'no old tag to give' });
+  await wclick('[data-wentry="0"] [data-wrep=no]');
+  await waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('[data-wastebox] [data-wentry="0"] [data-wrep=no]').classList.contains('sec')), { label: 'redrawn' });
+  await wclick('[data-wentry="1"] [data-wrep=no]');
+  await waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('[data-wastebox] [data-wentry="1"] [data-wrep=no]').classList.contains('sec')), { label: 'redrawn' });
   await wset(e1 + '[data-we=dosage]', '15 L/min'); await wset(e1 + '[data-we=route]', 'IN'); await wset(e1 + '[data-we=time]', '14:25');
   await wclick('[data-wact=send]');
   await waitFor(async () => /did not take the form/.test(((await q('[data-werr]')) || {}).text || ''), { label: 'said so' });
-  assert.equal((await table('form_submissions')).length, 2, 'nothing more was made');
+  assert.equal((await table('form_submissions')).length, 1, 'nothing more was made');
+  assert.ok(!/old tag/.test((await q('[data-werr]')).text), 'the old tag was not wanted');
   await T.control({ dbRefuse: null });
   await wclick('[data-wact=cancel]');
   // a switch of its own, a person's unless the agency locks it: off, no button on ESO's form

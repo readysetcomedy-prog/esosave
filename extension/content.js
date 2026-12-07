@@ -802,7 +802,8 @@
     const siteName = (eso) => { const [l, f] = String(eso || '').split(',').map(nameKey); const u = (users || []).filter(x => nameKey(x.last_name) === l && (!f || nameKey(x.first_name) === f || nameKey(x.first_name).startsWith(f) || f.startsWith(nameKey(x.first_name)))); return u.length === 1 ? `${u[0].first_name} ${u[0].last_name}` : titleName(eso); };
     const crew = runCrew().map(c => siteName(c.name)).filter(Boolean);
     const age = (() => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(info.dob || '')); if (!m) return ''; const b = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])), n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n < new Date(n.getFullYear(), b.getMonth(), b.getDate())) a--; return a >= 0 && a < 130 ? String(a) : ''; })();
-    waste = { recordId: run.recordId, run: run.incidentNumber || '', date: date || today, box: '', replaced: null, entries, crew, mine, age, weight: info.weightKg != null ? String(info.weightKg) : '', indication: info.impressionId != null && imp && imp.l ? nameOf(imp.l, info.impressionId) : '', busy: false, error: '' };
+    for (const e of entries) e.replaced = null;
+    waste = { recordId: run.recordId, run: run.incidentNumber || '', date: date || today, box: '', oldTag: '', newTag: '', noTag: false, entries, crew, mine, age, weight: info.weightKg != null ? String(info.weightKg) : '', indication: info.impressionId != null && imp && imp.l ? nameOf(imp.l, info.impressionId) : '', busy: false, error: '' };
     wasteDraw();
   }
   function wasteDraw() {
@@ -811,13 +812,15 @@
     const lab = (t, req) => `<div style="font-size:12px;font-weight:700;color:#475569;margin:8px 0 3px">${t}${req ? ' *' : ''}</div>`;
     veil = document.createElement('div'); veil.className = 'veil'; veil.style.cursor = 'default';
     veil.innerHTML = `<div class="box" data-wastebox style="width:min(620px,calc(100vw - 24px));max-height:calc(100vh - 32px);overflow:auto;text-align:left"><h2 style="margin:0 0 4px">Send to Ruralmed</h2>
-      <div class="why" style="font-size:13px;margin:0 0 6px">This makes the Drug Administration/Waste form on the Ruralmed website for run <b>${esc(w.run || '(no run number yet)')}</b>${w.entries.length > 1 ? `, one for each of the ${w.entries.length} medications` : ''}. Check it over; what ESO's form does not have is asked here.</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 12px"><div>${lab('Drug box number', 1)}<input type="text" data-w="box" value="${esc(w.box)}" ${inp}></div><div>${lab('Date', 1)}<input type="date" data-w="date" value="${esc(w.date)}" ${inp}></div></div>
-      ${lab('Was it replaced?', 1)}<div style="display:flex;gap:8px"><button type="button" class="a ${w.replaced === true ? '' : 'sec'}" data-wrep="yes">Replaced</button><button type="button" class="a ${w.replaced === false ? '' : 'sec'}" data-wrep="no">Not replaced</button></div>
+      <div class="why" style="font-size:13px;margin:0 0 6px">This makes the Drug Administration/Waste form on the Ruralmed website for run <b>${esc(w.run || '(no run number yet)')}</b>${w.entries.length > 1 ? `, with all ${w.entries.length} medications on it` : ''}. Check it over; what ESO's form does not have is asked here.</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 12px"><div>${lab('Drug box number', 1)}<input type="text" data-w="box" value="${esc(w.box)}" placeholder="The number of the drug box" ${inp}></div><div>${lab('Date', 1)}<input type="date" data-w="date" value="${esc(w.date)}" ${inp}></div>
+        <div>${lab('Old tag number', !w.noTag)}<input type="text" data-w="oldTag" value="${esc(w.noTag ? '' : w.oldTag)}" placeholder="Tag removed from the box" ${w.noTag ? 'disabled' : ''} ${inp}><label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-top:5px"><input type="checkbox" data-wnotag ${w.noTag ? 'checked' : ''}> No tag present</label></div>
+        <div>${lab('New tag number', 1)}<input type="text" data-w="newTag" value="${esc(w.newTag)}" placeholder="Tag applied to reseal the box" ${inp}></div></div>
       ${w.entries.map((e, i) => `<div data-wentry="${i}" style="border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px 12px;margin-top:12px"><div style="font-weight:700;font-size:16px">${esc(e.drug)}</div>
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 12px"><div>${lab('Dosage given', 1)}<input type="text" data-we="dosage" value="${esc(e.dosage)}" ${inp}></div>
           <div>${lab('Route', 1)}<select data-we="route" ${inp}><option value="">Select</option>${WASTE_ROUTES.map(([r]) => `<option ${e.route === r ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
           <div>${lab('Time given', 1)}<input type="time" data-we="time" value="${esc(e.time)}" ${inp}></div></div>
+        ${lab('Was it replaced?', 1)}<div style="display:flex;gap:8px"><button type="button" class="a ${e.replaced === true ? '' : 'sec'}" data-wrep="yes">Replaced</button><button type="button" class="a ${e.replaced === false ? '' : 'sec'}" data-wrep="no">Not replaced</button></div>
         ${e.doses ? `<div class="why" style="font-size:12px;margin:6px 0 0">Given more than once on this run (${esc(e.doses)}): the last is shown; all of them go in the notes.</div>` : ''}
         <div style="display:grid;grid-template-columns:1fr 2fr;gap:0 12px"><div>${lab('Waste amount')}<input type="text" data-we="amount" value="${esc(e.amount)}" ${inp}></div><div>${lab('Witness', 1)}<input type="text" data-we="witness" value="${esc(e.witness)}" ${inp}></div></div>
         <div class="why" style="font-size:12px;margin:6px 0 0">${e.sig ? 'The witness\'s signature goes with it, as signed in ESO.' : '<b style="color:#b45309">The witness has not signed in ESO yet:</b> the form goes without their signature.'}${e.title ? ` Witness title: ${esc(e.title)}.` : ''}</div></div>`).join('')}
@@ -827,7 +830,8 @@
     const box = veil.querySelector('[data-wastebox]');
     box.querySelectorAll('[data-w]').forEach(i => i.addEventListener('input', () => { w[i.dataset.w] = i.value; }));
     box.querySelectorAll('[data-we]').forEach(i => { const on = () => { w.entries[Number(i.closest('[data-wentry]').dataset.wentry)][i.dataset.we] = i.value; }; i.addEventListener('input', on); i.addEventListener('change', on); });
-    box.querySelectorAll('[data-wrep]').forEach(b => b.addEventListener('click', () => { w.replaced = b.dataset.wrep === 'yes'; wasteDraw(); }));
+    box.querySelectorAll('[data-wrep]').forEach(b => b.addEventListener('click', () => { w.entries[Number(b.closest('[data-wentry]').dataset.wentry)].replaced = b.dataset.wrep === 'yes'; wasteDraw(); }));
+    box.querySelector('[data-wnotag]').addEventListener('change', (e) => { w.noTag = e.target.checked; wasteDraw(); });
     box.querySelector('[data-wact=cancel]').addEventListener('click', () => { waste = null; hideVeil(); });
     box.querySelector('[data-wact=send]').addEventListener('click', wasteSend);
     shadow.appendChild(veil);
@@ -835,30 +839,33 @@
   async function wasteSend() {
     const w = waste; if (!w || w.busy) return;
     const lacks = [];
-    if (!norm(w.box)) lacks.push('the drug box number'); if (!w.date) lacks.push('the date'); if (w.replaced === null) lacks.push('replaced or not');
-    w.entries.forEach(e => { if (!norm(e.dosage)) lacks.push(`the dosage of ${e.drug}`); if (!e.route) lacks.push(`the route of ${e.drug}`); if (!e.time) lacks.push(`the time ${e.drug} was given`); if (!norm(e.witness)) lacks.push(`the witness for ${e.drug}`); });
+    if (!norm(w.box)) lacks.push('the drug box number'); if (!w.date) lacks.push('the date');
+    if (!w.noTag && !norm(w.oldTag)) lacks.push('the old tag number (or tick No tag present)'); if (!norm(w.newTag)) lacks.push('the new tag number');
+    w.entries.forEach(e => { if (!norm(e.dosage)) lacks.push(`the dosage of ${e.drug}`); if (!e.route) lacks.push(`the route of ${e.drug}`); if (!e.time) lacks.push(`the time ${e.drug} was given`); if (e.replaced === null) lacks.push(`whether ${e.drug} was replaced`); });
+    if (!w.entries.some(e => norm(e.witness))) lacks.push('the witness');
     if (lacks.length) { w.error = `The website's form needs ${lacks.join(', ')}.`; wasteDraw(); return; }
     w.busy = true; w.error = ''; wasteDraw();
     const g = mySig(); let sigUrl = '';
     if (g) { try { const c = document.createElement('canvas'); c.width = SIG.w; c.height = SIG.h; sigDraw(c, g.strokes); sigUrl = c.toDataURL('image/png'); } catch (e) { sigUrl = ''; } }
     const who = w.mine ? `${w.mine.first_name} ${w.mine.last_name}` : titleName(user);
-    let n = 0;
-    try {
-      for (const e of w.entries) {
-        const data = { form_type: 'drug_form', date: w.date, ambulance_number: norm(w.box), crew_members: w.crew.length ? w.crew : [who], drug_name: e.drug, drug_dosage: norm(e.dosage), drug_route: e.route, drug_time: e.time, run_number: w.run,
-          patient_age: w.age, patient_weight: w.weight, indication: w.indication, waste_amount: norm(e.amount), waste_witness: norm(e.witness), replaced: w.replaced,
-          signatureParamedic: { userId: w.mine ? w.mine.id : '', dataUrl: sigUrl, name: who }, witnessName: norm(e.witness), signatureWitness: { dataUrl: e.sig || '' },
-          notes: ['Made by ESO Save from ESO\'s Controlled Substances form.', e.title ? `Witness title: ${e.title}.` : '', e.doses ? `Doses on the run: ${e.doses}.` : '', w.mine ? '' : `No website user matched the ESO login ${user || ''}.`].filter(Boolean).join(' '), status_flag: 'red_alert' };
-        await agencyWrite('POST', 'form_submissions', { form_id: null, form_type: 'drug_form', data, submitted_by: w.mine ? w.mine.id : null, status_flag: 'red_alert', is_expiration_check: false, expiration_data: null });
-        n++;
-      }
-    } catch (err) { w.busy = false; w.error = `${n ? `${n} of ${w.entries.length} went. ` : ''}The website did not take the form (${err.message}): check the signal and send again${n ? ' (the ones that went are not sent twice)' : ''}.`; w.entries = w.entries.slice(n); wasteDraw(); return; }
+    // One form for the run, as the website's own form is now (seen in its table, 2026-12-07): the box, the tag taken off and the
+    // tag put on, and every medication in `medications`; the first is repeated at the top, as the website does. Its form has one
+    // witness: the first one named on ESO's form, with their signature; any other is named in the notes.
+    const meds = w.entries.map(e => ({ drug_name: e.drug, drug_dosage: norm(e.dosage), drug_route: e.route, drug_time: e.time, indication: w.indication, replaced: e.replaced, waste_amount: norm(e.amount) || null }));
+    const wit = w.entries.find(e => norm(e.witness)), others = [...new Set(w.entries.filter(e => norm(e.witness) && norm(e.witness) !== norm(wit.witness)).map(e => `${e.drug}: ${norm(e.witness)}`))];
+    const notes = ['Made by ESO Save from ESO\'s Controlled Substances form.', wit.title ? `Witness title: ${wit.title}.` : '', others.length ? `Other witnesses: ${others.join('; ')}.` : '', ...w.entries.filter(e => e.doses).map(e => `${e.drug} doses on the run: ${e.doses}.`), w.mine ? '' : `No website user matched the ESO login ${user || ''}.`].filter(Boolean).join(' ');
+    const data = { form_type: 'drug_form', date: w.date, ambulance_number: norm(w.box), crew_members: w.crew.length ? w.crew : [who], old_tag_number: w.noTag ? '' : norm(w.oldTag), new_tag_number: norm(w.newTag), old_tag_missing: !!w.noTag,
+      medications: meds, ...meds[0], run_number: w.run, patient_age: w.age, patient_weight: w.weight || null,
+      signatureParamedic: { userId: w.mine ? w.mine.id : '', dataUrl: sigUrl, name: who }, witnessName: norm(wit.witness), signatureWitness: { dataUrl: wit.sig || '' }, notes };
+    try { await agencyWrite('POST', 'form_submissions', { form_id: null, form_type: 'drug_form', data, submitted_by: w.mine ? w.mine.id : null, status_flag: 'red_alert', is_expiration_check: false, expiration_data: null, source: 'web' }); }
+    catch (err) { w.busy = false; w.error = `The website did not take the form (${err.message}): check the signal and send again.`; wasteDraw(); return; }
+    const n = w.entries.length;
     // the website tells its managers of a new form itself, by these two messages; the same are sent here
     const mail = (category, subject, message, red) => fetch(`${SITE_FN}/send-notification-email`, { method: 'POST', headers: { Authorization: 'Bearer ' + AGENCY_DB.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ category, subject, message, actionUrl: 'https://rmedems.com/forms', metadata: { formType: 'drug_form', hasRedAlert: red, submitterName: who } }) }).catch(() => {});
     mail('form_drug_administration_red_alert', '[URGENT] Drug Administration Needs Attention', `A new Drug Administration has been submitted with a red alert status by ${who}.`, true);
     mail('form_drug_administration', 'New Drug Administration Submitted', `A new Drug Administration has been submitted by ${who}.`, false);
     wasteSent[w.recordId] = Date.now(); sset({ wasteSent }); waste = null;
-    notice('Sent to Ruralmed', `${n} waste form${n === 1 ? '' : 's'} made on the Ruralmed website for run ${w.run}. You do not need to fill one there.`, 5000);
+    notice('Sent to Ruralmed', `The waste form for run ${w.run} is on the Ruralmed website${n > 1 ? `, with all ${n} medications` : ''}. You do not need to fill one there.`, 5000);
     layoutWaste();
   }
   // ---- Billing (the owner's design, 2026-12-07): a tab of the card for the owner and whoever they give "Billing tab" to.
