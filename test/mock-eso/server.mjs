@@ -590,6 +590,11 @@ export function createMockEso() {
         }
         if (!b.summary) return send(400, { error: 'summary is required' });
         if (b.phase === 'analyze') return send(200, { ok: true, questions: control.aiQuestions || [{ id: 'q1', question: 'Where was the patient when you arrived?', quickAnswers: ['In bed', 'In a chair', 'On the floor'] }, { id: 'q2', question: 'Who signed, and if not the patient, why?', quickAnswers: ['Patient signed', 'Family signed', 'Unable to sign: altered'] }] });
+        if (b.phase === 'review') return send(200, { ok: true, fixes: control.aiFixes || [
+          { kind: 'missing', area: 'transport', issue: 'Where the patient was found is not documented.', question: 'Where was the patient when you arrived?', quickAnswers: ['In bed', 'In a chair', 'On the floor'], field: '', tab: '' },
+          { kind: 'conflict', area: 'necessity', issue: 'The response priority does not fit the rest of the run.', question: 'What was the response priority?', quickAnswers: ['Emergent'], field: 'Priority', tab: 'incident' },
+          { kind: 'missing', area: 'signatures', issue: 'Why the patient did not sign is not documented.', question: 'Who signed, and if not the patient, why?', quickAnswers: ['Patient signed', 'Family signed', 'Unable to sign: altered'], field: '', tab: '' }],
+          passed: [{ area: 'complaint' }, { area: 'history' }, { area: 'assessment' }, { area: 'treatment' }] });
         if (b.phase === 'generate') return send(200, { ok: true, narrative: ['D', 'A', 'C', 'H', 'A', 'Rx', 'T', 'M', 'S'].map((h, i) => `${h}: ${i === 1 && (b.answers || []).length ? b.answers.map(a => a.answer).join(' / ') : 'Stand-in sentence.'}`).join('\n\n') });
         if (b.phase === 'check') return send(200, { ok: true, checks: ['complaint', 'history', 'assessment', 'treatment', 'transport', 'necessity', 'signatures', 'transfer', 'consistency'].map(k => ({ key: k, status: k === 'signatures' ? 'fix' : k === 'transfer' ? 'na' : 'pass', reason: k === 'signatures' ? 'Who signed is not documented.' : 'Documented.' })) });
         return send(400, { error: 'unknown phase' });

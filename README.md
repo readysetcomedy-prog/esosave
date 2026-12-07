@@ -126,22 +126,34 @@ to bad signal or a hung page.
   **AI paperwork**. The OpenAI key is never in the extension: the agency's own Supabase project
   has a small function, `esosave-ai` (its source is in `supabase/functions/esosave-ai`), that
   holds it.
-  - **The flow (the owner's, 2026-12-07).** One button, **Check PCR before Narrative**. It
-    lists what ESO's own validation still wants, whether the run number is in the call log,
-    the paperwork, and the AI's reading of the run (chief complaint, history, assessment,
-    treatments, transport and hand-over, medical necessity, signatures, transfer details), and
-    the AI asks up to six questions with answers to tap. The crew fixes what is listed and
-    presses **Check again**. **Generate narrative** appears only once ESO's validation has
-    nothing left but the narrative itself (ESO is asked afresh each time). The AI's own points
-    are shown to be fixed but do not hold the narrative back. Generating writes the narrative,
-    then checks the run once more with the narrative in it: **that list is what the billers
-    get** (the website's `esosave_run_checks`, one row a run, no name in it).
-  - **In two places.** On the Quick PCR's **Narrative** card (Review & Send), for the form.
-    And in **regular ESO**: ESO's own narrative box (Narrative tab, Add Narrative) has **Check
-    PCR before Narrative** beside its OK; it opens the same panel over the box, reads the run
-    as ESO has it (every tab; nothing typed on the Patient or Billing pages, no date of birth),
-    and types the narrative into ESO's box for the medic to read, correct and save with ESO's
-    OK.
+  - **The flow (the owner's, 2026-12-07; this shape since 0.15.82).** One button, **Check PCR
+    before Narrative**. The AI reads **the run as ESO has it**: every tab, the entries, and
+    the Signatures tab (which blocks are signed and what is written beside each: a printed
+    name, a relationship, a reason; the patient's own name is passed as "the patient"), with
+    the Quick PCR's own notes of each part of the call. What comes back is what the crew
+    works through:
+    - three lines known without the AI (the run number in the call log, what ESO's own
+      validation still wants, the paperwork);
+    - **To fix before the narrative**: one card for each thing that is missing or does not
+      agree, saying what is wrong, asking the question that fixes it, with answers to tap and
+      a box for their own words. A card turns green once answered. The answers go into the
+      narrative. Where a conflict is in one of ESO's own fields with a list of choices (or a
+      yes/no), the card offers that field's own choices and **the pick is written to the PCR**
+      (to ESO at once; from the Quick PCR also onto the form, so a later send keeps it);
+    - one line for the areas with nothing to fix.
+    **Generate narrative** is at the bottom of the cards, and only once ESO's validation has
+    nothing left but the narrative itself (ESO is asked afresh each time; **Check again**
+    after fixing something in ESO). Generating writes the narrative, then checks the run once
+    more with the narrative in it: **that list is what the billers get** (the website's
+    `esosave_run_checks`, one row a run, no name in it).
+  - **In two places, one source.** In **regular ESO**: ESO's own narrative box (Narrative tab,
+    Add Narrative) has **Check PCR before Narrative** beside its OK; the narrative is typed
+    into ESO's box for the medic to read, correct and save with ESO's OK. On the Quick PCR's
+    **Narrative** card it is the same check of the same run in ESO, so the form has to be
+    sent first (the card says **Send to ESO first** until it has been; a send closes the
+    form, and the check is there when it is opened again); a narrative generated there is put
+    in the form's box and goes to ESO with the next Send to ESO. Nothing is pulled from ESO
+    back into the form's answers (the owner dropped that, 2026-12-07).
   - **AI paperwork is its own switch** (it costs money for every paper). On: each facesheet,
     PCS and monitor printout is read the moment it is attached and put on the form, and the
     Tip beside Attach says so. Off: nothing is read when attached and nothing is put on the

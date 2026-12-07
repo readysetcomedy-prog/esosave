@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.81';
+  const VERSION = '0.15.82';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1647,6 +1647,20 @@
   }
   // The run's treatments, the patient's birthday and weight and the primary impression, as the tabs hold them now: what the
   // website's Drug Administration/Waste form asks for beside what ESO's Controlled Substances form has.
+  // A correction from the AI's check: one of ESO's own fields set to one of its own choices, saved the way a template's
+  // field is (held with no signal, and what ESO refuses is said).
+  async function aiEdit(a) {
+    const run = S.runs[a.recordId], done = (r) => post('event', { name: 'aiEdit', id: a.id, ...r });
+    if (!run) return done({ ok: false, error: 'Run not found.' });
+    if (run.locked) return done({ ok: false, error: 'The run is locked.' });
+    const ops = (Array.isArray(a.ops) ? a.ops : []).filter(o => o && o.verb === 'EDIT' && typeof o.address === 'string' && o.fieldRef);
+    if (!ops.length) return done({ ok: false, error: 'Nothing to change.' });
+    const by = {}; for (const o of ops) (by[o.address.split('.')[0]] = by[o.address.split('.')[0]] || []).push(o);
+    let held = false; const refused = [];
+    for (const [scope, list] of Object.entries(by)) { const r = await saveOpsIsolating(run, scope, list, 'AI correction', 'template'); if (!r.ok) return done({ ok: false, error: summarize({ status: r.status, text: r.body }) }); held = held || !!r.held; for (const x of (r.refused || [])) refused.push({ address: x.op.address, error: x.error }); }
+    scheduleValidate(run, 300);
+    done({ ok: true, held, refused });
+  }
   async function wasteInfo(a) {
     const run = S.runs[a.recordId]; const out = { ok: !!run, treatments: [], dob: null, weightKg: null, impressionId: null };
     if (run) {
@@ -2230,6 +2244,7 @@
         else if (a.name === 'valIssues') { valIssuesFor(a); }
         else if (a.name === 'capture') { post('event', { name: 'capture', id: a.id, state: captureState() }); }
         else if (a.name === 'sceneAddress') { sceneAddress(a); }
+        else if (a.name === 'aiEdit') { aiEdit(a).catch(e => post('event', { name: 'aiEdit', id: a.id, ok: false, error: String(e && e.message || e) })); }
         else if (a.name === 'wasteInfo') { wasteInfo(a).catch(() => post('event', { name: 'wasteInfo', id: a.id, ok: false, treatments: [] })); }
         else if (a.name === 'listRuns') { listRuns(a).catch(e => post('event', { name: 'listRuns', id: a.id, ok: false, error: String(e && e.message || e) })); }
         else if (a.name === 'autoSign') { autoSign(a).catch(e => { try { console.error('esosave autoSign', e); } catch (x) { /* no console */ } post('event', { name: 'autoSign', id: a.id, ok: false, error: String(e && e.message || e) }); }); }

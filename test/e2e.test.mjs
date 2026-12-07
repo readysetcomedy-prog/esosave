@@ -4084,74 +4084,98 @@ test('Quick PCR, the AI: Check PCR before Narrative lists what ESO still wants a
   const draft = async () => (await T.storage())['qpcr:' + id];
   await waitFor(async () => { const d = await draft(); return d && d.ans.pLast === 'PATIENT' && d.ans.zip === '62401'; }, { label: 'a call, filled' });
   const N = '.qq[data-q="narrative"] ';
-  await waitFor(() => twHas(N + '[data-ai=check]'), { label: 'the review, with the AI on the narrative card' });
+  // the check reads the run as ESO has it: until the form is on the run there is only Send to ESO
+  await waitFor(() => twHas(N + '[data-aifirst]'), { label: 'the review, with the AI on the narrative card' });
+  assert.match(await tw(N + '[data-aifirst]'), /Send to ESO first\. The check and the narrative read the run as ESO has it/);
+  assert.ok(!(await twHas(N + '[data-ai=check]')) && !(await twHas(N + '[data-ai=gen]')), 'no check and no Generate narrative before the form is on the run');
+  await twClick(N + '[data-qact=send]');
+  await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked first' });
+  await askChoose('Yes, send it');
+  await waitFor(async () => !!((await draft()) || {}).sentAt, { label: 'sent', timeout: 40000 });
+  await waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.veil')), { label: 'fill finished' });
+  // the form again (a send closes it): now the check is there
+  await openRunCard(id); await runClick(id, 'quick');
+  await waitFor(() => twHas('.pages [data-step]'), { label: 'the form again' });
+  await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .pages [data-step]')).find(b => /^Review/.test(b.textContent)).click());
+  await waitFor(() => twHas(N + '[data-ai=check]'), { label: 'sent: Check PCR before Narrative', timeout: 40000 });
   assert.equal(await tw(N + '[data-ai=check]'), 'Check PCR before Narrative');
-  assert.ok(!(await twHas(N + '[data-ai=gen]')) && !(await twHas('[data-aicheck]')), 'no Generate narrative before the check, and no list yet');
   const nar = () => shEval(() => { const t = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="narrative"] .tf textarea'); return t ? t.value : null; });
   const aic = (sel) => twClick(N + sel);
   const keys = () => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-aicheck] [data-aic]')).map(e => [e.dataset.aic, e.dataset.status]));
   // the AI is down: what can be checked here is listed, and it says the rest did not come back
   await T.control({ aiDown: true });
   await aic('[data-ai=check]');
-  await waitFor(async () => /The AI's part of the check did not come back \(OpenAI 503/.test((await tw(N + '[data-aierr]')) || ''), { label: 'said so' });
+  await waitFor(async () => /The AI's part of the check did not come back \(OpenAI 503/.test((await tw(N + '[data-aierr]')) || ''), { label: 'said so', timeout: 40000 });
   assert.deepEqual((await keys()).map(x => x[0]), ['callLog', 'eso', 'paperwork']);
   assert.match(await nar(), /^Test call/, 'the narrative is as it was');
-  // ESO wants something the form does not have: listed, and no Generate narrative until it is gone
+  // ESO wants something: listed, and no Generate narrative until it is gone
   await T.control({ aiDown: false, aiCalls: [], valExtra: [{ fieldRef: 'HOSPITALDESIGNATIONID', address: 'incident.destination.hospitalDesignationID', summary: 'Required', label: 'hospitalDesignationID' }] });
   await aic('[data-ai=check]');
-  await waitFor(() => twHas(N + '[data-aigate]'), { label: 'held back' });
+  await waitFor(() => twHas(N + '[data-aigate]'), { label: 'held back', timeout: 40000 });
   assert.match(await tw(N + '[data-aigate]'), /^ESO still wants 1 thing \(listed above under ESO's own validation\)\. Fix it on the form and send it to ESO, then press Check again/);
   assert.ok(!(await twHas(N + '[data-ai=gen]')), 'no Generate narrative while ESO wants something');
   assert.match(await tw(N + '[data-aic="eso"]'), /! ESO's own validation: ESO still wants 1: hospitalDesignationID: Required/);
-  assert.deepEqual((await keys()).map(x => x[0]), ['callLog', 'eso', 'paperwork', 'complaint', 'history', 'assessment', 'treatment', 'transport', 'necessity', 'signatures', 'transfer'], 'the check before the narrative: nothing about a narrative yet');
-  assert.match(await tw(N + '[data-aic="signatures"]'), /! Signatures: Who signed is not documented\./);
-  assert.ok(await twHas(N + '[data-aiq="q2"]'), 'the AI\'s questions come with the check');
+  assert.deepEqual((await keys()).map(x => x[0]), ['callLog', 'eso', 'paperwork'], 'what is known here; the AI\'s findings are the cards under it');
+  // what the AI found: each a card to answer, with what it is about; what it found nothing in is one line
+  const cards = () => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-aifixes] [data-aiq]')).map(c => [c.dataset.aiq, c.dataset.kind, (c.querySelector('[data-aiissue]') || {}).textContent, Array.from(c.querySelectorAll('[data-aipick]')).map(b => b.textContent), !!c.querySelector('[data-ailink]')]));
+  assert.deepEqual(await cards(), [['f1', 'missing', 'Missing · Transport and hand-over: Where the patient was found is not documented.', ['In bed', 'In a chair', 'On the floor'], false],
+    ['f2', 'conflict', 'Does not agree · Medical necessity: The response priority does not fit the rest of the run.', ['Emergent', 'Non-Emergent'], true],
+    ['f3', 'missing', 'Missing · Signatures: Why the patient did not sign is not documented.', ['Patient signed', 'Family signed', 'Unable to sign: altered'], false]], 'a conflict in one of ESO\'s own fields offers that field\'s own choices');
+  assert.match(await tw(N + '[data-aipassed]'), /✓ Nothing to fix in: chief complaint, history, assessment, treatments\./);
   assert.equal((await table('esosave_run_checks')).length, 0, 'nothing for the billers before a narrative');
-  // what went to it: the call, in words, and nothing that names the patient
-  const asked = (await calls()).find(c => c.phase === 'analyze');
+  // what went to it: the run as ESO has it, in words, and nothing that names the patient
+  const asked = (await calls()).find(c => c.phase === 'review');
   for (const never of ['PATIENT', '62401']) assert.ok(!asked.summary.includes(never), 'not in what the AI is given: ' + never);
   { const d = await draft(); for (const k of ['pFirst', 'addr']) if (d.ans[k] && String(d.ans[k]).length > 2) assert.ok(!asked.summary.includes(String(d.ans[k])), 'not in what the AI is given: the ' + k); }
   assert.match(asked.summary, /--- WHO THE CALL WAS FOR[^\n]*\nAge: \d+ (years|months)/, 'the age, worked out here, not the date of birth');
-  assert.match(asked.summary, /\d\d:\d\d vital: /, 'the entries with their times');
-  assert.match(asked.summary, /Stroke/, 'the answers');
-  assert.equal((await calls()).find(c => c.phase === 'check').narrative, '', 'checked before there is a narrative');
-  await twClickText(N + '[data-aiq="q1"] [data-aipick]', 'In a chair');
-  // fixed: checked again (ESO is asked afresh), and Generate narrative is there; an answer already given is kept
+  assert.match(asked.summary, /--- THE RUN AS IT IS IN ESO, BY TAB ---/); assert.match(asked.summary, /\nvital: /, 'the entries, as they are on the run');
+  assert.match(asked.summary, /Stroke/); assert.match(asked.summary, /--- SIGNATURES, AS THEY ARE IN ESO/);
+  assert.ok(!(await calls()).some(c => c.phase === 'analyze' || c.phase === 'check'), 'one reading of the run before the narrative');
+  await twClickText(N + '[data-aiq="f1"] [data-aipick]', 'In a chair');
+  // a correction that fixes a conflict is written to the PCR: on ESO at once, and on the form, so the next send keeps it
+  await twClickText(N + '[data-aiq="f2"] [data-aipick]', 'Non-Emergent');
+  await waitFor(async () => (await tw(N + '[data-aiq="f2"] [data-aiapplied]')) === '✓ Changed on the PCR: Priority is now Non-Emergent', { label: 'changed on the PCR' });
+  await waitFor(async () => (await T.record(id)).tree.incident.response.priorityId === 331, { label: 'on ESO' });
+  { const d = await draft(); assert.deepEqual([d.fields['incident.response.priorityId'].v, d.fixed['incident.response.priorityId'].v], [331, 331], 'and on the form'); }
+  // fixed: checked again (ESO is asked afresh), and Generate narrative is at the bottom; answers already given are kept
   await T.control({ valExtra: null });
   await aic('[data-ai=check]');
-  await waitFor(() => twHas(N + '[data-ai=gen]'), { label: 'Generate narrative' });
+  await waitFor(() => twHas(N + '[data-ai=gen]'), { label: 'Generate narrative', timeout: 40000 });
   assert.ok(!(await twHas(N + '[data-aigate]')));
   assert.match(await tw(N + '[data-aic="eso"]'), /✓ ESO's own validation: Nothing left that ESO requires but the narrative\./);
-  assert.ok(await twHas(N + '[data-aiq="q1"] [data-aipick].on'), 'the answer is still picked');
-  await twClickText(N + '[data-aiq="q2"] [data-aipick]', 'Family signed');
-  await twType(N + '[data-aiq="q2"] [data-aitext]', 'daughter Ann Smith');
+  assert.ok(await twHas(N + '[data-aiq="f1"] [data-aipick].on') && await twHas(N + '[data-aiq="f2"] [data-aiapplied]'), 'the answers are still there');
+  assert.ok(await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot, g = r.querySelector('.tplwin .qq[data-q="narrative"] [data-ai=gen]'), last = Array.from(r.querySelectorAll('.tplwin [data-aifixes] [data-aiq]')).pop(); return g.getBoundingClientRect().top > last.getBoundingClientRect().bottom; }), 'Generate narrative is under the fixes');
+  await twClickText(N + '[data-aiq="f3"] [data-aipick]', 'Family signed');
+  await twType(N + '[data-aiq="f3"] [data-aitext]', 'daughter Ann Smith');
   // generated: the test call left a narrative of its own in the box, so replacing it is asked first
   await aic('[data-ai=gen]');
-  await waitFor(() => shEval(() => /Replace the narrative\?/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.askbox') || {}).textContent || '')), { label: 'asked before replacing' });
+  await waitFor(() => shEval(() => /Replace the narrative\?/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.askbox') || {}).textContent || '')), { label: 'asked before replacing', timeout: 40000 });
   await askChoose('Replace it');
-  await waitFor(async () => /^D: Stand-in sentence\.\n\nA: In a chair \/ Family signed; daughter Ann Smith\n\nC: /.test((await nar()) || ''), { label: 'the narrative, in the box' });
+  await waitFor(async () => /^D: Stand-in sentence\.\n\nA: In a chair \/ Corrected on the PCR: Priority is now Non-Emergent \/ Family signed; daughter Ann Smith\n\nC: /.test((await nar()) || ''), { label: 'the narrative, in the box', timeout: 40000 });
   assert.match(await nar(), /\n\nRx: [^\n]+\n\nT: [^\n]+\n\nM: [^\n]+\n\nS: [^\n]+$/, 'every heading, to the last');
   const wrote = (await calls()).find(c => c.phase === 'generate');
-  assert.deepEqual(wrote.answers, [{ question: 'Where was the patient when you arrived?', answer: 'In a chair' }, { question: 'Who signed, and if not the patient, why?', answer: 'Family signed; daughter Ann Smith' }]);
+  assert.deepEqual(wrote.answers.map(a => a.answer), ['In a chair', 'Corrected on the PCR: Priority is now Non-Emergent', 'Family signed; daughter Ann Smith']);
   assert.ok(!wrote.summary.includes('PATIENT'));
   assert.match((await draft()).fields['narrative.narrative.chiefNarrative'].v, /^D: Stand-in/, 'it is the form\'s narrative now, and goes with the send');
   // generating is also when the billers' list is made: the run checked once more, with the narrative in it
-  const row = await waitFor(async () => (await table('esosave_run_checks'))[0] || null, { label: 'the billers\' copy' });
+  const row = await waitFor(async () => (await table('esosave_run_checks'))[0] || null, { label: 'the billers\' copy', timeout: 40000 });
   await waitFor(async () => (await keys()).length === 13, { label: 'the last check on the card' });
   assert.deepEqual((await keys()).map(x => x[0]), ['callLog', 'eso', 'paperwork', 'narrative', 'complaint', 'history', 'assessment', 'treatment', 'transport', 'necessity', 'signatures', 'transfer', 'consistency']);
   assert.match(await tw(N + '[data-aicheck]'), /^The check, with the narrative .* this is what the billers see/);
+  assert.ok(!(await twHas(N + '[data-aifixes]')), 'the cards are done with');
   assert.deepEqual([row.run_number, row.call_log_entry_id, row.checked_by, row.checks.length, row.fix_count >= 1, row.sent_to_eso], [inc, 'cl-ai', 'GASTON, MICHAEL', 13, true, undefined]);
   assert.ok(!JSON.stringify(row).includes('PATIENT'), 'no name in it');
   const last = (await calls()).filter(c => c.phase === 'check').pop();
   assert.match(last.narrative, /^D: Stand-in/); assert.ok(!last.summary.includes('PATIENT'));
-  assert.deepEqual(last.answers.map(a => a.answer), ['In a chair', 'Family signed; daughter Ann Smith'], 'what the crew told the AI goes to the check too: it is documented');
+  assert.equal(last.answers.length, 3, 'what the crew told the AI goes to the check too: it is documented');
   assert.equal(await tw(N + '[data-ai=gen]'), 'Generate the narrative again');
-  // sent: the narrative is on ESO, and the billers' copy says the run went
+  // sent: the narrative is on ESO, the correction is still on the run, and the billers' copy says the run went
   await twClick('.tophead [data-qact=send]');
   await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked first' });
   await askChoose('Yes, send it');
   await waitFor(async () => /^D: Stand-in/.test((await T.record(id)).tree.narrative?.narrative?.chiefNarrative || ''), { label: 'the narrative on ESO', timeout: 40000 });
   await waitFor(async () => ((await table('esosave_run_checks'))[0] || {}).sent_to_eso === true, { label: 'the billers\' copy says it was sent', timeout: 40000 });
+  assert.equal((await T.record(id)).tree.incident.response.priorityId, 331, 'the send did not put the old priority back');
   assert.equal((await table('esosave_run_checks')).length, 1, 'one row a run');
 });
 
@@ -4172,6 +4196,11 @@ test('regular ESO, the AI: ESO\'s own narrative box has Check PCR before Narrati
     window.app.add('vitals', `vitals.vitalSigns.['${k}']`, { vitalSignDateTime: '09/15/2026 14:12:35' });
     window.app.edit('vitals', `vitals.vitalSigns.['${k}'].bloodPressure.bloodPressureSystolic`, '148');
     window.app.edit('narrative', 'narrative.clinicalImpression.primaryImpressionId', 500, 'singleselect');
+    // signed in ESO: the billing authorization by the daughter, and the patient's own block printed with the patient's name
+    window.app.edit('signatures', 'signatures.billingSignatures.sectionTwo.printedName', 'ANN SMITH'); window.app.edit('signatures', 'signatures.billingSignatures.sectionTwo.relationshipToPatient', 'Daughter');
+    window.app.edit('signatures', 'signatures.billingSignatures.sectionTwo.reasonPatientUnableToSign', 'Altered mental status');
+    window.app.sign('signatures', 'signatures.billingSignatures.sectionTwo.signature', [[[0.1, 0.1], [0.4, 0.2]]]);
+    window.app.edit('signatures', 'signatures.billingSignatures.sectionOne.printedName', 'JOE ZZTOPSON'); window.app.edit('patient', 'patient.demographics.firstName', 'JOE');
     return window.app.flush();
   }, k);
   await waitFor(async () => (await T.record(id)).tree.narrative?.clinicalImpression?.primaryImpressionId === 500, { label: 'on ESO' });
@@ -4190,11 +4219,16 @@ test('regular ESO, the AI: ESO\'s own narrative box has Check PCR before Narrati
   assert.match(await q('[data-aiesowin] [data-aigate]'), /Fix it in ESO, then press Check again/);
   assert.equal(await q('[data-aiesowin] [data-ai=gen]'), null, 'no Generate narrative yet');
   // what went to the AI: the run as ESO has it, by tab, with its entries; not what was typed on the Patient page
-  const asked = (await calls()).find(c => c.phase === 'analyze');
+  const asked = (await calls()).find(c => c.phase === 'review');
   assert.match(asked.summary, /--- THE RUN AS IT IS IN ESO, BY TAB ---/); assert.match(asked.summary, /Primary Impression: Chest Pain/); assert.match(asked.summary, /vital: .*Systolic 148/);
   assert.match(asked.summary, /Age: \d+ years/); assert.ok(!asked.summary.includes('ZZTOPSON') && !asked.summary.includes('1952'), 'no name and no date of birth');
-  // fixed in ESO: checked again, generated, and the narrative is in ESO's own box
-  await app(() => { window.app.edit('incident', 'incident.response.priorityId', 331, 'singleselect'); return window.app.flush(); });
+  // the signatures, as ESO has them: which block is signed and what is written beside it; the patient's own name is "the patient"
+  assert.match(asked.summary, /--- SIGNATURES, AS THEY ARE IN ESO[^\n]*\n(.*\n)*billing signatures > section two: printed name: ANN SMITH; relationship to patient: Daughter; reason patient unable to sign: Altered mental status; signature: SIGNED/);
+  assert.match(asked.summary, /billing signatures > section one: printed name: the patient/);
+  // the conflict is in one of ESO's own fields: its own choices are on the card, and the pick is written to ESO
+  await sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-aiesowin] [data-aiq="f2"] [data-aipick]')).find(b => b.textContent === 'Non-Emergent').click());
+  await waitFor(async () => (await q('[data-aiesowin] [data-aiq="f2"] [data-aiapplied]')) === '✓ Changed on the PCR: Priority is now Non-Emergent', { label: 'changed on the PCR' });
+  await waitFor(async () => (await T.record(id)).tree.incident.response.priorityId === 331, { label: 'the priority, on ESO' });
   await click('[data-aiesowin] [data-ai=check]');
   await waitFor(async () => (await q('[data-aiesowin] [data-ai=gen]')) === 'Generate narrative', { label: 'Generate narrative', timeout: 40000 });
   await click('[data-aiesowin] [data-ai=gen]');
@@ -4317,20 +4351,23 @@ test('the paperwork reader has a switch of its own: with it off (and the AI chec
   await sleep(1200);
   assert.equal((await calls()).length, 0, 'nothing is read when it is attached');
   assert.ok(!(await twHas('[data-aidoc]')) && !(await draft()).items.some(it => it.kind === 'vital'), 'no report, and nothing put on the form');
-  // a narrative is being made: now they are read, only for what they say
-  await twClick('[data-qact=unatt]');
-  await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .pages [data-step]')).find(b => /^Review/.test(b.textContent)).click());
-  await waitFor(() => twHas('.qq[data-q="narrative"] [data-ai=check]'), { label: 'the narrative card' });
-  await twClick('.qq[data-q="narrative"] [data-ai=check]');
-  await waitFor(() => twHas('.qq[data-q="narrative"] [data-aicheck]'), { label: 'checked', timeout: 40000 });
+  // a narrative is being made (here from ESO's own narrative box): now they are read, only for what they say
+  await twClick('[data-qact=unatt]'); await twClick('[data-qact=close]');
+  await waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin')), { label: 'the form closed' });
+  const q = (sel) => shEval((s) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector(s); return el ? el.textContent : null; }, sel);
+  await app(() => window.app.openTab('Narrative')); await app(() => { window.app.openNarrative(); });
+  await waitFor(async () => (await q('[data-aieso=open]')) === 'Check PCR before Narrative', { label: 'the button in ESO\'s narrative box' });
+  await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-aieso=open]').click());
+  await waitFor(async () => (await q('[data-aiesowin] [data-ai=check]')) !== null, { label: 'the window' });
+  await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-aiesowin] [data-ai=check]').click());
+  await waitFor(async () => (await q('[data-aiesowin] [data-aicheck]')) !== null, { label: 'checked', timeout: 40000 });
   const all = await calls();
   assert.deepEqual(all.filter(c => c.phase === 'read').map(c => c.kind).sort(), ['notes', 'strip'], 'each paper read once, now');
-  const asked = all.find(c => c.phase === 'analyze');
+  const asked = all.find(c => c.phase === 'review');
   assert.match(asked.summary, /--- WHAT THE PAPERWORK SAYS ---\nMonitor Printout: 14:22 HR 88 BP 142\/90 SpO₂ 96; HR 90; 14:22 ECG: Sinus rhythm, rate 88\nOther: Discharge orders: return to the nursing home on 2 L oxygen\./);
   assert.ok(!(await draft()).items.some(it => it.kind === 'vital'), 'still nothing put on the form');
-  await twClick('.qhead [data-qact=att]');
-  await waitFor(() => twHas('[data-atttypes]'), { label: 'the attachments' });
-  assert.ok(!(await twHas('[data-aidoc]')), 'and no report on the Attachments page');
+  await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-aiesowin] [data-aiesoclose]').click());
+  await app(() => document.querySelector('narrative-entry-shelf35ai .shelf-header-controls button').click());
   await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: agency.settings }) });
 });
 

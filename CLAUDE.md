@@ -464,6 +464,33 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   `<narrative-entry-shelf35ai>` (capture of 2026-12-07; matched by the tag's start), with ESO's
   own disabled "Generate Narrative" in it; our button sits left of its OK (`layoutAiEso`), and
   the panel is a window over it (`aiEsoWin`).
+- **Since 0.15.82 the AI always reads the run as ESO has it**, from either place (the owner's
+  screenshot of 2026-12-07: the form's check asked for signatures that were in ESO). Both
+  sources build `aiRunSummary(r, recordId, notes, docs)` from `runModels`; the Quick PCR adds
+  only its notes (`aiNotesForm`; from ESO's box, `aiNotesDraft` reads them out of the run's
+  draft), and its card says "Send to ESO first" until `qk.sentAt` (a send closes the form).
+  `aiSignatures` walks the Signatures tab's own data (ESO's field list does not describe the
+  signature blocks; their shape has never been captured, so it is walked generically: a block
+  with a `strokes` child is SIGNED or not; strings whose key looks like a name, title,
+  relationship, reason, comment, witness or facility are passed on; an id that is a crew row
+  becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
+  capture of a signed run's Signatures view when there is one.**
+- **The check is cards to answer** (0.15.82; the owner: "that should be what they see and
+  correct ... then generate is at the bottom of those fixes"). `aiPre` asks the function's
+  `review` phase once (it replaced `check` + `analyze` before the narrative): `fixes` (kind
+  conflict or missing, area, issue, question, quickAnswers, and for a conflict the `field`
+  and `tab` exactly as the summary names them) and `passed`. `ai.qs` holds the fixes,
+  `ai.ans[id] = { p, t, applied }`. `aiFixField` links a fix to one of ESO's own fields only
+  when exactly one non-entry `singleselect` (with a list) or `boolean` field has that name on
+  that tab; then the card's bubbles are that field's own choices and `aiApplyFix` saves the
+  pick through inject's `aiEdit` (`saveOpsIsolating`, like a template's field) and, from the
+  Quick PCR, also sets `ed.fields` and `qk.fixed` (re-applied at the end of `quickSettle`, so
+  an answer of the form does not put the old value back). Entries, multi-selects and typed
+  fields are never written from a card: they are answered in words. The final `check` (after
+  the narrative) is unchanged and is what `aiStoreChecks` stores.
+- The owner dropped pulling ESO's changes back into the form's answers (2026-12-07, "forget
+  the back to the pcr then if that is difficult"); my reading of that sentence, said back to
+  him. Sending the form to ESO as it is filled is still open.
 - **Two features**: `ai` (check and narrative) and `aiPaper` (read on attach, put on the form,
   the tip's extra sentence). With `aiPaper` off, `aiPapersQuiet` reads at check time whatever
   pages are still on the device, for `says` only (`quiet: true`: no report, nothing put in; a

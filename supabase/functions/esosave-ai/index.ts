@@ -1,6 +1,8 @@
 // ESO Save's AI, on the agency's own Supabase project (beside the website's generate-narrative).
 // It holds the OpenAI key (the secret OPENAI_API_KEY); the extension never has it. Three things, by `phase`:
-//   analyze  -> up to six questions, each with answers to tap, that would make the narrative complete
+//   review   -> before the narrative: what is missing or does not agree, each as a question with answers to tap
+//               (a conflict names the field it is in, so the extension can offer that field's own choices)
+//   analyze  -> (older) up to six questions, each with answers to tap, that would make the narrative complete
 //   generate -> the narrative, D-CHART-MS, under the literal headings D: A: C: H: A: Rx: T: M: S:
 //   check    -> a check of the whole run: one line for each thing a biller or Medicare looks for
 //   read     -> a piece of paperwork (a facesheet or a monitor strip), as pictures or a PDF, read into the fields
@@ -47,7 +49,7 @@ const ANALYZE = `You are an EMS documentation and billing specialist for an Illi
 
 ${DCHARTMS}
 
-Ask only for what a section above needs and the summary does not already say. Typical gaps: what the scene and the patient looked like on arrival; the chief complaint in the patient's own words; how the present illness came on; why the patient could not go by any other means; how the patient was moved to and from the stretcher; to whom (full name and title) and where (room) care was handed over; who signed, and if not the patient why not, with the signer's full name and relationship; on a discharge whether it is a return to the facility or a new admit; on a transfer what service at the receiving hospital is not available at the sending one; whether the destination was the closest appropriate facility.
+Ask only for what a section above needs and the summary does not already say. The summary's SIGNATURES section shows what is signed in the charting system and what is written beside each signature: never ask who signed, or why the patient did not, when it already shows that. Typical gaps: what the scene and the patient looked like on arrival; the chief complaint in the patient's own words; how the present illness came on; why the patient could not go by any other means; how the patient was moved to and from the stretcher; to whom (full name and title) and where (room) care was handed over; who signed, and if not the patient why not, with the signer's full name and relationship; on a discharge whether it is a return to the facility or a new admit; on a transfer what service at the receiving hospital is not available at the sending one; whether the destination was the closest appropriate facility.
 
 Rules:
 - NEVER ask about anything the summary already answers.
@@ -58,6 +60,24 @@ Rules:
 
 Return ONLY JSON, no markdown:
 {"questions":[{"id":"q1","question":"...","quickAnswers":["...","..."]}]}`;
+
+const REVIEW = `You are a QA reviewer and documentation specialist for an Illinois ambulance service. You are given a Patient Care Report as it is in the charting system (every tab, the entries, the signatures) with the crew's own notes, before its narrative is written. Find what has to be FIXED or ADDED so the run is consistent and a complete, payable narrative can be written, and turn each into a question the crew can answer in seconds.
+
+${DCHARTMS}
+
+Two kinds of thing to raise:
+- "conflict": two things in the run disagree, or a value is plainly wrong for the rest of the run (an exam marked normal beside a documented deficit; a time after the call ended; a treatment with a complication beside "no complications"; a necessity claimed that nothing documented supports). If the thing to change is ONE field shown in the summary as "Name: value" under a bracketed tab, give "field" (the name exactly as written before the colon) and "tab" (the text inside the brackets). If it is inside an entry (a vital, a treatment, an assessment) or you are not sure which field, leave "field" and "tab" empty.
+- "missing": something a section of D-CHART-MS needs that the run does not say (what the scene and the patient looked like; the complaint in the patient's words; how the patient was moved; to whom, with title, and where care was handed over; why no other means of transport would do; on a transfer the specific service at the receiving hospital and that the sending one lacks it; on a discharge return or new admit).
+
+Rules:
+- NEVER raise what the summary already answers. The SIGNATURES section shows what is signed in the charting system and what is written beside each signature ("the patient" there is the patient): do not ask who signed, or why the patient did not, when it shows that.
+- At most 10, the ones that matter most for payment and for a consistent record first. Nothing trivial.
+- "issue": one short plain sentence saying what is wrong or missing. "question": the question that fixes it. "quickAnswers": 2 to 8 short answers the crew is likely to give (for a conflict, the possible right values). Never an identifier of the patient.
+- "area": one of complaint, history, assessment, treatment, transport, necessity, signatures, transfer, or other.
+- "passed": each of those areas (not "other") with nothing to raise.
+
+Return ONLY JSON, no markdown:
+{"fixes":[{"kind":"conflict","area":"assessment","issue":"...","question":"...","quickAnswers":["...","..."],"field":"","tab":""}],"passed":[{"area":"complaint"}]}`;
 
 const GENERATE = `You are a professional EMS narrative writer for an Illinois ambulance service. From the summary of a Patient Care Report (and the crew's answers to follow-up questions, when given) write the narrative in D-CHART-MS.
 
@@ -74,14 +94,14 @@ WRITING:
 - Call the patient "Pt" or "the patient". Never write a patient name, date of birth, home address, phone or SSN, even if one appears in the crew's notes. The scene is "the listed address" unless it is a named facility.
 - Name the crew member who did an intervention and the time when the summary gives them. Name the person care was transferred to, with their title, when given.
 - M must be a specific statement of why THIS patient needed an ambulance, in terms Medicare accepts (above), resting only on findings that are documented in the summary. Use the crew's own necessity picks. Never a generic sentence.
-- S states who signed and, when the patient did not, why, with the signer's full name and relationship, when given. On a transfer, the service at the receiving hospital and that it is not available at the sending one, specifically, when given; on a discharge, return to facility or new admit, when given.
+- S states who signed and, when the patient did not, why, with the signer's full name and relationship, when given. Take this from the summary's SIGNATURES section (a block marked SIGNED has its signature; "the patient" there is the patient) and from the crew's answers. On a transfer, the service at the receiving hospital and that it is not available at the sending one, specifically, when given; on a discharge, return to facility or new admit, when given.
 
 TRUTH:
 - NEVER invent, assume or embellish. Every statement must come from the summary or the crew's answers. No treatment, finding, position, quote or reason that is not there.
 - If the summary has nothing at all for a section, write its heading followed by "Not documented." so the crew sees the gap. Do not pad.
 - The crew's notes may be rough, spoken or misspelled: use their meaning, in clean sentences.`;
 
-const CHECK = `You are a QA reviewer for an Illinois ambulance service, checking a Patient Care Report before it is locked and billed. You are given the crew's summary of the run, the crew's answers to follow-up questions when there are any, and, when written, the narrative. Judge each item below against what is actually documented. The crew's answers to follow-up questions ARE documentation: a statement in the narrative that rests on one of them is supported. Signatures are captured in the charting system itself, so the absence of a signature page among the attached paperwork is not a problem.
+const CHECK = `You are a QA reviewer for an Illinois ambulance service, checking a Patient Care Report before it is locked and billed. You are given the crew's summary of the run, the crew's answers to follow-up questions when there are any, and, when written, the narrative. Judge each item below against what is actually documented. The crew's answers to follow-up questions ARE documentation: a statement in the narrative that rests on one of them is supported. The summary has a SIGNATURES section taken from the charting system: a block marked SIGNED has its signature, with whatever is written beside it (a printed name, a relationship, a reason); "the patient" there is the patient. Judge "signatures" from that section: do not ask for a signature, a signer or a reason that it shows, and do not expect a signature page among the attached paperwork.
 
 ${DCHARTMS}
 
@@ -181,6 +201,13 @@ Deno.serve(async (req: Request) => {
         .map((q: any, i: number) => ({ id: `q${i + 1}`, question: str(q && q.question, 300), quickAnswers: (Array.isArray(q && q.quickAnswers) ? q.quickAnswers : []).slice(0, 8).map((x: unknown) => str(x, 60)).filter(Boolean) }))
         .filter((q: any) => q.question);
       return json({ ok: true, questions: qs });
+    }
+    if (phase === "review") {
+      const got = parse(await ask(REVIEW, data, true));
+      const fixes = (got && Array.isArray(got.fixes) ? got.fixes : []).slice(0, 10).map((f: any) => ({ kind: f && f.kind === "conflict" ? "conflict" : "missing", area: str(f && f.area, 30), issue: str(f && f.issue, 300), question: str(f && f.question, 300),
+        quickAnswers: (Array.isArray(f && f.quickAnswers) ? f.quickAnswers : []).slice(0, 8).map((x: unknown) => str(x, 60)).filter(Boolean), field: str(f && f.field, 120), tab: str(f && f.tab, 60) })).filter((f: any) => f.question);
+      const passed = (got && Array.isArray(got.passed) ? got.passed : []).slice(0, 12).map((p: any) => ({ area: str(p && p.area, 30) })).filter((p: any) => p.area);
+      return json({ ok: true, fixes, passed });
     }
     if (phase === "generate") {
       const narrative = (await ask(GENERATE, data, false)).replace(/\*\*/g, "").trim();
