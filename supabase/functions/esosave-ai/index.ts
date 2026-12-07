@@ -12,7 +12,7 @@
 // Deployed by the Management API (see CLAUDE.md, "The AI"). The model is fixed below (the owner's choice).
 // NOT DEPLOYED YET (2026-12-07): it waits for a working Supabase access token and the model's exact name.
 
-const MODEL = ""; // the owner's choice is OpenAI's Astra: its exact API model name goes here before the function is deployed
+const MODEL = "gpt-6.2-astra"; // the owner's choice (the model ID as his OpenAI page gives it, 2026-12-07)
 const KEY = Deno.env.get("OPENAI_API_KEY");
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -144,7 +144,7 @@ async function ask(system: string, user: string | unknown[], asJson: boolean): P
     body: JSON.stringify({
       model: MODEL,
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
-      max_completion_tokens: 6000,
+      max_completion_tokens: 16000, // a reasoning model spends part of this thinking before it writes
       ...(asJson ? { response_format: { type: "json_object" } } : {}),
     }),
   });

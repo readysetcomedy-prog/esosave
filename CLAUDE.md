@@ -469,9 +469,11 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   (multipart: `metadata` JSON with `entrypoint_path`, `name`, `verify_jwt: true`; `file`), with
   a token of the owner's. The owner asked for it to be deployed from a session (2026-12-07).
   **Not deployed yet as of 0.15.77**: the token in the website repo's instructions was refused
-  ("Invalid access token") and the session could not take a new one; and `MODEL` is empty until
-  the owner gives Astra's exact API name (he chose to type it). Until both, the AI buttons say
-  the AI could not be reached and nothing else changes. Do not guess the model name.
+  ("Invalid access token") and the session could not take a new one. `MODEL` is
+  `gpt-6.2-astra`, the model ID the owner read off his OpenAI page (2026-12-07); it is a
+  reasoning model, so the function sends no temperature and leaves room in
+  `max_completion_tokens` for its thinking. Until it is deployed the AI buttons say the AI
+  could not be reached and nothing else changes.
 - The mock: `/__fn/esosave-ai` (calls kept at `/__fn_ai`; `control.aiDown`, `aiQuestions`,
   `aiRead`), and the table `esosave_run_checks`.
 
