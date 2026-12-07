@@ -468,12 +468,16 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
 - Deploying the function: the Management API, `POST /v1/projects/<ref>/functions/deploy?slug=esosave-ai`
   (multipart: `metadata` JSON with `entrypoint_path`, `name`, `verify_jwt: true`; `file`), with
   a token of the owner's. The owner asked for it to be deployed from a session (2026-12-07).
-  **Not deployed yet as of 0.15.77**: the token in the website repo's instructions was refused
-  ("Invalid access token") and the session could not take a new one. `MODEL` is
-  `gpt-6.2-astra`, the model ID the owner read off his OpenAI page (2026-12-07); it is a
-  reasoning model, so the function sends no temperature and leaves room in
-  `max_completion_tokens` for its thinking. Until it is deployed the AI buttons say the AI
-  could not be reached and nothing else changes.
+  **Deployed 2026-12-07** (the token is a network secret for `api.supabase.com` on the owner's
+  cloud environment; a session there sends any placeholder bearer and the proxy puts the real
+  one in; the first deploy call can answer 502, the second went through). `MODEL` is
+  `gpt-6.2-astra`, the model ID the owner read off his OpenAI page; it is a reasoning model, so
+  the function sends no temperature and leaves room in `max_completion_tokens` for its
+  thinking. After any change to the function file, deploy it again and run a made-up call
+  through it (never a real patient's). Tried live that day with a made-up fall and three
+  made-up papers: questions about 10 s, narrative about 11 s, check about 15 s, each paper 5 to
+  7 s; the narrative kept to the headings and invented nothing; the check is given the crew's
+  answers to the AI's questions too (0.15.78), since without them it called them unsupported.
 - The mock: `/__fn/esosave-ai` (calls kept at `/__fn_ai`; `control.aiDown`, `aiQuestions`,
   `aiRead`), and the table `esosave_run_checks`.
 

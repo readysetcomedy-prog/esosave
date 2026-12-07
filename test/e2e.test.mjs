@@ -4119,6 +4119,7 @@ test('Quick PCR, the AI: it asks what is missing with answers to tap, writes the
   assert.ok(!JSON.stringify(row).includes('PATIENT'), 'no name in it');
   const chk = (await calls()).find(c => c.phase === 'check');
   assert.match(chk.narrative, /^D: Stand-in/); assert.ok(!chk.summary.includes('PATIENT'));
+  assert.deepEqual(chk.answers.map(a => a.answer), ['In a chair', 'Family signed; daughter Ann Smith'], 'what the crew told the AI goes to the check too: it is documented');
   // sent: the narrative is on ESO, and the billers' copy says the run went
   await twClick('.tophead [data-qact=send]');
   await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked first' });

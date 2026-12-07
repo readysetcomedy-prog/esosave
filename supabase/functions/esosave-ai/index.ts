@@ -80,7 +80,7 @@ TRUTH:
 - If the summary has nothing at all for a section, write its heading followed by "Not documented." so the crew sees the gap. Do not pad.
 - The crew's notes may be rough, spoken or misspelled: use their meaning, in clean sentences.`;
 
-const CHECK = `You are a QA reviewer for an Illinois ambulance service, checking a Patient Care Report before it is locked and billed. You are given the crew's summary of the run and, when written, the narrative. Judge each item below against what is actually documented.
+const CHECK = `You are a QA reviewer for an Illinois ambulance service, checking a Patient Care Report before it is locked and billed. You are given the crew's summary of the run, the crew's answers to follow-up questions when there are any, and, when written, the narrative. Judge each item below against what is actually documented. The crew's answers to follow-up questions ARE documentation: a statement in the narrative that rests on one of them is supported. Signatures are captured in the charting system itself, so the absence of a signature page among the attached paperwork is not a problem.
 
 ${DCHARTMS}
 

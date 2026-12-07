@@ -6052,7 +6052,7 @@
     L.push('', '--- WHAT HAPPENED IN EACH PART OF THE CALL, IN THE CREW\'S OWN WORDS (rough notes: use their meaning) ---');
     for (const { q } of quickAll()) { if (!(q.ai || q.id === 'note' || q.id === 'necessity')) continue; const v = quickAnswered(q); if (v) add(qText(q).replace(/^AI narrative: /, ''), v); }
     const att = (attIndex[qk.recordId] || []).map(d => d.type);
-    L.push('', '--- PAPERWORK ATTACHED ---', att.length ? att.join(', ') : '(none)');
+    L.push('', '--- PAPERWORK ATTACHED AS PICTURES FROM THIS FORM (signatures are taken in ESO itself and are not listed here) ---', att.length ? att.join(', ') : '(none)');
     if (qk.ai && qk.ai.docs && qk.ai.docs.length) { L.push('', '--- WHAT THE PAPERWORK SAYS ---'); for (const d of qk.ai.docs) add(d.type, d.says); }
     return L.join('\n').slice(0, 58000);
   }
@@ -6201,7 +6201,7 @@
       else put('paperwork', types.length ? 'pass' : 'na', types.length ? `Attached: ${types.join(', ')}.` : 'Nothing attached from this form.'); }
     const f = quickField('NARRATIVETEXT'), narrative = f && ed.fields[f.a] ? String(ed.fields[f.a].v || '') : '';
     put('narrative', norm(narrative) ? 'pass' : 'fix', norm(narrative) ? (/^D:/.test(narrative.trim()) ? 'Written, in D-CHART-MS.' : 'Written, but not under the D: A: C: H: A: Rx: T: M: S: headings.') : 'No narrative yet.');
-    try { const r = await aiCall('check', { summary: aiSummary(), narrative }); for (const c of (r.checks || [])) if (AI_CHECKS[c.key] && ['pass', 'fix', 'na'].includes(c.status)) put(c.key, c.status, String(c.reason || '')); }
+    try { const r = await aiCall('check', { summary: aiSummary(), narrative, answers: aiAnswers() }); /* what the crew told the AI is documented too */ for (const c of (r.checks || [])) if (AI_CHECKS[c.key] && ['pass', 'fix', 'na'].includes(c.status)) put(c.key, c.status, String(c.reason || '')); }
     catch (e) { ai.checkError = `The AI's part of the check did not come back (${e.message}): what is listed is what could be checked here.`; }
     ai.busy = null; if (!aiMine(qk)) return;
     ai.checks = out; ai.checkedAt = Date.now(); ai.run = qk.incident || ''; ai.entry = entry;

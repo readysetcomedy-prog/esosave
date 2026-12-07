@@ -139,7 +139,8 @@ to bad signal or a hung page.
     log, what ESO's own validation still wants, the paperwork (a PCS on a transfer), the
     narrative, and the AI's own reading of the chief complaint, history, assessment,
     treatments, transport and hand-over, medical necessity, signatures, transfer or discharge
-    details and whether the narrative agrees with the run. Each line is ✓, ! with what to fix,
+    details and whether the narrative agrees with the run (it is given the crew's answers to
+    the AI's questions too, 0.15.78: they are documentation). Each line is ✓, ! with what to fix,
     or – where it does not apply. The list is kept for the billers, one row a run by run
     number, in the website's table `esosave_run_checks` (no name in it), and marked sent when
     the run goes to ESO.
@@ -728,9 +729,12 @@ Not yet verified on the real ESO, and the first things to watch on a real call:
 4. **Signature pad snapshots** find the label by looking near the canvas. On ESO the label text may
    need tuning; the image is captured regardless.
 
-6. **The AI** (0.15.77) is tested against a stand-in of the function, not against OpenAI: the
-   questions it asks, the quality of the narrative, the check's judgment and how well it reads
-   real paperwork are all still to be seen on real calls. The first things to look at: that a
+6. **The AI** (0.15.77; the function is live since 2026-12-07 on `gpt-6.2-astra`). The suite
+   tests it against a stand-in of the function. The live function was tried once with a made-up
+   fall and three made-up papers and did what it should (a narrative under the headings with
+   nothing invented; the planted faults of the PCS found; every printed vital read). It has not
+   seen a real call or a real photographed paper yet: the questions it asks, the quality of the
+   narrative, the check's judgment and how well it reads real paperwork are still to be seen. The first things to look at: that a
    narrative reads well and invents nothing, that a real facesheet, PCS and monitor printout
    put in the right values (check every one against the paper at first), and how long each
    takes on the tablet's signal.
