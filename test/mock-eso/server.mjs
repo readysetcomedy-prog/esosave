@@ -325,7 +325,7 @@ export function createMockEso() {
     'narrative.otherFactors.barriersToCareIds': F('BARRIERSTOCAREIDS', 'multiselect', 'Barriers to Care', 'SL.BARRIERSTOCARE'),
     'narrative.otherFactors.alcoholDrugUsageIds': F('ALCOHOLDRUGUSAGEIDS', 'multiselect', 'Alcohol/Drugs', 'SL.ALCOHOLDRUGUSAGE'),
     'narrative.narrativeTimes.lastKnownWellPertinentNegativeID': F('LASTKNOWNWELLPERTINENTNEGATIVEID', 'pertinentNegative', 'UTO', 'SL.PERTINENTNEGATIVEFORTIMES'),
-    'narrative.narrative.narrativeText': F('NARRATIVETEXT', 'string', 'Narrative'),
+    'narrative.narrative.chiefNarrative': F('CHIEFNARRATIVE', 'string', 'Narrative'),
     'narrative.patientComplaint.chiefComplaint': F('CHIEFCOMPLAINT', 'string', 'Chief Complaint'),
     'narrative.patientComplaint.chiefComplaintDuration': F('CHIEFCOMPLAINTDURATION', 'integer', 'Duration of Chief Complaint'),
     'narrative.patientComplaint.chiefTimeUnitsOfComplaintDuration': F('CHIEFTIMEUNITSOFCOMPLAINTDURATION', 'singleselect', 'Unit', 'SL.TIMEUNITSCHIEFCOMPLAINT'),
@@ -583,7 +583,6 @@ export function createMockEso() {
         if (b.phase === 'read') { // a piece of paperwork: what a test says it holds, else a plain one of its kind
           const given = control.aiRead && control.aiRead[b.kind];
           const plain = { facesheet: { patient: { last: 'DOE', first: 'JANE', middle: 'Q', dob: '03/14/1952', sex: 'Female', address: '812 N 3rd St', city: 'Beecher City, IL 62414', ssn: 'XXX-XX-1234' }, guarantor: {}, primary: { company: 'Medicare' }, secondary: {}, unreadable: ['the work phone'] },
-            pcs: { isPcs: true, patientName: 'JOHN ROE', reasons: ((b.lists || {}).reasons || []).slice(0, 2).map(r => r[0]), otherReasons: '', says: 'Bed confined; needs monitoring on the way.', signed: true, signerName: 'Pat Lee', signerCredential: 'RN', dateSigned: '', problems: ['The date signed is missing.'] },
             strip: { vitals: [{ time: '14:22', hr: '88', sys: '142', dia: '90', spo2: '96' }, { time: '', hr: '90' }], ekg: [{ time: '14:22', type: '', rhythm: [], notes: 'Sinus rhythm, rate 88' }], unreadable: [] } }[b.kind];
           const ok = Array.isArray(b.pages) && b.pages.length && b.pages.every(p => /^data:(image\/jpeg|application\/pdf);base64,/.test(p));
           return ok && plain ? send(200, { ok: true, kind: b.kind, data: given || plain }) : send(400, { error: 'no pages' });
@@ -595,6 +594,16 @@ export function createMockEso() {
         return send(400, { error: 'unknown phase' });
       }
       if (path === '/__fn_ai') return send(200, control.aiCalls || []);
+      // the website's own PCS reader (its function validate-pcs): given the page, it answers with what the form ticks and what is wrong with it
+      if (path === '/__fn/validate-pcs' && req.method === 'POST') {
+        const b = JSON.parse(body || '{}'); control.pcsCalls = control.pcsCalls || []; control.pcsCalls.push(b);
+        if (req.headers.apikey !== 'test-anon') return send(401, { message: 'No API key found in request' });
+        if (control.aiDown) return send(500, { error: 'Google Cloud Document AI credentials not configured' });
+        if (!/^data:(image\/jpeg|application\/pdf);base64,/.test(b.imageUrl || '')) return send(400, { error: 'imageUrl or storagePath required' });
+        return send(200, { success: true, data: control.pcsRead || { is_complete: false, errors: ['Date Signed is blank.'], warnings: ['BLS transport with #9 Specialized Monitoring — verify this type of monitoring is within BLS protocol for your region.'], patient_name: 'JOHN ROE', transport_type: 'BLS',
+          medical_necessity_reasons: ['Bed confined', 'Oxygen', 'Dementia/Alzheimers', 'Stairs/lifting: three steps at the door'], medical_necessity_summary: 'Patient bed confined, oxygen.', has_physician_signature: true, ordering_physician_name: 'Dr. Lee', originating_facility: 'Mercy General', destination_facility: 'Sunny Acres', _raw_reading: {} } });
+      }
+      if (path === '/__fn_pcs') return send(200, control.pcsCalls || []);
       if (path === '/__db_seed' && req.method === 'POST') { const b = JSON.parse(body || '{}'); dbTables[b.table] = b.rows || []; return send(200, { ok: true }); }
       // the agency's tables, read the way Supabase's REST answers: ?col=eq.v, ?col=in.(a,b)
       { const m = /^\/__db\/(call_log_entries|users|ambulances|biller_row_highlights|biller_highlight_history|incomplete_run_status|form_submissions|esosave_run_checks)$/.exec(path);

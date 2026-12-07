@@ -128,6 +128,13 @@ to bad signal or a hung page.
   - **It asks what is missing.** On the review, **Write the narrative with AI** first has the AI
     read the run for what a complete, payable narrative still needs, and ask for it: up to six
     questions, each with answers to tap (several, or typed). Nothing already answered is asked.
+  - **Where it starts:** the **Narrative** card at the bottom of Review & Send has the button
+    **Write the narrative with AI**. Nothing has to be done first: no narrative, no minimum of
+    answers (the more of the form is filled, the better it writes). It is there when the AI is
+    on for the person and "I am not using the AI generator" is not ticked. **Until 0.15.80 that
+    card never showed on real ESO** (ESO's narrative field is `chiefNarrative`, ref
+    `CHIEFNARRATIVE`; the form looked for a name only the test stand-in had), so neither the
+    box nor the button could be seen, and ESO's "Narrative: Required" was left standing.
   - **It writes the narrative**, D-CHART-MS, under the literal headings `D:` `A:` `C:` `H:`
     `A:` `Rx:` `T:` `M:` `S:` as the agency teaches them, as prose that reads as an account of
     the call: it does not recite the chart ("vitals obtained as listed", and only what matters
@@ -149,10 +156,18 @@ to bad signal or a hung page.
     middle name, SSN and phones ride with the next send). A **Physician Certification** picks
     the reasons for the ambulance it ticks, which become ESO's Justification for Transfer, and
     says **what is wrong with it** (not signed, no printed name or credentials, no date, bed
-    confined without all three conditions, made out to someone else). A **monitor printout**
+    confined without all three conditions, made out to someone else). Since 0.15.80 a PCS is
+    read by **the website's own PCS reader** (its `validate-pcs`: the form's boxes and the
+    website's rules), not by a prompt of ESO Save's, so the two always agree and a rule is
+    changed in one place; it reads the form's one page. Its reasons **wait for the call to be a
+    transfer**: with the kind of call not picked, or picked as something else, the report says
+    so ("marked as 911 call, which is not a transfer...") and says exactly what will go in, and
+    it goes in by itself as soon as the call is marked a transfer that was transported. A **monitor printout**
     adds its vitals as entries at their printed times, with what the monitor itself printed of
     the ECG; a value with no printed time is not entered, and the waveform is never
-    interpreted. Each paper gets a report on the Attachments page: **Put on the form**,
+    interpreted. A paper in the list is **tapped to see it large** (every page as wide as the
+    screen; a tap on a page for its full size). One that has gone to ESO says it must be
+    deleted in ESO's own Attachments now. Each paper gets a report on the Attachments page: **Put on the form**,
     **Wrong with this paperwork**, **Could not be put in**.
   What goes to the AI for the questions, the narrative and the check is the run in words
   without the patient's name, date of birth, address, zip, phone or SSN (the age is worked out

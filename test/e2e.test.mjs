@@ -1961,7 +1961,7 @@ test('templates: made from ESO\'s own field catalog, saved under the person\'s i
   assert.match(await tw(rowSel('narrative.narrativeTimes.lastKnownWellPertinentNegativeID') + ' .fl'), /Last Known Well · UTO/);
   await pick('narrative.narrativeTimes.lastKnownWellPertinentNegativeID', 'Unable to Obtain');
   await pick('narrative.clinicalImpression.primaryImpressionId', 'Chest Pain');
-  await twType(rowSel('narrative.narrative.narrativeText') + ' [data-in]', 'Unit {unit} responded to {incident} on {date}. Pt c/o chest pain. Pt is ____ y/o.');
+  await twType(rowSel('narrative.narrative.chiefNarrative') + ' [data-in]', 'Unit {unit} responded to {incident} on {date}. Pt c/o chest pain. Pt is ____ y/o.');
   assert.match(await tw('.pages'), /Incident4/);
   await twClick('[data-act=save]');
   await waitFor(async () => (await tplDb()).templates.length === 1, { label: 'saved to the table' });
@@ -1983,8 +1983,8 @@ test('templates: made from ESO\'s own field catalog, saved under the person\'s i
   assert.match(await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox').textContent), /replaced/);
   await T.page.evaluate(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.askbox button')).find(b => /Yes, fill it/.test(b.textContent)).click());
   const tree = async () => (await T.record(id)).tree;
-  await waitFor(async () => { const t = await tree(); return /Pt c\/o chest pain/.test(t.narrative?.narrative?.narrativeText || '') && t.incident?.response?.runTypeId === 326; }, { label: 'filled', timeout: 30000 });
-  assert.equal((await tree()).narrative.narrative.narrativeText, `Unit  responded to ${inc} on ${new Date().toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })}. Pt c/o chest pain. Pt is ____ y/o.`, 'the blanks the run knows are filled, the rest left for the medic');
+  await waitFor(async () => { const t = await tree(); return /Pt c\/o chest pain/.test(t.narrative?.narrative?.chiefNarrative || '') && t.incident?.response?.runTypeId === 326; }, { label: 'filled', timeout: 30000 });
+  assert.equal((await tree()).narrative.narrative.chiefNarrative, `Unit  responded to ${inc} on ${new Date().toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })}. Pt c/o chest pain. Pt is ____ y/o.`, 'the blanks the run knows are filled, the rest left for the medic');
   await waitFor(() => T.page.evaluate(() => /Filled from "Chest pain"/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '')), { label: 'the notice', timeout: 15000 });
   const t = await tree();
   assert.equal(t.incident.response.priorityId, 330);
@@ -2025,7 +2025,7 @@ test('templates: a field ESO refuses is left out and named to the medic; everyth
     await waitFor(async () => /Fill this run from "Chest pain"/.test(await T.page.evaluate(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox') || {}).textContent || '')), { label: 'question' });
     await T.page.evaluate(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.askbox button')).find(b => /Yes, fill it/.test(b.textContent)).click());
     const tree = async () => (await T.record(id)).tree;
-    await waitFor(async () => { const t = await tree(); return /Pt c\/o chest pain/.test(t.narrative?.narrative?.narrativeText || '') && t.incident?.response?.priorityId === 330; }, { label: 'the rest filled', timeout: 30000 });
+    await waitFor(async () => { const t = await tree(); return /Pt c\/o chest pain/.test(t.narrative?.narrative?.chiefNarrative || '') && t.incident?.response?.priorityId === 330; }, { label: 'the rest filled', timeout: 30000 });
     await waitFor(() => dialogs.length, { label: 'the medic is told' });
     assert.match(dialogs[0], /ESO would not take 1 thing from "Chest pain"[\s\S]*Run Type \(incident tab\): HTTP 400: Rejected value 326[\s\S]*Everything else went in/);
     const t = await tree();
@@ -2094,8 +2094,8 @@ test('templates: shared to everyone or to named people show up for them, named a
   assert.equal(await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-name]').value), 'Chest pain (copy 2)');
   assert.equal(await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin input[name=share]:checked').value), 'private');
   await twClick('[data-page=narrative]');
-  await waitFor(() => T.page.evaluate((s) => !!document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + s), rowSel('narrative.narrative.narrativeText')), { label: 'the copied narrative' });
-  assert.match(await T.page.evaluate((s) => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + s + ' [data-in]').value, rowSel('narrative.narrative.narrativeText')), /chest pain/, 'the copy carries everything the original had');
+  await waitFor(() => T.page.evaluate((s) => !!document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + s), rowSel('narrative.narrative.chiefNarrative')), { label: 'the copied narrative' });
+  assert.match(await T.page.evaluate((s) => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + s + ' [data-in]').value, rowSel('narrative.narrative.chiefNarrative')), /chest pain/, 'the copy carries everything the original had');
   await twClick('[data-act=save]');
   await waitFor(async () => (await tplDb()).templates.some(x => x.owner_id === 'person-j' && x.name === 'Chest pain (copy 2)' && x.share === 'private'), { label: 'her second copy' });
   await waitFor(() => tw('[data-act=new]'), { label: 'list' });
@@ -2657,10 +2657,10 @@ test('Make a Template: a run\'s chart becomes a template of one\'s own with a de
     window.app.add('patient', `patient.patientMedicalHistories.['${h}']`, { itemId: 1337168 }, 'fieldGroup');
     window.app.add('vitals', `vitals.vitalSigns.['${v}']`, { vitalSignDateTime: '09/15/2026 14:12:35' });
     window.app.edit('vitals', `vitals.vitalSigns.['${v}'].pulse.pulseRate`, '88');
-    window.app.edit('narrative', 'narrative.narrative.narrativeText', 'Found sitting upright.');
+    window.app.edit('narrative', 'narrative.narrative.chiefNarrative', 'Found sitting upright.');
     window.app.edit('narrative', 'narrative.narrativeTimes.lastKnownWell', '09/15/2026 13:00:00', 'datetime');
   }, [vk, hk]);
-  await waitFor(async () => (await T.record(id)).tree.narrative?.narrative?.narrativeText === 'Found sitting upright.', { label: 'charted' });
+  await waitFor(async () => (await T.record(id)).tree.narrative?.narrative?.chiefNarrative === 'Found sitting upright.', { label: 'charted' });
   await openRunCard(id);
   assert.equal(await runBtn(id, 'mktpl'), 'Make a Template');
   await runClick(id, 'mktpl');
@@ -2670,7 +2670,7 @@ test('Make a Template: a run\'s chart becomes a template of one\'s own with a de
   assert.match(await tw('[data-tplwarn]'), /in as much detail as you can/);
   assert.ok(await twHas(rowSel('incident.response.runTypeId') + '.on'), 'a pick on the run is ticked');
   await twClick('[data-page=narrative]');
-  assert.ok(await twHas(rowSel('narrative.narrative.narrativeText') + '.on'), 'the narrative text');
+  assert.ok(await twHas(rowSel('narrative.narrative.chiefNarrative') + '.on'), 'the narrative text');
   assert.ok(!(await twHas(rowSel('narrative.narrativeTimes.lastKnownWell') + '.on')), 'a time is the call\'s own');
   await twClick('[data-page=patient]');
   assert.ok(!(await twHas(rowSel('patient.demographics.weight') + '.on')), 'the weight is not ticked');
@@ -2679,15 +2679,15 @@ test('Make a Template: a run\'s chart becomes a template of one\'s own with a de
   assert.equal(await shEval((s) => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + s + ' [data-in]').value, rowSel('0|pulse.pulseRate')), '88', 'the vital');
   // the medic takes the narrative out, names and describes it, and saves
   await twClick('[data-page=narrative]');
-  await twClick(rowSel('narrative.narrative.narrativeText') + ' [data-sel]');
+  await twClick(rowSel('narrative.narrative.chiefNarrative') + ' [data-sel]');
   await twType('[data-name]', 'Sitting upright');
   await twType('[data-desc]', 'Stable adult found sitting; not for trauma.');
   await twClick('[data-act=save]');
   const saved = await waitFor(async () => (await tplDb()).templates.find(t => t.name === 'Sitting upright'), { label: 'saved' });
   assert.equal(saved.body.desc, 'Stable adult found sitting; not for trauma.');
   assert.equal(saved.body.from.record, id);
-  assert.deepEqual(saved.body.from.xf, ['narrative.narrative.narrativeText'], 'what was taken out is remembered');
-  assert.ok(saved.body.fields['incident.response.runTypeId'] && !saved.body.fields['narrative.narrative.narrativeText']);
+  assert.deepEqual(saved.body.from.xf, ['narrative.narrative.chiefNarrative'], 'what was taken out is remembered');
+  assert.ok(saved.body.fields['incident.response.runTypeId'] && !saved.body.fields['narrative.narrative.chiefNarrative']);
   assert.deepEqual(saved.body.items.map(i => i.kind).sort(), ['history', 'vital']);
   assert.ok(!JSON.stringify(saved.body).includes('Doe'), 'never the patient\'s name');
   await waitFor(async () => /Stable adult found sitting/.test((await tw('.tpl .desc')) || ''), { label: 'the description shows in the list' });
@@ -2704,7 +2704,7 @@ test('Make a Template: a run\'s chart becomes a template of one\'s own with a de
   await twClick('[data-act=save]');
   const again = await waitFor(async () => { const t = (await tplDb()).templates.find(x => x.name === 'Sitting upright'); return t && t.body.fields['incident.response.priorityId'] ? t : null; }, { label: 'updated' });
   assert.equal(again.id, saved.id, 'the same template');
-  assert.ok(!again.body.fields['narrative.narrative.narrativeText'], 'what was taken out stayed out');
+  assert.ok(!again.body.fields['narrative.narrative.chiefNarrative'], 'what was taken out stayed out');
   assert.equal(again.body.items.length, 2, 'the entries were not added twice');
   assert.equal(again.body.desc, 'Stable adult found sitting; not for trauma.');
   await waitFor(() => twHas('[data-act=close]'), { label: 'the window, after the save' });
@@ -3276,8 +3276,8 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('[data-q="aiOff"] [data-qcheck]');
   await waitFor(async () => (await twHas(aq('scene', '[data-plk="family"].on'))), { label: 'and back, with what was picked' });
   await twType('.qq[data-q="note"] [data-qtext]', 'Family rode along.');
-  await twType(rowSel('narrative.narrative.narrativeText') + ' [data-in]', 'Quick narrative for {incident}.');
-  const d1 = await waitFor(async () => { const d = await draft(); return d && d.ans.note === 'Family rode along.' && d.fields['narrative.narrative.narrativeText'] ? d : null; }, { label: 'draft kept' });
+  await twType(rowSel('narrative.narrative.chiefNarrative') + ' [data-in]', 'Quick narrative for {incident}.');
+  const d1 = await waitFor(async () => { const d = await draft(); return d && d.ans.note === 'Family rode along.' && d.fields['narrative.narrative.chiefNarrative'] ? d : null; }, { label: 'draft kept' });
   assert.ok(d1.facts.some(f => f.q === 'How did the call end?' && f.a === 'Transported BLS'));
   assert.ok(!d1.facts.some(f => /JANE|DOE|1952/.test(f.a)) && d1.facts.some(f => f.q === 'Weight' && f.a === '180 lb'), 'who the patient is stays out of the facts kept for the narrative');
   assert.ok(d1.facts.some(f => f.q === 'Who did what on this call?' && f.a === 'TEST, MEDIC: Lead Trans'));
@@ -3293,7 +3293,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked first' });
   await askChoose('Yes, send it');
   const inc = (await T.record(id)).incidentNumber;
-  await waitFor(async () => (await T.record(id)).tree.narrative?.narrative?.narrativeText === `Quick narrative for ${inc}.`, { label: 'written to ESO' });
+  await waitFor(async () => (await T.record(id)).tree.narrative?.narrative?.chiefNarrative === `Quick narrative for ${inc}.`, { label: 'written to ESO' });
   const rec = await T.record(id);
   assert.equal(rec.tree.incident.response.runTypeId, 326);
   assert.equal(rec.tree.incident.response.priorityId, 331);
@@ -3563,7 +3563,8 @@ test('Quick PCR: the camera is in the form. A page is photographed, straightened
   assert.equal(await tw('.qhead [data-qact=att]'), '📷 Attach (3)');
   await twClick('[data-qact=att]');
   await waitFor(() => twHas('[data-atttypes]'), { label: 'the Attachments page' });
-  assert.match(await tw('.body'), /Med List2 pages · on the run · sent \d\d:\d\d/);
+  assert.match(await tw('.body'), /Med List2 pages · on the run · sent \d\d:\d\dIt is on the run in ESO now and cannot be taken back from here: to delete it, delete it in ESO's own Attachments\./, 'sent: where it is deleted now is said');
+  assert.ok(!(await twHas('[data-attdel]')), 'and there is no Remove for it');
   await twClick('[data-attfrom=camera]');
   await shoot(() => twClick('[data-atttype="Monitor Printout"]'), pagePng);
   await waitFor(() => twHas('[data-att=keep]'), { label: 'a printout' }); await twClick('[data-att=keep]');
@@ -4114,7 +4115,7 @@ test('Quick PCR, the AI: it asks what is missing with answers to tap, writes the
   const wrote = (await calls()).find(c => c.phase === 'generate');
   assert.deepEqual(wrote.answers, [{ question: 'Where was the patient when you arrived?', answer: 'In a chair' }, { question: 'Who signed, and if not the patient, why?', answer: 'Family signed; daughter Ann Smith' }]);
   assert.ok(!wrote.summary.includes('PATIENT'));
-  const f = (await draft()).fields['narrative.narrative.narrativeText'];
+  const f = (await draft()).fields['narrative.narrative.chiefNarrative'];
   assert.match(f.v, /^D: Stand-in/, 'it is the form\'s narrative now, and goes with the send');
   // the check: what is known here and what the AI judges, one list; kept for the billers by run number
   await twClick('[data-aicheck] [data-ai=check]');
@@ -4134,13 +4135,13 @@ test('Quick PCR, the AI: it asks what is missing with answers to tap, writes the
   await twClick('.tophead [data-qact=send]');
   await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked first' });
   await askChoose('Yes, send it');
-  await waitFor(async () => /^D: Stand-in/.test((await T.record(id)).tree.narrative?.narrative?.narrativeText || ''), { label: 'the narrative on ESO', timeout: 40000 });
+  await waitFor(async () => /^D: Stand-in/.test((await T.record(id)).tree.narrative?.narrative?.chiefNarrative || ''), { label: 'the narrative on ESO', timeout: 40000 });
   await waitFor(async () => ((await table('esosave_run_checks'))[0] || {}).sent_to_eso === true, { label: 'the billers\' copy says it was sent', timeout: 40000 });
   assert.equal((await table('esosave_run_checks')).length, 1, 'one row a run');
 });
 
-test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts it on the form: a PCS gives the reasons for the ambulance (ESO\'s Justification for Transfer) and what is wrong with it, a facesheet the patient, a monitor printout its vitals at their printed times; each says what it put in and what it could not', async () => {
-  await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0', aiCalls: [], aiDown: false, aiRead: null });
+test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts it on the form: a PCS, read by the website\'s own reader, gives the reasons for the ambulance (ESO\'s Justification for Transfer, held until the call is a transfer) and what is wrong with it, a facesheet the patient, a monitor printout its vitals at their printed times; each says what it put in and what it could not', async () => {
+  await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0', aiCalls: [], pcsCalls: [], pcsRead: null, aiDown: false, aiRead: null });
   const calls = () => fetch(T.base + '/__fn_ai').then(r => r.json());
   const id = await freshRun();
   await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'owner on the card' });
@@ -4159,17 +4160,33 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   await waitFor(() => twHas('[data-attfrom=file]'), { label: 'the attachments' });
   await twClick('[data-attfrom=file]');
   await waitFor(() => twHas('.bub.on[data-attfrom=file]'), { label: 'from a file' });
-  // ---- the PCS: its reasons go onto the form (and so to ESO's Justification for Transfer); what is wrong with it is said
+  // ---- the PCS is read by the website's own reader (validate-pcs): its rules say what is wrong with it. Its reasons wait for
+  // the call to be a transfer: marked as something else, the report says so and says what will go in once it is marked right
+  const kindOfCall = async (v) => { await twClick('[data-qact=unatt]'); await waitFor(() => twHas('.pages [data-step="0"]'), { label: 'the form' }); await twClick('.pages [data-step="0"]');
+    await waitFor(() => twHas(`.qq[data-q="type"] [data-qv="${v}"]`), { label: 'the kind of call' }); await twClick(`.qq[data-q="type"] [data-qv="${v}"]`);
+    await waitFor(async () => (await draft()).ans.type === v, { label: 'marked ' + v }); await twClick('.qhead [data-qact=att]'); await waitFor(() => twHas('[data-atttypes]'), { label: 'the attachments again' }); };
+  await kindOfCall('911');
   await attach('Physician Certification');
-  const pcs = await waitFor(() => report('Physician Certification'), { label: 'the PCS, read' });
-  const sent = (await calls()).find(c => c.phase === 'read' && c.kind === 'pcs');
-  assert.ok(sent.pages.length === 1 && /^data:image\/jpeg;base64,/.test(sent.pages[0]) && sent.lists.reasons.length >= 13 && sent.lists.reasons.every(r => r.length === 2 && !/\*\*/.test(r[1])) && !sent.summary, 'the page and the reasons to look for; no summary of the run');
-  const two = sent.lists.reasons.slice(0, 2).map(r => r[0]);
-  const d1 = await draft();
-  assert.deepEqual(two.filter(k => !d1.ans.necessity.p.includes(k)), [], 'the reasons the PCS ticks are picked');
+  const held = await waitFor(() => report('Physician Certification'), { label: 'the PCS, read' });
+  const asked = await fetch(T.base + '/__fn_pcs').then(r => r.json());
+  assert.ok(asked.length === 1 && /^data:image\/jpeg;base64,/.test(asked[0].imageUrl), 'the page went to the website\'s own PCS reader');
+  assert.ok(!(await calls()).some(c => c.kind === 'pcs'), 'and not to the AI');
+  const goes = 'this goes in as the ambulance necessity, and to ESO as the Justification for Transfer: Bed confined, Oxygen, Stairs/lifting, One-on-one supervision: dementia/Alzheimer\'s; Stairs/lifting: three steps at the door';
+  assert.deepEqual(held.wrong, ['This call is marked as "911 call", which is not a transfer, and a PCS goes with a transfer. If the kind of call is marked wrong, change it on the first tab.', 'It is made out to JOHN ROE, not the patient on this form.', 'Date Signed is blank.', 'Check: BLS transport with #9 Specialized Monitoring — verify this type of monitoring is within BLS protocol for your region.'], 'marked wrong is said first, then what the website\'s rules find wrong with the form');
+  assert.deepEqual([held.put, held.not], [[], ['Once the call is marked as a transfer, ' + goes]], 'nothing put in yet, and what will be');
+  assert.match(await tw('[data-aidoc] [data-ainot]'), /^Not put in yet/);
+  // a paper is tapped to see it large
+  await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-attthumb]').click());
+  await waitFor(() => shEval(() => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('[data-attview] canvas[data-attpage]'); return !!c && c.width > 0; }), { label: 'the page, large' });
+  await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-attview] [data-attviewclose]').click());
+  assert.ok(!(await shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('[data-attview]'))), 'closed');
+  // marked right: it goes in by itself, and the report says so
+  await kindOfCall('h2h');
+  const d1 = await waitFor(async () => { const d = await draft(), n = d.ans.necessity || {}; return ['bed', 'oxygen', 'stairs'].every(k => (n.p || []).includes(k)) && /three steps at the door/.test(n.t || '') ? d : null; }, { label: 'the reasons the PCS ticks are picked' });
   assert.deepEqual(had.filter(k => !d1.ans.necessity.p.includes(k)), [], 'what the medic had picked stays');
-  assert.match(pcs.put[0], /^Ambulance necessity, from the PCS: /); assert.match(pcs.put[1], /^Justification for Transfer \(goes to ESO with Send\): /);
-  assert.deepEqual(pcs.wrong, ['It is made out to JOHN ROE, not the patient on this form.', 'The date signed is missing.'], 'what is wrong with it');
+  const pcs = await waitFor(async () => { const r = await report('Physician Certification'); return r && r.put.length ? r : null; }, { label: 'the report, now put in' });
+  assert.match(pcs.put[0], /^Ambulance necessity, from the PCS: Bed confined, Oxygen, Stairs\/lifting, /); assert.match(pcs.put[1], /^Justification for Transfer \(goes to ESO with Send\): /);
+  assert.deepEqual([pcs.wrong.length, pcs.wrong[0], pcs.not], [3, 'It is made out to JOHN ROE, not the patient on this form.', []], 'what is wrong with the form stays; the call is no longer marked wrong');
   // ---- the facesheet: the patient, put in (not asked)
   await attach('Facesheet');
   const fsr = await waitFor(() => report('Facesheet'), { label: 'the facesheet, read' });

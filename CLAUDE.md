@@ -455,6 +455,24 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   website's `esosave_run_checks` (`on_conflict=run_number`), and `quickSent` marks it
   `sent_to_eso`. **That table is the website's to make** (the prompt for the website's own AI
   is `docs/billers-check-prompt.md`); until it exists the write fails quietly.
+- **ESO's narrative field is `narrative.narrative.chiefNarrative`, ref `CHIEFNARRATIVE`**
+  (string, 32000; catalog of 2026-12-07). Until 0.15.80 the form's `narrative` question asked
+  for `NARRATIVETEXT`, a name only the mock had, so on real ESO the Narrative card (and the AI
+  button on it) was never drawn: the owner could not find where to start the AI. The mock has
+  the real name now. How ESO itself saves a narrative has never been recorded: the fill sends
+  an EDIT of that address as a string; watch the first real one.
+- **A PCS is read by the website's own function `validate-pcs`** (0.15.80; Google Document AI
+  over the HFS 2270's boxes, then the website's deterministic `validate`: its `errors` and
+  `warnings` are "Wrong with this paperwork", its `medical_necessity_reasons` labels are
+  mapped by `PCS_REASONS` to `NECESSITY.transfer` keys). It takes `{ imageUrl }` and a data
+  URL works. The owner's rule: that reader is the one to tweak, not a second set of rules
+  here. Only the first page goes (the next page of a packet is another form). The reasons are
+  kept as `doc.hold` and go in by `aiDocsSettle` (from `quickSettle`) once the call is a
+  transfer that was transported; `aiDocLines` words the report for the kind of call as it is
+  now. The live function's code can be read with the Management API
+  (`GET /functions/<slug>/body`), which is how its rules were learned.
+- `attShow` shows a paper large (canvases; a PDF opens in a new tab); a sent paper's pages are
+  no longer on the device, and its row says to delete it in ESO.
 - Paperwork (`aiReadDoc`, from `attKeep` and `attFiles` when the feature is on; the older
   on-device facesheet reader `attReadFacesheet` is the path when it is off). The owner's rule:
   **put it in, do not ask; then say what was put in and what could not be.** A facesheet's

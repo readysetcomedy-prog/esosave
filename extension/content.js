@@ -3489,6 +3489,20 @@
     if (said.length) alert(`ESO Save: left out:\n${said.map(x => '• ' + x).join('\n')}`);
     if (featureOn('ai')) { for (const d of kept) aiReadDoc(d); } else if (type === 'Facesheet' && urls.length) attReadFacesheet(urls[0]);
   }
+  // a paper, large: every page as wide as the screen, a tap on a page for its full size, to check it against the form
+  async function attShow(d) {
+    const qk = ed.quick, key = attKey(qk.recordId, d.id), pages = (await sget(key))[key] || [];
+    if (!pages.length) { askBox(d.sent ? 'On the run in ESO' : 'Not kept here', d.sent ? 'This one has gone to ESO and is no longer kept on this device. Open ESO\'s own Attachments to see it.' : 'Its pages are not on this device any more.', [['OK', null]]); return; }
+    if (d.pdf) { try { const u = URL.createObjectURL(dataBlob(pages[0])); window.open(u, '_blank'); setTimeout(() => URL.revokeObjectURL(u), 60000); } catch (e) { /* the browser would not open it */ } return; }
+    if (!shadow) return; const old = shadow.querySelector('[data-attview]'); if (old) old.remove();
+    const ov = document.createElement('div'); ov.dataset.attview = d.id;
+    ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.94);overflow:auto;-webkit-overflow-scrolling:touch;padding:56px 10px 14px;box-sizing:border-box;text-align:center';
+    ov.innerHTML = `<div style="position:fixed;top:8px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;color:#fff;font:700 16px system-ui,sans-serif;pointer-events:none"><span>${esc(d.type)} · ${pages.length} page${pages.length === 1 ? '' : 's'} · tap a page for full size</span><button type="button" data-attviewclose style="pointer-events:auto;border:0;border-radius:10px;background:#fff;color:#0f172a;font:700 16px system-ui,sans-serif;padding:10px 18px;cursor:pointer">Close</button></div>`;
+    ov.querySelector('[data-attviewclose]').addEventListener('click', () => ov.remove());
+    shadow.appendChild(ov);
+    for (const p of pages) { try { const c = await photoCanvas(dataBlob(p), 2600); if (!ov.isConnected) return; c.dataset.attpage = '1'; c.style.cssText = 'display:block;margin:0 auto 12px;max-width:100%;height:auto;background:#fff;border-radius:6px;cursor:zoom-in';
+      c.addEventListener('click', () => { const big = c.style.maxWidth === 'none'; c.style.maxWidth = big ? '100%' : 'none'; c.style.cursor = big ? 'zoom-in' : 'zoom-out'; }); ov.appendChild(c); } catch (e) { /* a page that will not draw is left out */ } }
+  }
   async function attRemove(id) {
     const qk = ed.quick; await attLoad();
     const list = attIndex[qk.recordId] || [], d = list.find(x => x.id === id); if (!d || d.sent || d.queued) return;
@@ -3648,7 +3662,7 @@
     const row = (d) => { const single = (DOC_TYPES.find(t => t[0] === d.type) || [])[1], open = !d.sent && !d.queued;
       return `<div class="attdoc" data-attdoc="${esc(d.id)}" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;border:1px solid ${d.failed ? '#dc2626' : '#cbd5e1'};border-radius:12px;padding:10px;margin:8px 0;background:#fff">
         <div data-attthumb="${esc(d.id)}" style="width:90px;min-height:60px;display:flex;align-items:center;justify-content:center;background:#f1f5f9;border-radius:8px;overflow:hidden"></div>
-        <div style="flex:1;min-width:160px"><b>${esc(d.type)}</b><div class="muted" data-attstate>${d.pdf ? `PDF · ${esc((d.names || [])[0] || '')}` : `${d.n} page${d.n === 1 ? '' : 's'}`} · ${esc(state(d))}</div></div>
+        <div style="flex:1;min-width:160px"><b>${esc(d.type)}</b><div class="muted" data-attstate>${d.pdf ? `PDF · ${esc((d.names || [])[0] || '')}` : `${d.n} page${d.n === 1 ? '' : 's'}`} · ${esc(state(d))}</div>${d.sent ? '<div class="muted" data-attsentnote style="margin-top:4px">It is on the run in ESO now and cannot be taken back from here: to delete it, delete it in ESO\'s own Attachments.</div>' : ''}</div>
         ${open && !single && !d.pdf && d.n < DOC_PAGES && !d.failed ? `<button type="button" class="bub" data-attpage="${esc(d.id)}" ${small}>＋ Add a page</button>` : ''}${open ? `<button type="button" class="bub more" data-attdel="${esc(d.id)}" ${small}>Remove</button>` : ''}</div>`; };
     const fs = qk.fsBusy ? '<div class="qq" data-fsbox><div class="qt">Reading the facesheet…</div></div>'
       : qk.fs ? `<div class="qq" data-fsbox><div class="qt">${qk.fs.lines.length ? 'Read from the facesheet' : 'The facesheet could not be read'}</div>
@@ -3688,6 +3702,7 @@
       draw();
     }
     W.querySelectorAll('[data-attthumb]').forEach(el => { const id = el.dataset.attthumb, d = attOf(qk.recordId).find(x => x.id === id); if (!d) return;
+      el.style.cursor = 'zoom-in'; el.title = 'Tap to see it large'; el.addEventListener('click', () => attShow(d));
       const put = (c) => { if (c && el.isConnected && !el.firstChild) { c.style.cssText = 'max-width:90px;max-height:110px;display:block'; el.appendChild(c); } };
       if (d.pdf) { el.textContent = 'PDF'; el.style.fontWeight = '700'; } else if (attThumbs.has(id)) put(attThumbs.get(id)); else if (!d.sent) attThumb(qk.recordId, d).then(put); else el.textContent = '✓'; });
     W.querySelectorAll('[data-attfrom]').forEach(b => b.addEventListener('click', () => { qk.attFrom = b.dataset.attfrom; renderEditor(); }));
@@ -3964,7 +3979,7 @@
       const locked = !quick && tplLocked(f.a); // a lock is on templates; what the medic enters for this run is theirs
       const shut = locked && !can('lockTemplates');
       const rule = prefix ? null : ruleFor(f.a); const unmet = rule && !ruleMet(rule, ed.fields);
-      const blanks = f.t === 'string' && /narrative/i.test(f.a) && /narrativeText|narrative$/i.test(f.a) ? '<div class="muted" style="font-weight:400">Leave blanks like ____ to fill on the run; {incident}, {unit}, {date} and {time} are filled in for you.</div>' : '';
+      const blanks = f.t === 'string' && /narrative/i.test(f.a) && /chiefNarrative|narrative$/i.test(f.a) ? '<div class="muted" style="font-weight:400">Leave blanks like ____ to fill on the run; {incident}, {unit}, {date} and {time} are filled in for you.</div>' : '';
       return `<div class="tf ${on ? 'on' : ''} ${shut ? 'shut' : ''}${quick && isNumeric(f) ? ' num' : ''}" data-key="${esc(key)}"><input type="checkbox" data-sel ${on ? 'checked' : ''} ${shut ? 'disabled' : ''}><div class="fl">${esc(pnTitle(f))}${quick && prefix && TREAT_UNITS[f.rel] && ed.items[Number(prefix)] && ed.items[Number(prefix)].kind === 'treatment' ? ` <span class="unit">${TREAT_UNITS[f.rel]}</span>` : ''}<div class="muted" style="font-weight:400">${esc(f.t === 'pertinentNegative' ? 'unable to obtain: the reason' : '')}${locked ? lockNote() : ''}${unmet ? `<div style="color:#b45309">Only on the run when ${esc(rule.why)}; left out until then.</div>` : ''}</div>${blanks}</div><div>${shut ? '' : inputFor(f, cur ? cur.v : null, key)}</div></div>`;
     };
     for (const [sec, fields] of secs) {
@@ -4777,7 +4792,7 @@
       { id: 'nar:ride', q: 'AI narrative: during transport', pl: () => NARR.ride, ai: true, need: true, keep: true, box: 'Describe any notable events…', show: (a) => aiOn(a) && qTransport(a) },
       { id: 'nar:drop', q: 'AI narrative: at drop-off', pl: () => NARR.drop, ai: true, need: true, keep: true, box: 'Describe any notable events…', show: (a) => aiOn(a) && qTransport(a) },
       { id: 'note', q: 'Anything else the narrative should say?', text: true },
-      { id: 'narrative', q: 'Narrative', field: 'NARRATIVETEXT' },
+      { id: 'narrative', q: 'Narrative', field: 'CHIEFNARRATIVE' },
     ] },
   ];
   const ADD_LABEL = { vital: 'Vital', treatment: 'Treatment / Med', assessment: 'Assessment', history: 'History', allergy: 'Allergy', medication: 'Home med', sign: 'Signs / Symptoms', protocol: 'Protocol' };
@@ -4947,6 +4962,7 @@
   }
   function quickSettle() {
     const qk = ed.quick;
+    aiDocsSettle();
     for (const a of Object.values(qk.set).flat()) delete ed.fields[a];
     qk.set = {}; qk.miss = {};
     quickPrune();
@@ -6023,10 +6039,11 @@
   //               `qk.ai.checks`, kept for the billers in the website's table `esosave_run_checks` (no name in it)
   const AI_FN = `${SITE_FN}/esosave-ai`;
   const AI_CHECKS = { callLog: 'Run number in the call log', eso: 'ESO\'s own validation', paperwork: 'Paperwork attached', narrative: 'Narrative written', complaint: 'Chief complaint', history: 'History', assessment: 'Assessment', treatment: 'Treatments', transport: 'Transport and hand-over', necessity: 'Medical necessity', signatures: 'Signatures', transfer: 'Transfer or discharge details', consistency: 'Narrative agrees with the run' };
-  async function aiCall(phase, extra) {
+  const aiCall = (phase, extra) => fnCall(AI_FN, { phase, ...extra });
+  async function fnCall(url, body) {
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 150000);
     try {
-      const r = await fetch(AI_FN, { method: 'POST', signal: ctl.signal, headers: { apikey: AGENCY_DB.key, Authorization: 'Bearer ' + AGENCY_DB.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ phase, ...extra }) });
+      const r = await fetch(url, { method: 'POST', signal: ctl.signal, headers: { apikey: AGENCY_DB.key, Authorization: 'Bearer ' + AGENCY_DB.key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => null);
       if (!r.ok || !j || j.error) throw new Error((j && j.error) || `the AI answered ${r.status}`);
       return j;
@@ -6104,6 +6121,35 @@
   // become ESO's Justification for Transfer) and what is wrong with the form; a monitor printout its vitals and what the monitor
   // printed of the ECG, each at its printed time. The report of each stays on the Attachments page and in the draft.
   const AI_DOC_KIND = { 'Facesheet': 'facesheet', 'Physician Certification': 'pcs', 'Monitor Printout': 'strip' };
+  // what the website's PCS reader calls each reason on the form, and the form's own choice it is here
+  const PCS_REASONS = [[/^bed confined/i, 'bed'], [/^isolation/i, 'iso'], [/^oxygen/i, 'oxygen'], [/^ventilation/i, 'airway'], [/^suction/i, 'suction'], [/^intravenous/i, 'iv'], [/^chemical/i, 'chem'], [/^physical/i, 'phys'], [/^elopement/i, 'elope'], [/^danger/i, 'danger'], [/^specialized monitoring/i, 'monitor'], [/^clinical observation/i, 'observe'], [/^unable to sit/i, 'sitting'], [/^stairs/i, 'stairs']];
+  // A PCS's reasons wait until the call is a transfer that was transported (the owner, 2026-12-07): they are not lost when the
+  // kind of call is not picked yet, or is picked wrong; the report says what will go in, and it goes in as soon as it can.
+  let aiSettling = false;
+  function aiDocsSettle() {
+    const qk = ed && ed.quick; if (!qk || !qk.ai || aiSettling) return;
+    const a = qk.ans, q = (quickAll().find(x => x.q.id === 'necessity') || {}).q;
+    for (const d of (qk.ai.docs || [])) {
+      if (!d.hold || d.applied || d.busy || !q || !(qTransfer(a) && qWent(a)) || !(d.hold.keys.length || d.hold.other)) continue;
+      const cur = a.necessity || {}, p = [...new Set((cur.p || []).concat(d.hold.keys))], t = d.hold.other && !String(cur.t || '').includes(d.hold.other) ? [cur.t, d.hold.other].filter(Boolean).join('; ') : (cur.t || '');
+      aiSettling = true; try { quickAnswer(q, { p, t }); } finally { aiSettling = false; }
+      d.applied = true;
+    }
+  }
+  // what a paper's report says now: a PCS's lines follow the kind of call as it is changed
+  function aiDocLines(d) {
+    if (!d.hold) return { put: d.put, wrong: d.wrong, not: d.not };
+    const a = ed.quick.ans, list = NECESSITY.transfer.filter(([k]) => d.hold.keys.includes(k)).map(x => x[2]).concat(d.hold.other ? [d.hold.other] : []).join(', ');
+    const put = [], wrong = d.wrong.slice(), not = d.not.slice(), goes = `this goes in as the ambulance necessity, and to ESO as the Justification for Transfer: ${list}`;
+    if (d.applied) { put.push(`Ambulance necessity, from the PCS: ${list}`); if (quickJustification()) put.push(`Justification for Transfer (goes to ESO with Send): ${quickJustification()}`); }
+    else if (!list) not.push('No reason for the ambulance could be read off it');
+    else if (!a.type) not.push(`The kind of call is not picked yet (first tab). Once it is marked as a transfer, ${goes}`);
+    else if (!qTransfer(a)) { const t = ((quickAll().find(x => x.q.id === 'type') || {}).q || { opts: [] }).opts.find(o => o[0] === a.type);
+      wrong.unshift(`This call is marked as "${t ? t[1] : a.type}", which is not a transfer, and a PCS goes with a transfer. If the kind of call is marked wrong, change it on the first tab.`);
+      not.push(`Once the call is marked as a transfer, ${goes}`); }
+    else not.push(`Once how the call ended is answered as transported, ${goes}`);
+    return { put, wrong, not };
+  }
   async function aiReadDoc(doc) {
     const qk = ed.quick, kind = doc && AI_DOC_KIND[doc.type]; if (!kind || !featureOn('ai')) return;
     const ai = aiState(); ai.docs = (ai.docs || []).filter(d => d.id !== doc.id);
@@ -6112,8 +6158,11 @@
     const root = Object.keys(catalog.items || {}).find(r => catalog.items[r] === 'vital'), VM = root ? memberFields(root) : [], vm = (rel) => VM.find(m => m.rel === rel);
     try {
       const key = attKey(qk.recordId, doc.id), pages = ((await sget(key))[key] || []).slice(0, 8);
-      const lists = kind === 'pcs' ? { reasons: NECESSITY.transfer.map(([k, t]) => [k, t.replace(/\*\*/g, '')]) } : kind === 'strip' ? { rhythms: names((vm('cardiacMonitoring.ecgRhythm') || {}).l), ecgTypes: names((vm('cardiacMonitoring.ecgTypeId') || {}).l) } : {};
-      const r = await aiCall('read', { kind, pages, lists }), d = r.data || {};
+      const lists = kind === 'strip' ? { rhythms: names((vm('cardiacMonitoring.ecgRhythm') || {}).l), ecgTypes: names((vm('cardiacMonitoring.ecgTypeId') || {}).l) } : {};
+      // A Physician Certification is read by the website's own reader (its function validate-pcs: the form's boxes and the
+      // website's rules for what is wrong with one), so the two never disagree; to change a rule, change it there. It reads
+      // the form's one page: the first picture (what follows it in the packet is another form).
+      const r = kind === 'pcs' ? await fnCall(`${SITE_FN}/validate-pcs`, { imageUrl: pages[0] }) : await aiCall('read', { kind, pages, lists }), d = r.data || {};
       if (!aiMine(qk)) return;
       const cant = (Array.isArray(d.unreadable) ? d.unreadable : []).map(x => String(x)).filter(Boolean);
       if (kind === 'facesheet') {
@@ -6122,18 +6171,22 @@
         if (plan && plan.lines.length) { rep.put = plan.lines.slice(); rep.not = plan.skipped.concat(cant); qk.fs = { plan, lines: plan.lines, skipped: plan.skipped, text: '' }; attFacesheetApply(); }
         else rep.not = ['Nothing on it could be read as the patient\'s name, date of birth, sex or address'].concat(cant);
       } else if (kind === 'pcs') {
-        const a = qk.ans, known = NECESSITY.transfer.map(x => x[0]), hits = (Array.isArray(d.reasons) ? d.reasons : []).filter(k => known.includes(k));
-        const who = norm(d.patientName || ''), mine = [a.pLast, a.pFirst].map(x => nameKey(x)).filter(Boolean);
-        if (d.isPcs === false) rep.wrong.push('This does not look like a Physician Certification.');
+        const a = qk.ans, keys = [], other = [];
+        for (const label of (Array.isArray(d.medical_necessity_reasons) ? d.medical_necessity_reasons : []).map(x => norm(String(x)))) {
+          const hit = PCS_REASONS.find(([re]) => re.test(label));
+          if (hit) { if (!keys.includes(hit[1])) keys.push(hit[1]); if (/:\s*\S/.test(label)) other.push(label); }
+          else if (/^one-on-one/i.test(label)) other.push('One-on-one supervision');
+          else if (/^dementia/i.test(label)) other.push('One-on-one supervision: dementia/Alzheimer\'s');
+          else if (label) other.push(label.replace(/^Special Handling\/Positioning$/i, 'Special handling/positioning'));
+        }
+        if (keys.some(k => k === 'elope' || k === 'danger') || other.some(x => /dementia/i.test(x))) { const n = other.indexOf('One-on-one supervision'); if (n >= 0) other.splice(n, 1); }
+        const who = norm(d.patient_name || ''), mine = [a.pLast, a.pFirst].map(x => nameKey(x)).filter(Boolean);
         if (who && mine.length && !mine.every(x => nameKey(who).includes(x))) rep.wrong.push(`It is made out to ${who}, not the patient on this form.`);
-        for (const p of (Array.isArray(d.problems) ? d.problems : [])) if (norm(p)) rep.wrong.push(norm(p));
-        if (hits.length || norm(d.otherReasons || '')) {
-          const cur = a.necessity || {}, p = [...new Set((cur.p || []).concat(qTransfer(a) ? hits : []))], t = norm(d.otherReasons || '') && !String(cur.t || '').includes(norm(d.otherReasons)) ? [cur.t, norm(d.otherReasons)].filter(Boolean).join('; ') : (cur.t || '');
-          if (qTransfer(a)) { quickAnswer(quickAll().find(x => x.q.id === 'necessity').q, { p, t }); rep.put.push(`Ambulance necessity, from the PCS: ${NECESSITY.transfer.filter(([k]) => hits.includes(k)).map(x => x[2]).concat(norm(d.otherReasons || '') ? [norm(d.otherReasons)] : []).join(', ')}`); if (quickJustification()) rep.put.push(`Justification for Transfer (goes to ESO with Send): ${quickJustification()}`); }
-          else rep.not.push('Its reasons: this call is not marked as a transfer, so there is no Justification for Transfer to fill');
-        } else rep.not.push('No reason for the ambulance could be read off it');
-        rep.says = [norm(d.says || ''), d.signed === false ? 'Not signed.' : (norm(d.signerName || '') ? `Signed by ${norm(d.signerName)}${norm(d.signerCredential || '') ? ', ' + norm(d.signerCredential) : ''}${norm(d.dateSigned || '') ? ' on ' + norm(d.dateSigned) : ''}.` : '')].filter(Boolean).join(' ');
-        rep.not = rep.not.concat(cant);
+        for (const p of (Array.isArray(d.errors) ? d.errors : [])) if (norm(p)) rep.wrong.push(norm(p));
+        for (const p of (Array.isArray(d.warnings) ? d.warnings : [])) if (norm(p)) rep.wrong.push(`Check: ${norm(p)}`);
+        rep.hold = { keys, other: other.join('; ') };
+        rep.says = [norm(d.medical_necessity_summary || ''), d.transport_type ? `Ordered as ${d.transport_type}.` : '', d.originating_facility || d.destination_facility ? `From ${d.originating_facility || '(not given)'} to ${d.destination_facility || '(not given)'}.` : '', d.has_physician_signature ? 'Signed by the certifier.' : 'Not signed by the certifier.'].filter(Boolean).join(' ');
+        rep.busy = false; aiDocsSettle();
       } else {
         const pi = (hm) => { const m = hmMin(hm); let best = phaseOf('atPatient'); QPCR.forEach((ph, i) => { const w = phaseWindow(i), s = w && hmMin(w[0].hm), e = w && hmMin(w[1].hm); if (m !== null && s !== null && m >= s && (e === null || m <= e) && quickShown(ph)) best = i; }); return best; };
         const MAP = { hr: 'pulse.pulseRate', sys: 'bloodPressure.bloodPressureSystolic', dia: 'bloodPressure.bloodPressureDiastolic', spo2: 'etCO2SPO2CO.spO2', rr: 'respiration.respirationRate', etco2: 'etCO2SPO2CO.etCO2' }, SAY = { hr: 'HR', sys: 'BP', dia: '', spo2: 'SpO₂', rr: 'RR', etco2: 'EtCO₂' };
@@ -6163,11 +6216,11 @@
   function aiDocsUi() {
     const qk = ed.quick, docs = (qk.ai && qk.ai.docs) || []; if (!featureOn('ai') || !docs.length) return '';
     const ul = (xs) => `<ul style="margin:4px 0 8px 18px;padding:0;line-height:1.5">${xs.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
-    return docs.map(d => `<div class="qq" data-aidoc="${esc(d.id)}" style="border-color:${d.busy ? '#cbd5e1' : d.error || d.wrong.length ? '#dc2626' : d.not.length ? '#eab308' : '#16a34a'}"><div class="qt">${esc(d.type)}: ${d.busy ? 'reading it…' : d.error ? 'not read' : 'read'}</div>
+    return docs.map(doc => { const L = doc.busy ? { put: [], wrong: [], not: [] } : aiDocLines(doc), d = { ...doc, ...L }; return `<div class="qq" data-aidoc="${esc(d.id)}" style="border-color:${d.busy ? '#cbd5e1' : d.error || d.wrong.length ? '#dc2626' : d.not.length ? '#eab308' : '#16a34a'}"><div class="qt">${esc(d.type)}: ${d.busy ? 'reading it…' : d.error ? 'not read' : 'read'}</div>
       ${d.busy ? '<div class="muted">What it says is put on the form for you. This can take up to a minute; the form can be used meanwhile.</div>' : ''}${d.error ? `<div data-aierr style="color:#b91c1c;font-weight:700">${esc(d.error)}</div>` : ''}
       ${d.put.length ? `<div data-aiput><b style="color:#15803d">Put on the form</b> <span class="muted">(check it there; it is yours to change)</span>${ul(d.put)}</div>` : ''}
       ${d.wrong.length ? `<div data-aiwrong><b style="color:#b91c1c">Wrong with this paperwork</b>${ul(d.wrong)}</div>` : ''}
-      ${d.not.length ? `<div data-ainot><b style="color:#a16207">Could not be put in</b>${ul(d.not)}</div>` : ''}</div>`).join('');
+      ${d.not.length ? `<div data-ainot><b style="color:#a16207">${d.hold && !d.applied ? 'Not put in yet' : 'Could not be put in'}</b>${ul(d.not)}</div>` : ''}</div>`; }).join('');
   }
   const aiDraw = (qk) => { if (aiMine(qk)) { quickSave(); if (tplWin && tplView === 'edit' && !qk.modal) renderEditor(); } };
   async function aiAsk() {
@@ -6181,7 +6234,7 @@
   }
   async function aiWrite() {
     const qk = ed.quick, ai = aiState(); if (ai.busy) return;
-    const f = quickField('NARRATIVETEXT'); if (!f) return;
+    const f = quickField('CHIEFNARRATIVE'); if (!f) return;
     const cur = ed.fields[f.a] ? norm(ed.fields[f.a].v || '') : '';
     if (cur && cur !== norm(ai.last || '')) { const go = await new Promise(res => askBox('Replace the narrative?', 'There is a narrative in the box that the AI did not write (or that you changed). Writing it with the AI replaces it.', [['Replace it', true], ['Keep mine', false]], res)); if (!go || !aiMine(qk)) return; }
     ai.busy = 'write'; ai.error = ''; renderEditor();
@@ -6206,7 +6259,7 @@
     { const types = (attIndex[qk.recordId] || []).map(d => d.type), pcs = types.includes('Physician Certification');
       if (qTransfer(a) && qWent(a)) put('paperwork', pcs ? 'pass' : 'fix', pcs ? `Attached: ${types.join(', ')}.` : `A transfer with no Physician Certification attached${types.length ? ` (attached: ${types.join(', ')})` : ''}.`);
       else put('paperwork', types.length ? 'pass' : 'na', types.length ? `Attached: ${types.join(', ')}.` : 'Nothing attached from this form.'); }
-    const f = quickField('NARRATIVETEXT'), narrative = f && ed.fields[f.a] ? String(ed.fields[f.a].v || '') : '';
+    const f = quickField('CHIEFNARRATIVE'), narrative = f && ed.fields[f.a] ? String(ed.fields[f.a].v || '') : '';
     put('narrative', norm(narrative) ? 'pass' : 'fix', norm(narrative) ? (/^D:/.test(narrative.trim()) ? 'Written, in D-CHART-MS.' : 'Written, but not under the D: A: C: H: A: Rx: T: M: S: headings.') : 'No narrative yet.');
     try { const r = await aiCall('check', { summary: aiSummary(), narrative, answers: aiAnswers() }); /* what the crew told the AI is documented too */ for (const c of (r.checks || [])) if (AI_CHECKS[c.key] && ['pass', 'fix', 'na'].includes(c.status)) put(c.key, c.status, String(c.reason || '')); }
     catch (e) { ai.checkError = `The AI's part of the check did not come back (${e.message}): what is listed is what could be checked here.`; }

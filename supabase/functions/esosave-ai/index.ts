@@ -3,8 +3,9 @@
 //   analyze  -> up to six questions, each with answers to tap, that would make the narrative complete
 //   generate -> the narrative, D-CHART-MS, under the literal headings D: A: C: H: A: Rx: T: M: S:
 //   check    -> a check of the whole run: one line for each thing a biller or Medicare looks for
-//   read     -> a piece of paperwork (a facesheet, a Physician Certification, a monitor strip), as pictures or
-//               a PDF, read into the fields the extension puts on the form
+//   read     -> a piece of paperwork (a facesheet or a monitor strip), as pictures or a PDF, read into the fields
+//               the extension puts on the form. (A Physician Certification is read by the website's own
+//               validate-pcs, so its rules live in one place.)
 // For the first three, what comes in is the extension's own summary of the run, written without the
 // patient's name, date of birth, address, phone or SSN. The paperwork is what it is: the whole page.
 // Nothing of either is logged here.
@@ -107,25 +108,6 @@ Return ONLY JSON, no markdown, in exactly this shape. Use "" for anything that i
 {"patient":{"last":"","first":"","middle":"","dob":"MM/DD/YYYY","sex":"Male or Female","gender":"only if the sheet has a gender apart from the sex","race":"","ethnicity":"","ssn":"digits as printed, masked characters kept","address":"the street line only","city":"CITY, ST ZIP","phoneHome":"","phoneMobile":"","phoneWork":""},"guarantor":{"name":""},"primary":{"company":""},"secondary":{"company":""},"unreadable":["each thing that is on the sheet but could not be read with certainty, in a few words"]}
 
 The patient is the person the sheet is about, not the guarantor, the insured, the emergency contact or the physician. The address is the patient's home address, not the facility's.`,
-  pcs: (lists) => `You are reading a PHYSICIAN CERTIFICATION STATEMENT (PCS) for a non-emergency ambulance transport in Illinois (for example form HFS 2270), for an ambulance crew. Read ONLY what is on the form.
-
-The reasons an ambulance can be medically necessary, each with its key:
-${(Array.isArray(lists && lists.reasons) ? lists.reasons : []).map((r: any) => `- ${String(r[0])}: ${String(r[1])}`).join("\n")}
-
-Return ONLY JSON, no markdown:
-{"isPcs":true,"patientName":"as written on the form","reasons":["the key of each reason above that the form ticks or states"],"otherReasons":"any reason written on the form that matches none of the keys, in the form's own words, else empty","says":"one or two plain sentences: why the certifier says this patient needs an ambulance, in the form's own terms","signed":true,"signerName":"printed name of the certifier","signerCredential":"MD, DO, PA, NP, CNS, RN, discharge planner...","dateSigned":"MM/DD/YYYY","problems":["each thing that is wrong with or missing from the form, one plain sentence each"]}
-
-What counts as a problem (list every one that applies, and nothing that does not):
-- it is not a PCS at all, or a page is missing or unreadable
-- no patient name
-- no reason is ticked or written; or the only reason is vague
-- "bed confined" is ticked without all three of: unable to get up from bed without assistance, unable to ambulate, unable to sit in a chair or wheelchair
-- the certifier's signature is missing
-- the certifier's printed name is missing or cannot be read
-- the certifier's credentials are missing, or are not a physician, PA, NP, CNS, RN or discharge planner
-- the date signed is missing
-- something is crossed out or written over
-Never invent a problem and never guess at a tick: a box counts as ticked only when it plainly is.`,
   strip: (lists) => `You are reading a CARDIAC MONITOR PRINTOUT (a strip, a 12-lead, a code summary or a vitals trend report) for an ambulance crew. Read ONLY the numbers and words the monitor PRINTED. Do not interpret the waveform yourself.
 
 Return ONLY JSON, no markdown:
