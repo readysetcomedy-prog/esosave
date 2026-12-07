@@ -232,6 +232,8 @@
       facilityTypes = { locationTypes: payload.locationTypes || [], destinationTypes: payload.destinationTypes || [], crew: payload.crew || [], lists: payload.lists || null };
       await sset({ facilityTypes });
       if (panelOpen && (panelView === 'settings' || panelView === 'management')) renderPanel(); layoutQuick();
+    } else if (type === 'event' && payload && payload.name === 'valNew') {
+      if (ed && ed.quick && ed.quick.recordId === payload.recordId) quickValidation(true); // ESO's validation of the run the form is open on has changed
     } else if (type === 'event' && payload && payload.name === 'attached') {
       onAttached(payload);
     } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels' || payload.name === 'valIssues' || payload.name === 'places' || payload.name === 'sceneAddress' || payload.name === 'autoSign' || payload.name === 'listRuns' || payload.name === 'wasteInfo')) {
@@ -5194,7 +5196,10 @@
     const qk = ed.quick;
     return QPCR.map((ph, pi) => {
       if (!quickShown(ph)) return '';
-      const qs = quickQs(pi).filter(q => !q.text && !q.check && !q.flag && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need)); const done = qs.filter(q => quickAnswered(q) || (q.entry && !quickEntryNeeded(q))).length;
+      // what is counted is what is done and what is red: wanted by us (`quickMust`, a needed entry) or by ESO's own validation.
+      // A question that is neither (an apartment where there is none) is never counted as not done (the owner, 2026-12-07).
+      const val = qk.val || {}, started = sceneStarted(), red = (q) => q.entry ? true : (quickMust(pi, q, started) || quickRefs(q).some(r => val[r] && val[r].err && !val[r].row));
+      const qs = quickQs(pi).filter(q => !q.text && !q.check && !q.flag && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need) && (!!quickAnswered(q) || red(q))); const done = qs.filter(q => quickAnswered(q) || (q.entry && !quickEntryNeeded(q))).length;
       return `<button data-step="${pi}" class="${qk.step === pi ? 'on' : ''}">${esc(ph.n)}${qs.length ? `<span class="cnt" style="background:${done === qs.length ? '#86efac' : '#fbbf24'}">${done}/${qs.length}</span>` : ''}</button>`;
     }).join('');
   }
@@ -5988,7 +5993,7 @@
       const b = quickBody(); const nf = Object.keys(b.fields).length, ni = b.items.length, sent = ed.items.filter(it => it.sent).length;
       const miss = Object.values(qk.miss).flat();
       html += `<h2>Ready to send</h2><div data-qsummary>${nf} field${nf === 1 ? '' : 's'}${ni ? ` and ${ni} entr${ni === 1 ? 'y' : 'ies'} (vitals, treatments, history…)` : ''} to write onto ${esc(qk.incident || 'the open run')}${sent ? `; ${sent} entr${sent === 1 ? 'y' : 'ies'} already sent` : ''}.</div>
-        ${quickWants().length ? `<div class="qq" data-qwants style="border-color:#dc2626"><div class="qt" style="font-size:16px">ESO still wants (${quickWants().length})</div>${quickWants().map(m => `<div class="fact"><span>${esc(m)}</span></div>`).join('')}<div class="muted" style="margin-top:6px">From ESO's own validation of the run as it is now, less what this form is about to send.</div></div>` : ''}
+        ${quickWants().length ? `<div class="qq" data-qwants style="border-color:#dc2626"><div class="qt" style="font-size:16px">ESO still wants (${quickWants().length})</div>${quickWants().map(m => `<div class="fact"><span>${esc(m)}</span></div>`).join('')}<div class="muted" style="margin-top:6px">From ESO's own validation of the run as it is now, less what this form is about to send. A time in brackets is the entry ESO means: an entry "Out of Sequence" has a time that does not fit the order of the call's own times.</div></div>` : ''}
         ${quickOwnMiss().length ? `<div class="muted" data-ownmiss style="color:#b45309;margin-top:6px">Not sent yet: ${esc(quickOwnMiss().join('; '))}.</div>` : ''}
         ${miss.length ? `<div class="muted" style="color:#b45309;margin-top:6px">Not set, because this ESO has no such choice: ${esc(miss.join('; '))}. Set ${miss.length === 1 ? 'it' : 'them'} in ESO.</div>` : ''}
         <div class="muted" style="margin:6px 0 10px">What is already on the run for these fields is replaced. With no signal it is held and goes when signal is back. The form stays here afterwards, so you can add to it and send again.</div>
@@ -6029,14 +6034,25 @@
   const quickRefs = (q) => { if (q.own) return [OWN_PATIENT[q.own].r]; if (q.weight) return ['PATIENTWEIGHT']; if (q.dateField) return [q.dateField]; if (q.whenField) return [q.whenField]; if (q.clockField) return [q.clockField]; if (q.field) { const f = quickField(q.field), u = q.under && quickField(q.under); return (f ? [f.r] : []).concat(u ? [u.r] : []); } if (!q.set || !q.opts) return []; try { return (q.set(q.opts[0][0], ed.quick.ans) || []).map(([spec]) => quickField(spec)).filter(Boolean).map(f => f.r); } catch (e) { return []; } };
   function quickWants() {
     const val = ed.quick.val || {}; const have = new Set(Object.values(ed.fields).map(f => f.r));
-    return [...new Set(Object.entries(val).filter(([ref, x]) => x.err && !x.row && !have.has(ref)).map(([, x]) => x.msg).filter(Boolean))].slice(0, 20);
+    const flat = [...new Set(Object.entries(val).filter(([ref, x]) => x.err && !x.row && !have.has(ref)).map(([, x]) => x.msg).filter(Boolean))];
+    // what ESO flags on an entry already on the run (a time out of sequence, something an entry lacks): one line for each
+    // kind, with the time of each entry it is about, so it can be found
+    const by = new Map(); for (const x of (ed.quick.valRows || [])) { if (!x.msg) continue; const g = by.get(x.msg) || { n: 0, at: [] }; g.n++; if (x.when && !g.at.includes(x.when)) g.at.push(x.when); by.set(x.msg, g); }
+    const rows = [...by.entries()].map(([msg, g]) => `${msg} (${g.at.length === g.n ? g.at.sort().join(', ') : g.at.length ? `${g.n} entries: ${g.at.sort().join(', ')}…` : g.n === 1 ? 'one entry' : `${g.n} entries`})`);
+    return flat.concat(rows).slice(0, 30);
   }
-  async function quickValidation() {
+  async function quickValidation(quiet) {
     const qk = ed && ed.quick; if (!qk) return;
-    const r = await pageAsk('valIssues', { recordId: qk.recordId }, 4000);
+    const r = await pageAsk('valIssues', { recordId: qk.recordId }, 8000);
     if (!r || !Array.isArray(r.issues) || !ed || ed.quick !== qk) return;
     const val = {}; for (const i of r.issues) { const cur = val[i.ref]; if (!cur || (i.err && !cur.err)) val[i.ref] = { err: i.err, msg: i.msg, row: i.row }; }
-    qk.val = val; if (tplWin) renderEditor();
+    qk.val = val; qk.valRows = r.issues.filter(i => i.err && i.row).map(i => ({ ref: i.ref, msg: i.msg, when: i.when || null }));
+    // asked for on opening the form: drawn at once. Heard of later (ESO validated again after a send or a save): taken in,
+    // and drawn only on the review, where the list is, and never under a finger that is typing
+    if (!tplWin) return;
+    if (!quiet) { renderEditor(); return; }
+    const act = shadow && shadow.activeElement, typing = !!act && /^(INPUT|TEXTAREA|SELECT)$/.test(act.tagName);
+    if (QPCR[qk.step] && QPCR[qk.step].review && !qk.modal && !qk.more && !typing && tplView === 'edit') renderEditor();
   }
   // done is green, wanted by ESO and not done is red, the rest not done yet is yellow: at a glance, on the page and in an entry's
   // window. A box that is typed in is judged by what is in it now, so it turns as the medic types and turns back when it is erased.

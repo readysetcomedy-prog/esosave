@@ -315,7 +315,16 @@ a vital out (`VITAL_DEPS`, `GCS_ROWS`, `pnPartner` for where an Unable to obtain
 word: it jumped in and out and raised the notice twice, and he would rather not test that on
 Safari again and again); `quickTimes` says "(Pull CAD to update times)" above a stretch missing a
 time, and the times follow ESO's as they change. `quickValidation` asks the page for ESO's validation issues (`valIssues`);
-unanswered questions and entry fields it names are outlined (`.need`). A vital's fifteen
+unanswered questions and entry fields it names are outlined (`.need`). Since 0.15.76: the
+count on a tab (`quickTabs`) is of what is answered and what is red (`quickMust`, a needed
+entry, or an error of ESO's on the question's field), so a question that is neither (the
+apartment) is never counted as left to do (the owner, 2026-12-07); ESO's issues on an entry
+already on the run (`ids` set: a time "Out of Sequence", something an entry lacks) are kept as
+`qk.valRows` and listed under "ESO still wants" by kind with each entry's time
+(`issueWhen` in inject.js finds the entry by its id in the tab as last read, and
+`valIssuesFor` reads the tab first where the entry is not in it); and inject posts `valNew`
+when ESO's validation of a run changes, so an open form takes it in (drawn only on the review,
+never under a finger that is typing). A vital's fifteen
 Unable-to-obtain fields are `VITAL_PN` (`vitals.vitalSigns.<name>PertinentNegativeId`, refs
 `VITALS<NAME>PERTINENTNEGATIVEID`, beside the groups and not under them; from ESO's own Unable to
 Obtain shelf, captured 2026-12-01): each is drawn after the field it stands in for, and

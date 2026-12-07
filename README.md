@@ -445,7 +445,12 @@ to bad signal or a hung page.
   form again (it is always there on the Incident tab, as one more way in). The form follows
   ESO's times as they change. What ESO's own validation of the
   run requires and the form has not answered is outlined in red, as ESO outlines it, and listed
-  on the review. The review is what is left to do (there is no list of what was answered; the
+  on the review. Since 0.15.76 that list also has what ESO flags on an entry already on the run
+  (a vital, a treatment or an assessment whose time is **Out of Sequence**, something an entry
+  lacks), one line for each kind with the time of each entry it means, and it follows ESO's
+  validation as it changes. The number on each tab counts what is done out of what is done or
+  red (wanted by us or by ESO): a question that is neither, like the apartment where there is
+  none, is never counted as left to do. The review is what is left to do (there is no list of what was answered; the
   answers are still kept as facts for the narrative). **Ambulance necessity** is there for a
   transported patient: opened, it is a list of sentences to tap, all that apply, one list for a
   911 call (what Medicare counts as needing an ambulance) and one for a transfer (the thirteen

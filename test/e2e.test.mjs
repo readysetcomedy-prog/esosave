@@ -3355,6 +3355,21 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('[data-qact=use]');
   await waitFor(async () => /Race Asian/.test((await tw('.body')) || ''), { label: 'templates to choose from' });
   await twClick('.tpl [data-usetpl]');
+  // the counts on the tabs are of what is done and what is red (ours or ESO's): the apartment, asked of no one, is not counted as left to do
+  { await waitFor(() => shEval(() => { const b = Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-step]')).find(x => /^Patient/.test(x.textContent)); if (b) b.click(); return !!b; }), { label: 'the Patient tab' });
+    await waitFor(() => twHas('.qq[data-q="apt"]'), { label: 'the patient tab' });
+    assert.ok(!(await twHas('.qq[data-q="apt"].done')) && !(await twHas('.qq[data-q="apt"].need')), 'the apartment is not answered and not red');
+    const cnt = await shEval(() => { const b = Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-step]')).find(x => /^Patient/.test(x.textContent)); return b.querySelector('.cnt').textContent; });
+    const cls = await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .body .qq[data-q]')).map(e => e.className));
+    const done = cls.filter(c => /\bdone\b/.test(c)).length, red = cls.filter(c => /\bneed\b/.test(c)).length;
+    assert.ok(cls.length === done + red + 1 && red >= 1, 'every question but the apartment is done or red');
+    assert.equal(cnt, `${done}/${done + red}`, 'what is done, of what is done or red: the apartment is not in it'); }
+  // what ESO flags on an entry already on the run (a time out of sequence) is on the review too, with the time of the entry it means
+  await T.control({ outOfSequence: '14:30' });
+  await app(() => { window.app.edit('incident', 'incident.scene.manualAddress.locationName', 'Kitchen'); return window.app.flush(); }); // a save: ESO validates again
+  await twClick('[data-step="5"]');
+  await waitFor(async () => /Vital Sign Date Time: Out of Sequence \(14:20\)/.test((await tw('[data-qwants]')) || ''), { label: 'ESO\'s out of sequence on the review, with the entry\'s time' });
+  await T.control({ outOfSequence: null });
   await twClick('.tophead [data-qact=send]');
   await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked' });
   await askChoose('Yes, send it');

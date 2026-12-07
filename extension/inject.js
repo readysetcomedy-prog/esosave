@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.75';
+  const VERSION = '0.15.76';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1736,11 +1736,39 @@
       if (VAL.again) { VAL.again = false; scheduleValidate(run, 500); }
     }
   }
+  // The time of the entry (a set of vitals, a treatment, an assessment) an issue of ESO's is about, as HH:MM, from the
+  // tab as it was last read: so "Out of Sequence" can say which one. Null where it cannot be told.
+  function issueWhen(run, i) {
+    try {
+      if (!run || !Array.isArray(i.ids) || !i.ids.length) return null;
+      const segs = String(i.address || '').split('.'), view = RUN_VIEWS[segs[0]], c = view && run.views[view]; if (!c) return null;
+      const j = tryJSON(applyHeldToView(run, view, c.text)); let cur = j && j.data && j.data.model, item = null; const ids = i.ids.map(String);
+      for (const seg of segs.slice(1, -1)) {
+        cur = cur && cur[seg]; if (!cur || typeof cur !== 'object') return null;
+        const list = Array.isArray(cur) ? cur : Object.values(cur).filter(x => x && typeof x === 'object' && x.itemId != null), hit = list.find(x => x && ids.includes(String(x.itemId)));
+        if (hit) { cur = hit; item = hit; } else if (Array.isArray(cur)) return null;
+      }
+      if (!item) return null;
+      const hm = (v) => { const m = /\b\d{1,2}\/\d{1,2}\/\d{4}[ T](\d{1,2}):(\d{2})/.exec(String(v == null ? '' : v)); return m ? `${m[1].padStart(2, '0')}:${m[2]}` : null; };
+      return hm(cur && cur[segs[segs.length - 1]]) || Object.entries(item).filter(([k]) => /date|time/i.test(k)).map(([, v]) => hm(v)).find(Boolean) || null;
+    } catch (e) { return null; }
+  }
+  // ESO's issues for the Quick PCR. An entry's issue is told with the entry's time; where the tab that holds the entry
+  // has not been read since it was put there, it is read first (a moment, and never waited on for long).
+  async function valIssuesFor(a) {
+    try {
+      const run = S.runs[a.recordId], list = VAL.issues && VAL.recordId === a.recordId ? VAL.issues.filter(i => i && i.fieldRef) : null;
+      if (run && list) { const views = [...new Set(list.filter(i => Array.isArray(i.ids) && i.ids.length && issueWhen(run, i) == null).map(i => RUN_VIEWS[String(i.address || '').split('.')[0]]).filter(Boolean))];
+        if (views.length) await Promise.race([Promise.all(views.map(v => currentModel(run, v).catch(() => null))), new Promise(r => setTimeout(r, 2500))]); }
+    } catch (e) { /* told without the times */ }
+    post('event', { name: 'valIssues', id: a.id, issues: VAL.issues && VAL.recordId === a.recordId ? VAL.issues.filter(i => i && i.fieldRef).map(i => ({ ref: String(i.fieldRef).toUpperCase(), err: i.severityId === 1, when: issueWhen(S.runs[a.recordId], i), msg: `${i.label || ((S.catalog && S.catalog.fields.find(f => f.r === String(i.fieldRef).toUpperCase())) || {}).n || String(i.address || i.fieldRef).split('.').pop()}: ${String(i.summary || i.description || '')}`, row: Array.isArray(i.ids) && i.ids.length > 0 })) : null });
+  }
   function takeValidation(run, text) {
     const j = tryJSON(text);
     const issues = j && Array.isArray(j.issues) ? j.issues : (j && j.data && Array.isArray(j.data.issues) ? j.data.issues : null);
     if (!issues) return;
     VAL.issues = issues; VAL.recordId = run.recordId; VAL.at = Date.now();
+    post('event', { name: 'valNew', recordId: run.recordId });
     post('event', { name: 'validation', recordId: run.recordId, errors: issues.filter(i => i && i.severityId === 1).length, warnings: issues.filter(i => i && i.severityId !== 1).length });
     applyValidation();
   }
@@ -2197,7 +2225,7 @@
         else if (a.name === 'cadInUse') { cadInUse(a); }
         else if (a.name === 'runModels') { runModels(a); }
         else if (a.name === 'places') { placeList(a.zip).then(list => post('event', { name: 'places', id: a.id, list }), () => post('event', { name: 'places', id: a.id, list: null })); }
-        else if (a.name === 'valIssues') { post('event', { name: 'valIssues', id: a.id, issues: VAL.issues && VAL.recordId === a.recordId ? VAL.issues.filter(i => i && i.fieldRef).map(i => ({ ref: String(i.fieldRef).toUpperCase(), err: i.severityId === 1, msg: `${i.label || ((S.catalog && S.catalog.fields.find(f => f.r === String(i.fieldRef).toUpperCase())) || {}).n || String(i.address || i.fieldRef).split('.').pop()}: ${String(i.summary || i.description || '')}`, row: Array.isArray(i.ids) && i.ids.length > 0 })) : null }); }
+        else if (a.name === 'valIssues') { valIssuesFor(a); }
         else if (a.name === 'capture') { post('event', { name: 'capture', id: a.id, state: captureState() }); }
         else if (a.name === 'sceneAddress') { sceneAddress(a); }
         else if (a.name === 'wasteInfo') { wasteInfo(a).catch(() => post('event', { name: 'wasteInfo', id: a.id, ok: false, treatments: [] })); }

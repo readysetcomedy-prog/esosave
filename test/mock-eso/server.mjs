@@ -744,6 +744,8 @@ export function createMockEso() {
         const issues = [];
         if (at('incident.response.priorityId') == null) issues.push({ ids: null, fieldRef: 'PRIORITYID', address: 'incident.response.priorityId', summary: 'Required', description: null, categoryId: 2, severityId: 1, label: null });
         if (at('narrative.patientComplaint.chiefComplaintDuration') == null) issues.push({ ids: null, fieldRef: 'CHIEFCOMPLAINTDURATION', address: 'narrative.patientComplaint.chiefComplaintDuration', summary: 'Recommended', description: null, categoryId: 7, severityId: 2, label: null });
+        // a time ESO finds out of the call's order, as it flags one (seen 2026-12-07): the entry is named by its id. Here: a set of vitals before the time a test gives
+        if (control.outOfSequence) for (const v of Object.values(at('vitals.vitalSigns') || {})) if (v && / (\d\d:\d\d)/.test(v.vitalSignDateTime || '') && / (\d\d:\d\d)/.exec(v.vitalSignDateTime)[1] < control.outOfSequence) issues.push({ ids: [v.itemId], fieldRef: 'VITALSIGNDATETIME', address: 'vitals.vitalSigns.vitalSignDateTime', summary: 'Out of Sequence', description: null, categoryId: 3, severityId: 1, label: null });
         for (const t of (at('flowchartTreatments.treatments') || [])) if (t.provider == null) issues.push({ ids: [t.itemId], fieldRef: 'FLOWCHARTTREATMENTPROVIDER', address: 'flowchartTreatments.treatments.provider', summary: 'Required', description: null, categoryId: 5, severityId: 1, label: 'Provider' });
         control.validations = (control.validations || 0) + 1;
         return send(200, { issues, fieldConfigs: [], severities: [{ itemId: 1, itemName: 'Error' }, { itemId: 2, itemName: 'Warning' }], categories: [] });
