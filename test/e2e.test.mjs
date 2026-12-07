@@ -3327,6 +3327,12 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => (await draft())?.items?.every(i => i.sent === true), { label: 'the entries are marked sent' });
   // a second send carries what changed, a template's fields too, and not the entries again
   await waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.veil')), { label: 'fill finished' });
+  // a protocol sent before the age category was (its own is another by now), and one added on ESO's own page with none:
+  // the next send gives every protocol on the run the adult-or-child answer
+  { const sentKey = Object.values(rec.tree.narrative.clinicalImpression.protocolsUsed.items)[0].itemId, k = await app(() => window.app.uuid());
+    await app(([sent, k]) => { window.app.edit('narrative', `narrative.clinicalImpression.protocolsUsed.items.['${sent}'].ageCategoryId`, 9822, 'singleselect');
+      window.app.add('narrative', `narrative.clinicalImpression.protocolsUsed.items.['${k}']`, { protocolsUsedId: 7512 }); return window.app.flush(); }, [sentKey, k]);
+    await waitFor(async () => Object.values((await T.record(id)).tree.narrative.clinicalImpression.protocolsUsed.items).map(x => x.ageCategoryId ?? null).join() === '9822,', { label: 'the protocols as ESO has them: one General, one with no age category' }); }
   await fetch(T.base + '/__db/esosave_templates', { method: 'POST', headers: { 'content-type': 'application/json', apikey: 'test-anon', Prefer: 'return=representation' }, body: JSON.stringify({ owner_id: 'person-1', owner_name: 'TEST, MEDIC', name: 'Race Asian', share: 'private', approved: true, body: { v: 1, desc: 'Sets a race.', fields: { 'patient.demographics.raceIds': { r: 'PATIENTRACEIDS', t: 'multiselect', l: 'SL.RACE', v: [316] } }, items: [] } }) });
   await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('[data-qact=use]'), { label: 'the form again' });
@@ -3353,6 +3359,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked' });
   await askChoose('Yes, send it');
   await waitFor(async () => (await T.record(id)).tree.incident.response.priorityId === 330, { label: 'second send written' });
+  await waitFor(async () => Object.values((await T.record(id)).tree.narrative.clinicalImpression.protocolsUsed.items).map(x => x.ageCategoryId).join() === '9821,9821', { label: 'every protocol on the run is Adult Only, as the form answers' });
   await waitFor(async () => ((await T.record(id)).tree.patient?.demographics?.raceIds || []).map(Number).join() === '316', { label: 'the template\'s field went too' });
   await waitFor(async () => !!(await T.record(id)).tree.forms?.specialtyForms?.lams, { label: 'the stroke scales written' });
   await waitFor(async () => (Object.values((await T.record(id)).tree.incident.crew || {})[0]?.roleIds || []).map(Number).join() === '14102', { label: 'one role taken off the run, another put on' });
@@ -3710,6 +3717,116 @@ test('Settings and Management are kept in folders that stay the way they are lef
   assert.deepEqual((await mf()).map(f => f[0]), ['m:managers', 'm:newfeatures', 'm:settingslocks', 'm:templatelocks', 'm:templateswaitingforapproval', 'm:everytemplateintheagency']);
   assert.ok(await sr2(() => { const r = document.getElementById('esosave-host').shadowRoot; return !!r.querySelector('details[data-fold="m:settingslocks"] details[data-fold="m:sl:quick"] [data-slock=quickHistory]') && !r.querySelector('[data-slock=signature]'); }), 'the settings locks are in the same folders as Settings, and a signature cannot be locked');
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+});
+
+test('Signatures tab: ESO\'s Controlled Substances form has a Send to Ruralmed button beside its OK with its note; it makes the website\'s Drug Administration/Waste form from what ESO\'s form and the Flowchart say, one for each medication, asks for what ESO does not have, and tells the managers the way the website does', async () => {
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', partner: 'person-2', mails: [] });
+  const table = (name) => fetch(`${T.base}/__db/${name}`, { headers: { apikey: 'test-anon' } }).then(r => r.json());
+  const seed = (name, rows) => fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table: name, rows }) });
+  const mails = () => fetch(T.base + '/__fn_mails').then(r => r.json());
+  await seed('users', [{ id: 'u-medic', username: 'tmedic', first_name: 'Medic', last_name: 'Test' }, { id: 'u-berg', username: 'cberg', first_name: 'Chad', last_name: 'Berg' }]);
+  await seed('form_submissions', []);
+  const id = await freshRun();
+  await signedIn('TEST, MEDIC');
+  const inc = (await T.record(id)).incidentNumber;
+  // the drug on the Flowchart, given twice, with the patient and the impression the website's form asks about
+  const [k1, k2] = [await app(() => window.app.uuid()), await app(() => window.app.uuid())];
+  await app(([k1, k2]) => {
+    const give = (k, at, dose) => { window.app.add('flowchartTreatments', `flowchartTreatments.treatments.['${k}']`, { flowchartTreatmentRegistryId: 1417, treatmentDate: at });
+      window.app.edit('flowchartTreatments', `flowchartTreatments.treatments.['${k}'].dose`, dose, 'number');
+      window.app.edit('flowchartTreatments', `flowchartTreatments.treatments.['${k}'].measure`, 9002, 'singleselect');
+      window.app.edit('flowchartTreatments', `flowchartTreatments.treatments.['${k}'].route`, 9614, 'singleselect'); };
+    give(k1, '09/15/2026 14:22:00', '2'); give(k2, '09/15/2026 14:31:00', '4');
+    window.app.edit('patient', 'patient.demographics.dob', '03/14/1952 00:00:00', 'datetime');
+    window.app.edit('patient', 'patient.demographics.weight', '180', 'number');
+    window.app.edit('narrative', 'narrative.clinicalImpression.primaryImpressionId', 500, 'singleselect');
+    return window.app.flush();
+  }, [k1, k2]);
+  await waitFor(async () => (await T.record(id)).tree.narrative?.clinicalImpression?.primaryImpressionId === 500, { label: 'the run is on ESO' });
+  const q = (sel) => shEval((s) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector(s); return el ? { text: el.textContent, r: (({ left, right, top, bottom, width, height }) => ({ left, right, top, bottom, width, height }))(el.getBoundingClientRect()) } : null; }, sel);
+  assert.equal(await q('[data-waste=send]'), null, 'no button until ESO\'s form is open');
+  // ESO's form: one medication with its waste, its witness and their signature; a second with no witness signature
+  await app(() => { window.app.openControlled([{ drug: 'Aspirin', amount: '1 mg', person: 'BERG, CHAD', title: 'EMT', signed: true }, { drug: 'Oxygen', amount: '', witness: 'Nurse Jones' }]); });
+  await waitFor(async () => !!(await q('[data-waste=send]')), { label: 'the button on ESO\'s form' });
+  const ok = await app(() => (({ left, right, top, bottom, height }) => ({ left, right, top, bottom, height }))(document.querySelector('controlled-substances-signatures .shelf-header-controls button').getBoundingClientRect()));
+  const btn = await q('[data-waste=send]'), note = await app(() => { const n = document.querySelector('controlled-substances-signatures main .content > [data-esosave-waste-note]'), f = document.querySelector('controlled-substances-signatures shelf-panel-section'), h = document.querySelector('controlled-substances-signatures header');
+    return n ? { text: n.textContent, first: n.parentNode.firstElementChild === n, bottom: n.getBoundingClientRect().bottom, top: n.getBoundingClientRect().top, entry: f.getBoundingClientRect().top, header: h.getBoundingClientRect().bottom } : null; });
+  assert.equal(btn.text, 'Send to Ruralmed');
+  assert.ok(btn.r.right <= ok.left && ok.left - btn.r.right < 30 && Math.abs(btn.r.top - ok.top) < 2 && Math.abs(btn.r.height - ok.height) < 2, 'right beside OK, the same height');
+  assert.equal(note.text, 'While using ESO Save, you do not need to also do a separate waste form for Ruralmed. After you have added the waste data, click Send to Ruralmed and the form will be created for you.');
+  assert.ok(note.first && note.top >= note.header && note.bottom <= note.entry, 'the note is the first thing in the form, under its header and over nothing of ESO\'s');
+  // the check-and-send window: what the Flowchart and the run know is filled in
+  const wclick = (sel) => shEval((s) => document.getElementById('esosave-host').shadowRoot.querySelector(s).click(), sel);
+  const wval = (sel) => shEval((s) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector('[data-wastebox] ' + s); return el ? el.value : null; }, sel);
+  const wset = (sel, v) => shEval(([s, v]) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector('[data-wastebox] ' + s); el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, v]);
+  await wclick('[data-waste=send]');
+  await waitFor(async () => (await wval('[data-w=date]')) !== null, { label: 'the check-and-send window' });
+  const e0 = '[data-wentry="0"] ', e1 = '[data-wentry="1"] ';
+  assert.deepEqual([await wval('[data-w=date]'), await wval('[data-w=box]')], ['2026-09-15', ''], 'the day the drug was given; the drug box is asked');
+  assert.deepEqual([await wval(e0 + '[data-we=dosage]'), await wval(e0 + '[data-we=route]'), await wval(e0 + '[data-we=time]'), await wval(e0 + '[data-we=amount]'), await wval(e0 + '[data-we=witness]')], ['4 mg', 'IV', '14:31', '1 mg', 'BERG, CHAD'], 'the last dose with its measure, the route, the time, the waste and the witness');
+  assert.match((await q('[data-wentry="0"]')).text, /Given more than once on this run \(14:22 2 mg; 14:31 4 mg\)/);
+  assert.deepEqual([await wval(e1 + '[data-we=dosage]'), await wval(e1 + '[data-we=route]'), await wval(e1 + '[data-we=time]'), await wval(e1 + '[data-we=witness]')], ['', '', '', 'Nurse Jones'], 'a drug that is not on the Flowchart is asked about');
+  assert.match((await q('[data-wentry="1"]')).text, /has not signed in ESO yet/);
+  // what the website's form requires is required here: nothing goes without it
+  await wclick('[data-wact=send]');
+  await waitFor(async () => !!(await q('[data-werr]')), { label: 'refused' });
+  const err = (await q('[data-werr]')).text;
+  for (const need of ['the drug box number', 'replaced or not', 'the dosage of Oxygen', 'the route of Oxygen', 'the time Oxygen was given']) assert.ok(err.includes(need), need);
+  assert.ok(!/Aspirin/.test(err));
+  assert.deepEqual([(await table('form_submissions')).length, (await mails()).length], [0, 0], 'nothing was sent');
+  await wset('[data-w=box]', 'DB-7'); await wclick('[data-wrep=yes]');
+  await waitFor(async () => (await wval('[data-w=box]')) === 'DB-7', { label: 'redrawn with what was typed' });
+  await wset(e1 + '[data-we=dosage]', '15 L/min'); await wset(e1 + '[data-we=route]', 'IN'); await wset(e1 + '[data-we=time]', '14:25');
+  await wclick('[data-wact=send]');
+  await waitFor(async () => (await table('form_submissions')).length === 2 && (await mails()).length === 2, { label: 'the forms are on the website, the managers told' });
+  const rows = await table('form_submissions'), d0 = rows[0].data, d1 = rows[1].data;
+  assert.deepEqual(rows.map(r => [r.form_id, r.form_type, r.submitted_by, r.status_flag, r.is_expiration_check, r.expiration_data]), [[null, 'drug_form', 'u-medic', 'red_alert', false, null], [null, 'drug_form', 'u-medic', 'red_alert', false, null]], 'rows as the website\'s Forms page makes them, by the website user this ESO login is');
+  assert.deepEqual([d0.form_type, d0.date, d0.ambulance_number, d0.drug_name, d0.drug_dosage, d0.drug_route, d0.drug_time, d0.run_number, d0.patient_weight, d0.indication, d0.waste_amount, d0.waste_witness, d0.witnessName, d0.replaced, d0.status_flag],
+    ['drug_form', '2026-09-15', 'DB-7', 'Aspirin', '4 mg', 'IV', '14:31', inc, '81.6', 'Chest Pain', '1 mg', 'BERG, CHAD', 'BERG, CHAD', true, 'red_alert'], 'the website\'s own fields');
+  assert.ok(Number(d0.patient_age) >= 74, 'the age, from the date of birth');
+  assert.deepEqual(d0.crew_members.length, 2, 'both crew on the run');
+  assert.equal(d0.crew_members[0], 'Medic Test', 'named as the website names them');
+  assert.deepEqual([d0.signatureParamedic.userId, d0.signatureParamedic.name], ['u-medic', 'Medic Test']);
+  assert.match(d0.signatureWitness.dataUrl, /^data:image\/png;base64,/, 'the witness\'s signature, as signed in ESO');
+  assert.match(d0.notes, /Made by ESO Save.*Witness title: EMT\..*Doses on the run: 14:22 2 mg; 14:31 4 mg\./);
+  assert.deepEqual([d1.drug_name, d1.drug_dosage, d1.drug_route, d1.drug_time, d1.waste_amount, d1.waste_witness, d1.signatureWitness.dataUrl], ['Oxygen', '15 L/min', 'IN', '14:25', '', 'Nurse Jones', '']);
+  const m = await mails();
+  assert.deepEqual(m.map(x => [x.category, x.subject, x.auth, x.metadata.formType, x.metadata.hasRedAlert]), [['form_drug_administration_red_alert', '[URGENT] Drug Administration Needs Attention', 'Bearer test-anon', 'drug_form', true], ['form_drug_administration', 'New Drug Administration Submitted', 'Bearer test-anon', 'drug_form', false]], 'the website\'s own two messages to its managers');
+  assert.match(m[1].message, /submitted by Medic Test\.$/);
+  await waitFor(async () => ((await q('[data-waste=send]')) || {}).text === '✓ Sent to Ruralmed', { label: 'the button says it went' });
+  // the website does not answer: nothing is lost, the window stays with the reason
+  await T.control({ dbRefuse: 'form_submissions' });
+  // a second one for the same run is asked about first
+  await wclick('[data-waste=send]');
+  await waitFor(() => shEval(() => /Already sent to Ruralmed/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.askbox') || {}).textContent || '')), { label: 'asked before a second form' });
+  await askChoose('Cancel');
+  assert.equal(await wval('[data-w=date]'), null, 'cancelled: no window');
+  await wclick('[data-waste=send]');
+  await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked again' });
+  await askChoose('Send again');
+  await waitFor(async () => (await wval('[data-w=date]')) !== null, { label: 'the window again' });
+  await wset('[data-w=box]', 'DB-7'); await wclick('[data-wrep=no]');
+  await waitFor(async () => (await wval('[data-w=box]')) === 'DB-7', { label: 'redrawn' });
+  await wset(e1 + '[data-we=dosage]', '15 L/min'); await wset(e1 + '[data-we=route]', 'IN'); await wset(e1 + '[data-we=time]', '14:25');
+  await wclick('[data-wact=send]');
+  await waitFor(async () => /did not take the form/.test(((await q('[data-werr]')) || {}).text || ''), { label: 'said so' });
+  assert.equal((await table('form_submissions')).length, 2, 'nothing more was made');
+  await T.control({ dbRefuse: null });
+  await wclick('[data-wact=cancel]');
+  // a switch of its own, a person's unless the agency locks it: off, no button on ESO's form
+  await openSettingsPanel();
+  const tick = (i, on) => T.page.evaluate(([i, v]) => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.panel #' + i); c.checked = v; c.dispatchEvent(new Event('change', { bubbles: true })); }, [i, on]);
+  await tick('qwaste', false);
+  await waitFor(async () => (await q('[data-waste=send]')) === null && (await T.storage()).settings.wasteForm === false, { label: 'the button is gone' });
+  assert.equal(await app(() => document.querySelectorAll('[data-esosave-waste-note]').length), 0, 'and the note');
+  await tick('qwaste', true);
+  await waitFor(async () => !!(await q('[data-waste=send]')), { label: 'and back' });
+  // ESO's OK closes its form: the button goes with it
+  await app(() => document.querySelector('controlled-substances-signatures .shelf-header-controls button').click());
+  await waitFor(async () => (await q('[data-waste=send]')) === null, { label: 'gone with the form' });
+  assert.equal(await app(() => document.querySelectorAll('[data-esosave-waste-note]').length), 0, 'the note too');
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: 'TEST, MEDIC', settings: {} }) });
+  await T.control({ partner: null });
 });
 
 test('Billing: a tab of the card for the owner and whoever they give it to; ESO\'s records list, as it is filtered, is checked against the website both ways: a run not locked is marked incomplete the way the Billers page does it, a locked run still on the Incomplete page is marked done and cleared', async () => {

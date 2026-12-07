@@ -66,7 +66,7 @@ export function createMockEso() {
   const control = { loggedOut: false, rejectValue: null, failAutosaves: 0, refuseAutosaves: 0, failAttachments: 0, faxStatus: 'SUCCESS', userName: 'TEST, MEDIC', userId: 'person-1', dbDown: false, scanner: false, log: [] };
   // a stand-in for the extension's settings table (Supabase's REST shape): one row per ESO login
   const dbUsers = new Map();
-  const dbTables = { call_log_entries: [], users: [], ambulances: [], biller_row_highlights: [], biller_highlight_history: [], incomplete_run_status: [] }; // the agency's own tables, seeded by tests
+  const dbTables = { call_log_entries: [], users: [], ambulances: [], biller_row_highlights: [], biller_highlight_history: [], incomplete_run_status: [], form_submissions: [] }; // the agency's own tables, seeded by tests
   const dbTpl = { esosave_templates: new Map(), esosave_template_shares: [] }; // the crew's templates
   const faxHistory = []; // agency-wide, like ESO's Fax History
   const emails = [];
@@ -370,6 +370,7 @@ export function createMockEso() {
     'billing.details.responseUrgencyId': F('BILLINGRESPONSEURGENCYID', 'singleselect', 'Response Urgency', 'SL.BILLING_RESPONSE_URGENCY'),
     'billing.workRelated.isInjuryWorkRelatedId': F('BILLINGISINJURYWORKRELATEDID', 'singleselect', 'Was the incident work related?', 'SL.BILLING_WASINJURYWORKRELATED'),
     'flowchartTreatments.treatments.route': F('FLOWCHARTTREATMENTROUTE', 'singleselect', 'Route', 'UDL.AGENCYFLOWCHARTMEDICATIONROUTE'),
+    'flowchartTreatments.treatments.measure': F('FLOWCHARTTREATMENTMEASURE', 'singleselect', 'Measure', 'UDL.AGENCYFLOWCHARTMEDICATIONMEASURE'), // real ESO's name for it (captures 2026-12-07)
     'narrative.supportingSignsAndSymptomsEnhanced.signsAndSymptomsEnhanced': F('SIGNSANDSYMPTOMSENHANCED', 'collectionWithData', 'Signs/Symptoms'),
     'narrative.supportingSignsAndSymptomsEnhanced.signsAndSymptomsEnhanced.primaryId': F('SIGNSANDSYMPTOMSENHANCEDPRIMARYID', 'singleselect', 'Category', 'SL.SUPPORTINGPRIMARY'),
     'narrative.supportingSignsAndSymptomsEnhanced.signsAndSymptomsEnhanced.signId': F('SIGNSANDSYMPTOMSENHANCEDSIGNID', 'singleselect', 'Sign/Symptom', 'SL.SUPPORTINGSIGNSYMPTOM'),
@@ -571,9 +572,12 @@ export function createMockEso() {
       if (path === '/__native_seed' && req.method === 'POST') { const b = JSON.parse(body || '{}'); native.scans.push(...(b.scans || [])); if (b.lease) native.lease = b.lease; return send(200, { ok: true }); }
       if (path === '/__native_dump') return send(200, native);
       if (path === '/__native_reset' && req.method === 'POST') { native.scans = []; native.opened = []; native.consumed = []; native.claimed = []; native.lease = 0; return send(200, { ok: true }); }
+      // the website's function that tells its managers of a new form: what it was sent is kept for the tests
+      if (path === '/__fn/send-notification-email' && req.method === 'POST') { control.mails = control.mails || []; control.mails.push({ auth: req.headers.authorization || '', ...JSON.parse(body || '{}') }); return send(200, { ok: true }); }
+      if (path === '/__fn_mails') return send(200, control.mails || []);
       if (path === '/__db_seed' && req.method === 'POST') { const b = JSON.parse(body || '{}'); dbTables[b.table] = b.rows || []; return send(200, { ok: true }); }
       // the agency's tables, read the way Supabase's REST answers: ?col=eq.v, ?col=in.(a,b)
-      { const m = /^\/__db\/(call_log_entries|users|ambulances|biller_row_highlights|biller_highlight_history|incomplete_run_status)$/.exec(path);
+      { const m = /^\/__db\/(call_log_entries|users|ambulances|biller_row_highlights|biller_highlight_history|incomplete_run_status|form_submissions)$/.exec(path);
         if (m) {
           if (control.dbDown) { res.writeHead(503); return res.end(); }
           if (req.headers.apikey !== 'test-anon') return send(401, { message: 'No API key found in request' });

@@ -234,7 +234,12 @@ offer only the parts whose start is known. The arrest is a `clock:` question (`{
 of the call unless the day before; `clockField`). `quickFieldPicked` adds the trauma alert when
 Medical/Trauma is picked as a trauma on an injured patient. `histFrom` is
 `patient.medicalHistoryObtainedFrom`. `quickProtocolAges` writes each protocol's
-`ageCategoryId` (Adult Only / Pediatric Only; General is never used). The symptoms-resolved
+`ageCategoryId` (Adult Only / Pediatric Only; General is never used). That only reaches a
+protocol while it is unsent, so since 0.15.75 `quickSend` also passes `protocolAge` (the list
+id, from `quickProtocolAge`) to `fillTemplate`, which reads the Narrative view after the fill
+and EDITs `…protocolsUsed.items.['<itemId>'].ageCategoryId` (ref `PROTOCOLSUSEDAGECATEGORYID`)
+on every protocol of the run that has another value or none (one sent before the feature, or
+added on ESO's page: the owner's report of 2026-12-07). The symptoms-resolved
 answer is written to FAST and to LAMS (`qk.set.lamsResolved`).
 The patient's address (0.15.65): `addr`, `apt` (`optional`: never a must), `zip` (a `zip:`
 question, `ans.zip`, `ans.place`). ESO's places for a zip come from `GET /placesSearch?zip=`
@@ -411,6 +416,44 @@ fuzzy label matching (the owner's rule). In the Quick PCR the plan's ops become 
 (`attFacesheetApply`: names, DOB, sex, gender, race, ethnicity, address, zip), and what the form
 has no question for (middle name, SSN, phones) is kept as `qk.fsExtra` (in the draft) and sent
 with `fillTemplate`'s `extra` (one `saveOps` on the patient scope), then cleared.
+
+## Send to Ruralmed: the waste form (0.15.75)
+
+The owner's design (2026-12-07): ESO only, never in the Quick PCR; a button next to OK in ESO's
+Controlled Substances form "so they don't miss it", with the owner's note (`WASTE_NOTE`, their
+words). All in content.js (`layoutWaste`, `wasteRead`, `wasteOpen`, `wasteDraw`, `wasteSend`),
+plus inject.js `wasteInfo` (Flowchart treatments, date of birth, weight, primary impression,
+from `currentModel`).
+
+- ESO's form (capture of 2026-12-07): `<eso-shelf>` > `<controlled-substances-signatures>` >
+  `shelf-panel` with `h1` and `.shelf-header-controls button` OK; three entries
+  (`ng-repeat="i in [0, 1, 2]"`), each with `eso-field[data-field-ref]`
+  `CONTROLLSUBSTANCEMEDICATION` (`.display-value`), `CONTROLLSUBSTANCEAMOUNT` (input),
+  `CONTROLLSUBSTANCEWITNESSAGENCYPERSONID` (`.display-value`), `CONTROLLSUBSTANCEWITNESSNAME`
+  (input), `CONTROLLEDSUBSTANCEWITNESSTITLE` (input, spelled that way) and an `eso-signature`
+  (`.signing-area`, `signed-bg` when signed, a canvas). The form is read from the page, not the
+  model, so what is on screen is what goes. The element itself can have no size: `wastePanel`
+  goes by its `h1`.
+- The button is ours, fixed, in the shadow root, placed left of OK each layout pass, and gone
+  whenever OK is not the top thing at its own middle (a list or the signing pad over the form).
+  The note is a plain element put in as the first child of the form's `main .content` (marked
+  `data-esosave-waste-note`), so it scrolls with the form and covers nothing; it is taken out
+  with the button. It is the one place ESO Save puts an element inside ESO's own markup.
+- The website (`rmedwebsite`, `src/forms/DrugForm.tsx`, `src/pages/FormsPage.tsx`,
+  `src/utils/emailNotifications.ts`): one `form_submissions` row per medication,
+  `{ form_id: null, form_type: 'drug_form', data, submitted_by, status_flag: 'red_alert',
+  is_expiration_check: false, expiration_data: null }`, `data` in the page's `DrugFormData`
+  shape (`ambulance_number` is its "DrugBox Number"; `drug_route` one of IV IM IO PO SL IN ET;
+  `replaced` a required yes/no; `signatureParamedic { userId, dataUrl, name }`,
+  `signatureWitness { dataUrl }`), then the page's two messages to
+  `functions/v1/send-notification-email` (`SITE_FN`; categories
+  `form_drug_administration_red_alert` and `form_drug_administration`). If the website's form
+  gains or loses a required field, `wasteSend` and the test must follow it.
+- A run a form went for is remembered a week (`wasteSent` in storage): the button says so and a
+  second send is asked about. Switch: `wasteForm` (`#qwaste`).
+- The mock: `app.openControlled(entries)` builds the form; `/__db/form_submissions`;
+  `/__fn/send-notification-email` (read back at `/__fn_mails`); the Flowchart's real `measure`
+  field. The mock's treatment list has no narcotic, so the test wastes Aspirin.
 
 ## Billing (0.15.74)
 

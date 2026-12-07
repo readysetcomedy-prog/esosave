@@ -121,6 +121,30 @@ to bad signal or a hung page.
   template in the agency (by who made them once there are more than six). A folder shows how
   many settings it holds and how many are locked. All start shut; a tap opens one, and what is
   open stays open on that device, through redraws and the next time the panel is opened.
+- **Send to Ruralmed** (0.15.75), in ESO's own **Controlled Substances** form on the Signatures
+  tab (not in the Quick PCR). A blue **Send to Ruralmed** button sits right beside ESO's OK, and
+  the first thing in the form is the note: "While using ESO Save, you do not need to also do a
+  separate waste form for Ruralmed. After you have added the waste data, click Send to Ruralmed
+  and the form will be created for you." The button opens a check-and-send window that makes the
+  Ruralmed website's **Drug Administration/Waste form**, one for each medication on ESO's form
+  (it has three places):
+  - From ESO's form: the medication, the amount wasted, the witness (the crew member picked, or
+    the name typed), the witness's title, and the witness's signature as it was signed there.
+  - From the run: the run number, the crew, the patient's age and weight, the primary impression
+    as the indication, and, from the Flowchart, the dose with its measure, the route and the
+    time of that drug (matched by the drug's name; given more than once, the last is shown and
+    every dose goes in the notes). The day is the day the drug was given.
+  - Asked, because ESO's form has no place for them and the website requires them: the **drug
+    box number** and **Replaced / Not replaced**. Anything the Flowchart did not give (dose,
+    route, time) is asked too. Nothing is sent until every field the website requires is there.
+  - The paramedic is the website user whose name matches the ESO login, with their saved
+    signature (Settings, Signature) where they have one.
+  The forms land on the website's Forms page flagged red like any new drug form, and the
+  website's managers get its usual two messages (the urgent one and the "new form" one). The
+  button then reads **✓ Sent to Ruralmed**; pressing it again asks first, since a second send
+  makes a second form. If the website does not answer, the window stays with the reason and
+  nothing is lost. The button has its own switch (Settings, Quick buttons, Signatures tab:
+  on, a person's own unless the owner locks it).
 - **Billing** (0.15.74, a tab of the card beside Management). Only the agency's owner has it, and
   whoever the owner gives **Billing tab** to under Management, Managers. Its first tool, **Check
   ESO's list against the website**, takes ESO's own records list exactly as it is filtered (the
@@ -444,7 +468,10 @@ to bad signal or a hung page.
   happened is asked otherwise, since it is before the crew was there: the day of the call unless
   the day before is tapped, and the time punched on a pad. An injury marked Trauma or Medical &
   Trauma picks the trauma alert. Under the patient's history, who it was obtained from. Each
-  protocol picked is written with the age category the adult-or-child answer gives. Whether a
+  protocol picked is written with the age category the adult-or-child answer gives: Adult Only
+  for an adult, Pediatric Only for a child. Since 0.15.75 every send also sets it on every
+  protocol already on the run, so one sent before, or added on ESO's own page with none or with
+  another, is brought in line (before, a protocol once sent was never touched again). Whether a
   stroke's symptoms resolved is one answer written to both scales where two were done.
   The Patient tab ends with where the patient lives: the street, the apartment where there is
   one (never a must), and the zip punched on the pad. ESO's own table of places gives the city,
@@ -660,6 +687,12 @@ Not yet verified on the real ESO, and the first things to watch on a real call:
 4. **Signature pad snapshots** find the label by looking near the canvas. On ESO the label text may
    need tuning; the image is captured regardless.
 
+5. **Send to Ruralmed** (0.15.75) is built from one capture of ESO's Controlled Substances form
+   and the website's own code, and tested against stand-ins of both. To watch on the first real
+   one: the button beside OK and the note on an iPad, that the medication's name on ESO's form
+   finds the same drug on the Flowchart, that the witness's signature comes across, and that the
+   form shows on the website's Forms page and the managers get their messages.
+
 Known limit: ESO's app batches edits for about ten seconds before saving. If the page is reloaded
 inside that window, those ten seconds of typing were never handed to the extension. The signature
 snapshot covers the signature; other fields in that window are lost, same as today.
@@ -755,7 +788,7 @@ that device only. A Quick PCR draft is the same: on the device, with its run, un
 are meant to carry no patient: they are the crew member's own fill-ins (one made from a run
 leaves out what was typed on the Patient and Billing pages, and the editor warns before a save)
 and go to
-the agency's table (`esosave_templates`, `esosave_template_shares`) under their ESO id. It is never sent anywhere but ESO. Locked runs are purged automatically as soon as the lock is seen; a
+the agency's table (`esosave_templates`, `esosave_template_shares`) under their ESO id. It is never sent anywhere but ESO, with two exceptions the owner asked for, both to the agency's own website: the Billing tab's marks (run numbers only) and Send to Ruralmed (the waste form: run number, drug, dose, waste, witness and their signature, the patient's age and weight, the impression; no name). Locked runs are purged automatically as soon as the lock is seen; a
 retention window can be set in Settings.
 
 ## Development

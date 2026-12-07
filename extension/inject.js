@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.74';
+  const VERSION = '0.15.75';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1645,6 +1645,18 @@
     }
     done({ ok: true, rows, from: q.startDate, to: q.endDate, more: fs.filter(f => f && f.fieldRef !== 'PCRSEARCHSTATUS').length });
   }
+  // The run's treatments, the patient's birthday and weight and the primary impression, as the tabs hold them now: what the
+  // website's Drug Administration/Waste form asks for beside what ESO's Controlled Substances form has.
+  async function wasteInfo(a) {
+    const run = S.runs[a.recordId]; const out = { ok: !!run, treatments: [], dob: null, weightKg: null, impressionId: null };
+    if (run) {
+      try { const m = await currentModel(run, 'FlowchartTreatments'), raw = m && m.treatments; const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.values(raw) : []);
+        out.treatments = list.filter(x => x && !x.softDeleted).map(x => ({ registryId: x.flowchartTreatmentRegistryId, date: x.treatmentDate || null, dose: x.dose != null ? x.dose : null, measure: x.measure != null ? x.measure : null, route: x.route != null ? x.route : null })); } catch (e) { /* not read */ }
+      try { const m = await currentModel(run, 'Patient'), d = m && m.demographics; if (d) { out.dob = d.dob || null; out.weightKg = d.weightKg != null ? d.weightKg : (d.weight != null && d.weight !== '' ? Math.round(Number(d.weight) / 2.20462 * 10) / 10 : null); } } catch (e) { /* not read */ }
+      try { const m = await currentModel(run, 'Narrative'); out.impressionId = m && m.clinicalImpression ? m.clinicalImpression.primaryImpressionId : null; } catch (e) { /* not read */ }
+    }
+    post('event', { name: 'wasteInfo', id: a.id, ...out });
+  }
   // A crew member's own saved signature onto a provider line of the Signatures tab, as the app writes one (recorded: the
   // line's provider is the crew row's itemId, the signature its strokes with the time it was put there). ESO's four
   // provider lines are all just "Provider" on its page (seen 2026-12-07; "lead" is only the first one's name in the data),
@@ -1869,6 +1881,18 @@
       const r = await saveOps(run, 'patient', extra, 'facesheet', 'template');
       if (!r.ok) { refused.push({ scope: 'patient', name: 'From the facesheet (middle name, SSN, phones)', address: 'patient', error: r.error }); log(run, `Template "${a.tplName || ''}": ESO would not take what the facesheet gave: ${r.error}.`, 'warn'); }
       else if (r.held) held = true;
+    }
+    if (a.protocolAge != null) { // each protocol the run holds, whoever put it there and whenever, gets the age category the form's Adult or Child says
+      try {
+        const m = await currentModel(run, 'Narrative'), raw = m && m.clinicalImpression && m.clinicalImpression.protocolsUsed && m.clinicalImpression.protocolsUsed.items;
+        const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.entries(raw).map(([k, x]) => (x && typeof x === 'object' ? { itemId: k, ...x } : null)) : []);
+        const ops = list.filter(x => x && x.itemId != null && String(x.ageCategoryId) !== String(a.protocolAge)).map(x => ({ verb: 'EDIT', address: `narrative.clinicalImpression.protocolsUsed.items.['${x.itemId}'].ageCategoryId`, fieldRef: 'PROTOCOLSUSEDAGECATEGORYID', value: a.protocolAge, dataType: 'singleselect' }));
+        if (ops.length) {
+          const r = await saveOpsIsolating(run, 'narrative', ops, 'protocol age category', 'template');
+          if (!r.ok) log(run, `Template "${a.tplName || ''}": the protocols' age category could not be written. ${r.error || ''}`, 'warn');
+          else { if (r.held) held = true; for (const x of r.refused) { refused.push({ scope: 'narrative', name: 'Age Category of a protocol', address: x.op.address, error: x.error }); log(run, `Template "${a.tplName || ''}": ESO would not take the age category of a protocol (${x.op.address}): ${x.error}. Left out.`, 'warn'); } }
+        }
+      } catch (e) { /* the tab could not be read: the protocols this send added carry it themselves */ }
     }
     if (a.place) {
       const r = await saveOps(run, 'none', [{ verb: 'EDIT', address: 'patient.contact.address.placeId', fieldRef: 'PATIENTPLACEID', value: a.place, dataType: 'string', isComplexType: true }], 'place', 'template');
@@ -2176,6 +2200,7 @@
         else if (a.name === 'valIssues') { post('event', { name: 'valIssues', id: a.id, issues: VAL.issues && VAL.recordId === a.recordId ? VAL.issues.filter(i => i && i.fieldRef).map(i => ({ ref: String(i.fieldRef).toUpperCase(), err: i.severityId === 1, msg: `${i.label || ((S.catalog && S.catalog.fields.find(f => f.r === String(i.fieldRef).toUpperCase())) || {}).n || String(i.address || i.fieldRef).split('.').pop()}: ${String(i.summary || i.description || '')}`, row: Array.isArray(i.ids) && i.ids.length > 0 })) : null }); }
         else if (a.name === 'capture') { post('event', { name: 'capture', id: a.id, state: captureState() }); }
         else if (a.name === 'sceneAddress') { sceneAddress(a); }
+        else if (a.name === 'wasteInfo') { wasteInfo(a).catch(() => post('event', { name: 'wasteInfo', id: a.id, ok: false, treatments: [] })); }
         else if (a.name === 'listRuns') { listRuns(a).catch(e => post('event', { name: 'listRuns', id: a.id, ok: false, error: String(e && e.message || e) })); }
         else if (a.name === 'autoSign') { autoSign(a).catch(e => { try { console.error('esosave autoSign', e); } catch (x) { /* no console */ } post('event', { name: 'autoSign', id: a.id, ok: false, error: String(e && e.message || e) }); }); }
         else if (a.name === 'fillTemplate') { fillTemplate(a); }

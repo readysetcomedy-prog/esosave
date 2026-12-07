@@ -660,6 +660,26 @@
     }
   });
   const shelfHost = document.getElementById('shelfhost');
+  // ESO's Controlled Substances form (Signatures tab), as its page is built (capture 2026-12-07): a shelf with OK in its
+  // header and three "Witness to Waste Signature" entries, each a medication, an amount, the witness and their signature
+  app.openControlled = (entries = []) => {
+    const el = document.createElement('eso-shelf'); el.className = 'eso-modal-family show';
+    el.style.cssText = 'position:fixed;top:0;right:0;bottom:0;width:738px;background:#fff;z-index:50;box-shadow:-4px 0 18px rgba(0,0,0,.3);overflow:auto';
+    const one = (i) => { const e = entries[i] || {};
+      return `<div ng-repeat="i in [0, 1, 2]" ng-controller="controlledSubstancesSignature"><shelf-panel-section>Witness to Waste Signature</shelf-panel-section>
+        <eso-field class="eso-field" data-field-ref="CONTROLLSUBSTANCEMEDICATION"><div class="label-container"><label>Medication</label></div><eso-control><eso-single-select><div class="field-area"><div class="display-value">${e.drug || ''}</div></div></eso-single-select></eso-control></eso-field>
+        <eso-field class="eso-field" data-field-ref="CONTROLLSUBSTANCEAMOUNT"><div class="label-container"><label>Amount</label></div><eso-control><eso-text><input type="text" class="input" value="${e.amount || ''}"></eso-text></eso-control></eso-field>
+        <eso-field class="eso-field" data-field-ref="CONTROLLSUBSTANCEWITNESSAGENCYPERSONID"><div class="label-container"><label>Personnel Witness Name</label></div><eso-control><eso-single-select><div class="field-area"><div class="display-value">${e.person || ''}</div></div></eso-single-select></eso-control></eso-field>
+        <eso-field class="eso-field" data-field-ref="CONTROLLSUBSTANCEWITNESSNAME"><div class="label-container"><label>Witness Name</label></div><eso-control><eso-text><input type="text" class="input" value="${e.witness || ''}"></eso-text></eso-control></eso-field>
+        <eso-field class="eso-field" data-field-ref="CONTROLLEDSUBSTANCEWITNESSTITLE"><div class="label-container"><label>Witness Title</label></div><eso-control><eso-text><input type="text" class="input" value="${e.title || ''}"></eso-text></eso-control></eso-field>
+        <eso-signature><div class="signing-area ${e.signed ? 'signed-bg' : 'sign-click-here-bg'}" style="border:1px solid #ccc;width:300px;height:99px"><canvas width="300" height="99"></canvas></div></eso-signature></div>`; };
+    el.innerHTML = `<panel><main><controlled-substances-signatures class="signature-panel"><shelf-panel class="shelf-panel" style="position:static;width:auto;height:auto;box-shadow:none;overflow:visible"><header style="width:738px;display:block;padding:0;box-sizing:border-box"><div class="shelf-header-row" style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px">
+      <div class="shelf-title-info" style="width:calc(100% - 135px)"><h1 style="margin:0;font-size:22px">Controlled Substances</h1></div><div class="shelf-header-controls"><button class="btn green-btn workflow-btn" style="height:40px;padding:0 18px">OK</button></div></div></header>
+      <main class="viewport no-search"><div class="content" style="padding:0 14px">${[0, 1, 2].map(one).join('')}</div></main></shelf-panel></controlled-substances-signatures></main></panel>`;
+    el.querySelectorAll('eso-signature').forEach((g, i) => { if (!(entries[i] || {}).signed) return; const c = g.querySelector('canvas').getContext('2d'); c.lineWidth = 2; c.beginPath(); c.moveTo(20, 70); c.bezierCurveTo(80, 10, 120, 90, 180, 40); c.lineTo(270, 60); c.stroke(); });
+    el.querySelector('.shelf-header-controls button').addEventListener('click', () => el.remove());
+    document.body.appendChild(el); return el;
+  };
   function openShelf({ title, items, multi, checked, onOk, onPick }) {
     app.shelfOpens++;
     const el = document.createElement('shelf-panel');

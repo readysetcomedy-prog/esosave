@@ -43,7 +43,7 @@
   const sget = (keys) => new Promise(res => storage.get(keys, (v) => res(v || {})));
   const sset = (obj) => new Promise(res => storage.set(obj, () => res()));
   const sremove = (keys) => new Promise(res => storage.remove(keys, () => res()));
-  const DEFAULT_SETTINGS = { signature: null, optOut: false, newRecordOff: true, valHighlight: true, quickTreatments: true, quickVitals: true, purgeHoursAfterLock: 0, probeSec: 20, heldProbeSec: 8, warmTabs: true, cardCollapsed: false, showTimes: true, sendPrompt: true, unsentList: true, quickHistory: true, quickMeds: true, quickAllergies: true, quickAcuity: true, quickDelays: true, quickTransport: true, quickAssess: true, quickDisposition: true, autoResponse: true, quickIncident: true, quickMechanism: true, quickFacilities: true, quickNarrative: true, quickPatient: true, quickRefusal: true, autoMileage: true, askBeforeLock: true, cadGate: true, vitalCopySkip: [], tplLocks: [], facilitySending: [], facilityDestination: [] };
+  const DEFAULT_SETTINGS = { signature: null, optOut: false, newRecordOff: true, valHighlight: true, quickTreatments: true, quickVitals: true, wasteForm: true, purgeHoursAfterLock: 0, probeSec: 20, heldProbeSec: 8, warmTabs: true, cardCollapsed: false, showTimes: true, sendPrompt: true, unsentList: true, quickHistory: true, quickMeds: true, quickAllergies: true, quickAcuity: true, quickDelays: true, quickTransport: true, quickAssess: true, quickDisposition: true, autoResponse: true, quickIncident: true, quickMechanism: true, quickFacilities: true, quickNarrative: true, quickPatient: true, quickRefusal: true, autoMileage: true, askBeforeLock: true, cadGate: true, vitalCopySkip: [], tplLocks: [], facilitySending: [], facilityDestination: [] };
   // The agency's standard facility chips (ids and names from ESO's saved facilities). Every install
   // starts with these; Settings can add or remove per device.
   const FAC = {
@@ -75,7 +75,7 @@
   // every tablet) is itself the agency's choice, made on the Management tab; today's agency block
   // starts locked, the rest open. A person's row carries the open ones; the agency row the locked
   // ones, the lock list, the template locks and the managers.
-  const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'quickVitals', 'vitalCopySkip', 'facilitySending', 'facilityDestination', 'signature'];
+  const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'wasteForm', 'quickVitals', 'vitalCopySkip', 'facilitySending', 'facilityDestination', 'signature'];
   const DEFAULT_LOCKS = ['purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff'];
   const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features']; // always the agency's: never a person's, never a Settings switch
   const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k) && k !== 'signature') : DEFAULT_LOCKS.slice();
@@ -191,6 +191,7 @@
     settings = data.settings;
     facilityTypes = data.all.facilityTypes || null;
     openFold = new Set(Array.isArray(data.all.folds) ? data.all.folds : []);
+    wasteSent = Object.fromEntries(Object.entries(data.all.wasteSent || {}).filter(([, at]) => Date.now() - at < 7 * 86400000));
     catalog = data.all.catalog || null;
     tpls = data.all.tpls || tpls;
     renderBar();
@@ -233,7 +234,7 @@
       if (panelOpen && (panelView === 'settings' || panelView === 'management')) renderPanel(); layoutQuick();
     } else if (type === 'event' && payload && payload.name === 'attached') {
       onAttached(payload);
-    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels' || payload.name === 'valIssues' || payload.name === 'places' || payload.name === 'sceneAddress' || payload.name === 'autoSign' || payload.name === 'listRuns')) {
+    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels' || payload.name === 'valIssues' || payload.name === 'places' || payload.name === 'sceneAddress' || payload.name === 'autoSign' || payload.name === 'listRuns' || payload.name === 'wasteInfo')) {
       const w = pageWaits.get(payload.id); if (w) { pageWaits.delete(payload.id); w(payload); }
     } else if (type === 'event' && payload && payload.name === 'attachProgress') {
       onAttachProgress(payload);
@@ -718,6 +719,146 @@
     panel.querySelectorAll('.mgmt [data-perm]').forEach(el => el.addEventListener('change', onManagement));
     panel.querySelectorAll('[data-act]').forEach(el => { if (!el.closest('.mgmt')) el.addEventListener('click', onPanelAction); });
   }
+  // ---- the waste form (the owner's design, 2026-12-07): ESO's Controlled Substances form (Signatures tab) gets a "Send to
+  // Ruralmed" button beside its OK. It makes the website's Drug Administration/Waste form (`form_submissions`, form_type
+  // 'drug_form', as the website's FormsPage.handleSubmit inserts one) from what the form shows, one for each medication,
+  // so the crew does not fill a second form. What ESO's form does not hold is taken from the run (the dose, route and time
+  // of that drug on the Flowchart, the patient's age and weight, the impression) and asked where ESO has no such thing (the
+  // drug box number, replaced or not), shown to be checked before it is sent. Nothing is written to ESO.
+  const SITE_FN = ON_ESO ? 'https://qkprkwydxbtybaxylhln.supabase.co/functions/v1' : location.origin + '/__fn';
+  const WASTE_NOTE = 'While using ESO Save, you do not need to also do a separate waste form for Ruralmed. After you have added the waste data, click Send to Ruralmed and the form will be created for you.';
+  const WASTE_ROUTES = [['IV', /intravenous|\biv\b/i], ['IM', /intramuscular|\bim\b/i], ['IO', /intraosseous|\bio\b/i], ['PO', /oral|\bpo\b|by mouth/i], ['SL', /sublingual|\bsl\b/i], ['IN', /intranasal|\bin\b/i], ['ET', /endotracheal|\bet\b/i]];
+  let wasteEls = null, waste = null; // the button and the note on ESO's form; the open "check and send" window
+  const wastePanel = () => Array.from(document.querySelectorAll('controlled-substances-signatures')).find(p => visible(p) || Array.from(p.querySelectorAll('h1')).some(visible)) || null; // the element itself can have no size of its own
+  function layoutWaste() {
+    const run = currentRun(), panel = !off() && settings.wasteForm !== false && run && !run.locked ? wastePanel() : null;
+    const ok = panel && Array.from(panel.querySelectorAll('.shelf-header-controls button, header button')).find(b => visible(b) && /^OK$/i.test(norm(b.textContent)));
+    // a list ESO opens over its form (the medications, the crew), or its signing pad, covers the OK: the button goes with it
+    const top = ok ? (() => { const q = ok.getBoundingClientRect(), t = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return !!waste || (!!t && (t === ok || ok.contains(t))); })() : false; // (the check-and-send window of ours is over it meanwhile: the note stays)
+    if (!ok || !top || modalOpen() || !shadow) { if (wasteEls) { wasteEls.btn.remove(); wasteEls.note.remove(); wasteEls = null; } document.querySelectorAll('[data-esosave-waste-note]').forEach(n => n.remove()); return; }
+    if (!wasteEls) {
+      const btn = document.createElement('button'); btn.type = 'button'; btn.dataset.waste = 'send'; btn.textContent = 'Send to Ruralmed'; btn.title = WASTE_NOTE;
+      btn.style.cssText = 'position:fixed;z-index:2147483640;pointer-events:auto;border:0;border-radius:6px;background:#1d4ed8;color:#fff;font:700 15px -apple-system,system-ui,sans-serif;padding:0 16px;cursor:pointer;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.25)';
+      btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); wasteOpen(); });
+      const note = document.createElement('div'); note.dataset.waste = 'note'; note.textContent = WASTE_NOTE;
+      note.dataset.esosaveWasteNote = '1';
+      shadow.appendChild(btn); wasteEls = { btn, note };
+    }
+    const { btn, note } = wasteEls, r = ok.getBoundingClientRect(), sent = !!wasteSent[run.recordId];
+    btn.textContent = sent ? '✓ Sent to Ruralmed' : 'Send to Ruralmed'; btn.style.display = waste ? 'none' : '';
+    btn.style.height = Math.round(r.height) + 'px'; btn.style.top = Math.round(r.top) + 'px';
+    const w = btn.getBoundingClientRect().width || 150;
+    btn.style.left = Math.round(r.left - w - 10) + 'px';
+    // the note is the first thing in ESO's form, under its header, and scrolls with the form: nothing of ESO's is covered.
+    // (Where the form has no place for it, it sits fixed under the header instead.)
+    const home = panel.querySelector('main .content') || panel.querySelector('main');
+    if (home) { if (note.parentNode !== home || home.firstElementChild !== note) { note.style.cssText = 'display:block;margin:10px 12px 4px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:8px;padding:8px 12px;font:600 14px/1.35 -apple-system,system-ui,sans-serif;box-sizing:border-box'; home.insertBefore(note, home.firstChild); } }
+    else { const pr = (panel.querySelector('header') || panel).getBoundingClientRect(); if (note.parentNode !== shadow) shadow.appendChild(note);
+      note.style.cssText = `position:fixed;z-index:2147483640;pointer-events:none;left:${Math.round(pr.left + 12)}px;width:${Math.round(pr.width - 24)}px;top:${Math.round(r.bottom + 10)}px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;border-radius:8px;padding:8px 12px;font-size:14px;line-height:1.35;font-weight:600;box-sizing:border-box`; }
+  }
+  let wasteSent = {}; // run -> when its form went (kept a week on the device), so the button says so and a second one is asked about first
+  // what ESO's form shows: each of its three entries that names a medication, with the witness's signature as a picture
+  function wasteRead(panel) {
+    const shown = (f) => f ? norm((f.querySelector('.display-value') || {}).textContent || '') : '', typed = (f) => f ? norm((f.querySelector('input') || {}).value || '') : '';
+    // each entry is ESO's own block (its medication with the fields and the signature that belong to it), never matched by position across the form
+    return Array.from(panel.querySelectorAll('eso-field[data-field-ref="CONTROLLSUBSTANCEMEDICATION"]')).map((f) => {
+      let box = f.closest('[ng-controller="controlledSubstancesSignature"], [ng-repeat]');
+      if (!box) { box = f.parentElement; while (box && box !== panel && !box.querySelector('eso-signature')) box = box.parentElement; }
+      if (!box || box.querySelectorAll('eso-field[data-field-ref="CONTROLLSUBSTANCEMEDICATION"]').length !== 1) return { drug: shown(f), amount: '', witness: '', title: '', sig: '' }; // not laid out as known: the drug alone, the rest is asked
+      const one = (ref) => box.querySelector(`eso-field[data-field-ref="${ref}"]`), g = box.querySelector('eso-signature'), area = g && g.querySelector('.signing-area'), canvas = g && g.querySelector('canvas'); let sig = '';
+      if (canvas && area && /signed-bg/.test(area.className)) { try { sig = canvas.toDataURL('image/png'); } catch (e) { sig = ''; } }
+      return { drug: shown(f), amount: typed(one('CONTROLLSUBSTANCEAMOUNT')), witness: typed(one('CONTROLLSUBSTANCEWITNESSNAME')) || shown(one('CONTROLLSUBSTANCEWITNESSAGENCYPERSONID')), title: typed(one('CONTROLLEDSUBSTANCEWITNESSTITLE')), sig }; }).filter(e => e.drug);
+  }
+  const titleName = (eso) => { const [l, f] = String(eso || '').split(',').map(x => norm(x)); const cap = (t) => t.toLowerCase().replace(/(^|[\s'-])([a-z])/g, (m, a, b) => a + b.toUpperCase()); return f ? `${cap(f)} ${cap(l)}` : cap(l || ''); };
+  async function wasteOpen() {
+    const run = currentRun(), panel = wastePanel(); if (!run || !panel || waste) return;
+    const entries = wasteRead(panel);
+    if (entries.length && wasteSent[run.recordId]) { const again = await new Promise(res => askBox('Already sent to Ruralmed', 'A waste form was already made on the Ruralmed website for this run from here. Sending again makes another one. Send again only if more was wasted, or the first was wrong.', [['Send again', true], ['Cancel', false]], res)); if (!again) return; }
+    if (!entries.length) { alert('ESO Save: there is no waste on the form yet. Pick the medication and enter the amount in ESO\'s form first, then press Send to Ruralmed.'); return; }
+    showVeilMessage('Reading the run…', 'The dose, the route and the time of each drug, from the Flowchart.');
+    const info = (await pageAsk('wasteInfo', { recordId: run.recordId }, 30000)) || { treatments: [] };
+    let users = [];
+    try { users = await agencyGet('users?select=id,first_name,last_name'); } catch (e) { users = []; }
+    hideVeil();
+    const reg = catalog && (catalog.fields || []).find(f => f.r === 'FLOWCHARTTREATMENTREGISTRYID'), mea = catalog && (catalog.fields || []).find(f => f.r === 'FLOWCHARTTREATMENTMEASURE'), rou = catalog && (catalog.fields || []).find(f => f.r === 'FLOWCHARTTREATMENTROUTE'), imp = catalog && (catalog.fields || []).find(f => f.r === 'PRIMARYIMPRESSIONID');
+    const key = (t) => String(t || '').toLowerCase().replace(/[^a-z]/g, ' ').trim().split(/\s+/)[0] || '';
+    const hm = (d) => { const m = /(\d{1,2}):(\d{2})/.exec(String(d || '')); return m ? `${m[1].padStart(2, '0')}:${m[2]}` : ''; };
+    const day = (d) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(d || '')); return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : ''; };
+    const given = (info.treatments || []).map(t => ({ ...t, name: reg && reg.l ? nameOf(reg.l, t.registryId) : '' }));
+    const today = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+    let date = '';
+    for (const e of entries) {
+      const hits = given.filter(t => key(t.name) && key(t.name) === key(e.drug)).sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))), last = hits[hits.length - 1];
+      const say = (t) => `${t.dose != null && t.dose !== '' ? t.dose : ''}${t.measure != null && mea && mea.l ? ' ' + String(nameOf(mea.l, t.measure)).replace(/\s*\(.*\)\s*$/, m => (/\(([^)]+)\)/.exec(m) || [0, m])[1]) : ''}`.trim();
+      const rn = last && last.route != null && rou && rou.l ? nameOf(rou.l, last.route) : '';
+      e.dosage = last ? say(last) : ''; e.route = (WASTE_ROUTES.find(([, re]) => re.test(rn)) || [''])[0]; e.time = last ? hm(last.date) : '';
+      e.doses = hits.length > 1 ? hits.map(t => `${hm(t.date)} ${say(t)}`.trim()).join('; ') : '';
+      if (last && !date) date = day(last.date);
+    }
+    const me = (users || []).filter(sameCrew), mine = me.length === 1 ? me[0] : null;
+    const siteName = (eso) => { const [l, f] = String(eso || '').split(',').map(nameKey); const u = (users || []).filter(x => nameKey(x.last_name) === l && (!f || nameKey(x.first_name) === f || nameKey(x.first_name).startsWith(f) || f.startsWith(nameKey(x.first_name)))); return u.length === 1 ? `${u[0].first_name} ${u[0].last_name}` : titleName(eso); };
+    const crew = runCrew().map(c => siteName(c.name)).filter(Boolean);
+    const age = (() => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(info.dob || '')); if (!m) return ''; const b = new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])), n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n < new Date(n.getFullYear(), b.getMonth(), b.getDate())) a--; return a >= 0 && a < 130 ? String(a) : ''; })();
+    waste = { recordId: run.recordId, run: run.incidentNumber || '', date: date || today, box: '', replaced: null, entries, crew, mine, age, weight: info.weightKg != null ? String(info.weightKg) : '', indication: info.impressionId != null && imp && imp.l ? nameOf(imp.l, info.impressionId) : '', busy: false, error: '' };
+    wasteDraw();
+  }
+  function wasteDraw() {
+    hideVeil(); if (!shadow || !waste) return;
+    const w = waste, inp = 'style="font:inherit;font-size:15px;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;width:100%;box-sizing:border-box"';
+    const lab = (t, req) => `<div style="font-size:12px;font-weight:700;color:#475569;margin:8px 0 3px">${t}${req ? ' *' : ''}</div>`;
+    veil = document.createElement('div'); veil.className = 'veil'; veil.style.cursor = 'default';
+    veil.innerHTML = `<div class="box" data-wastebox style="width:min(620px,calc(100vw - 24px));max-height:calc(100vh - 32px);overflow:auto;text-align:left"><h2 style="margin:0 0 4px">Send to Ruralmed</h2>
+      <div class="why" style="font-size:13px;margin:0 0 6px">This makes the Drug Administration/Waste form on the Ruralmed website for run <b>${esc(w.run || '(no run number yet)')}</b>${w.entries.length > 1 ? `, one for each of the ${w.entries.length} medications` : ''}. Check it over; what ESO's form does not have is asked here.</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 12px"><div>${lab('Drug box number', 1)}<input type="text" data-w="box" value="${esc(w.box)}" ${inp}></div><div>${lab('Date', 1)}<input type="date" data-w="date" value="${esc(w.date)}" ${inp}></div></div>
+      ${lab('Was it replaced?', 1)}<div style="display:flex;gap:8px"><button type="button" class="a ${w.replaced === true ? '' : 'sec'}" data-wrep="yes">Replaced</button><button type="button" class="a ${w.replaced === false ? '' : 'sec'}" data-wrep="no">Not replaced</button></div>
+      ${w.entries.map((e, i) => `<div data-wentry="${i}" style="border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px 12px;margin-top:12px"><div style="font-weight:700;font-size:16px">${esc(e.drug)}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 12px"><div>${lab('Dosage given', 1)}<input type="text" data-we="dosage" value="${esc(e.dosage)}" ${inp}></div>
+          <div>${lab('Route', 1)}<select data-we="route" ${inp}><option value="">Select</option>${WASTE_ROUTES.map(([r]) => `<option ${e.route === r ? 'selected' : ''}>${r}</option>`).join('')}</select></div>
+          <div>${lab('Time given', 1)}<input type="time" data-we="time" value="${esc(e.time)}" ${inp}></div></div>
+        ${e.doses ? `<div class="why" style="font-size:12px;margin:6px 0 0">Given more than once on this run (${esc(e.doses)}): the last is shown; all of them go in the notes.</div>` : ''}
+        <div style="display:grid;grid-template-columns:1fr 2fr;gap:0 12px"><div>${lab('Waste amount')}<input type="text" data-we="amount" value="${esc(e.amount)}" ${inp}></div><div>${lab('Witness', 1)}<input type="text" data-we="witness" value="${esc(e.witness)}" ${inp}></div></div>
+        <div class="why" style="font-size:12px;margin:6px 0 0">${e.sig ? 'The witness\'s signature goes with it, as signed in ESO.' : '<b style="color:#b45309">The witness has not signed in ESO yet:</b> the form goes without their signature.'}${e.title ? ` Witness title: ${esc(e.title)}.` : ''}</div></div>`).join('')}
+      <div class="why" style="font-size:12px;margin:10px 0 0">Paramedic: <b>${esc(w.mine ? `${w.mine.first_name} ${w.mine.last_name}` : titleName(user))}</b>${w.mine ? '' : ' (no one website user matches this ESO login: the form is sent with the name only)'}${mySig() ? ', with your saved signature' : ', with no signature (save one under Settings, Signature, to have it added)'}. Crew: ${esc(w.crew.join(', ') || 'not on the run yet')}.${w.age || w.weight ? ` Patient: ${w.age ? esc(w.age) + ' years' : ''}${w.age && w.weight ? ', ' : ''}${w.weight ? esc(w.weight) + ' kg' : ''}.` : ''}${w.indication ? ` Indication: ${esc(w.indication)}.` : ''}</div>
+      ${w.error ? `<div data-werr style="color:#b91c1c;font-weight:700;margin:10px 0 0">${esc(w.error)}</div>` : ''}
+      <div class="actions" style="margin-top:14px"><button class="a" data-wact="send" ${w.busy ? 'disabled' : ''}>${w.busy ? 'Sending…' : 'Send to Ruralmed'}</button><button class="a sec" data-wact="cancel" ${w.busy ? 'disabled' : ''}>Cancel</button></div></div>`;
+    const box = veil.querySelector('[data-wastebox]');
+    box.querySelectorAll('[data-w]').forEach(i => i.addEventListener('input', () => { w[i.dataset.w] = i.value; }));
+    box.querySelectorAll('[data-we]').forEach(i => { const on = () => { w.entries[Number(i.closest('[data-wentry]').dataset.wentry)][i.dataset.we] = i.value; }; i.addEventListener('input', on); i.addEventListener('change', on); });
+    box.querySelectorAll('[data-wrep]').forEach(b => b.addEventListener('click', () => { w.replaced = b.dataset.wrep === 'yes'; wasteDraw(); }));
+    box.querySelector('[data-wact=cancel]').addEventListener('click', () => { waste = null; hideVeil(); });
+    box.querySelector('[data-wact=send]').addEventListener('click', wasteSend);
+    shadow.appendChild(veil);
+  }
+  async function wasteSend() {
+    const w = waste; if (!w || w.busy) return;
+    const lacks = [];
+    if (!norm(w.box)) lacks.push('the drug box number'); if (!w.date) lacks.push('the date'); if (w.replaced === null) lacks.push('replaced or not');
+    w.entries.forEach(e => { if (!norm(e.dosage)) lacks.push(`the dosage of ${e.drug}`); if (!e.route) lacks.push(`the route of ${e.drug}`); if (!e.time) lacks.push(`the time ${e.drug} was given`); if (!norm(e.witness)) lacks.push(`the witness for ${e.drug}`); });
+    if (lacks.length) { w.error = `The website's form needs ${lacks.join(', ')}.`; wasteDraw(); return; }
+    w.busy = true; w.error = ''; wasteDraw();
+    const g = mySig(); let sigUrl = '';
+    if (g) { try { const c = document.createElement('canvas'); c.width = SIG.w; c.height = SIG.h; sigDraw(c, g.strokes); sigUrl = c.toDataURL('image/png'); } catch (e) { sigUrl = ''; } }
+    const who = w.mine ? `${w.mine.first_name} ${w.mine.last_name}` : titleName(user);
+    let n = 0;
+    try {
+      for (const e of w.entries) {
+        const data = { form_type: 'drug_form', date: w.date, ambulance_number: norm(w.box), crew_members: w.crew.length ? w.crew : [who], drug_name: e.drug, drug_dosage: norm(e.dosage), drug_route: e.route, drug_time: e.time, run_number: w.run,
+          patient_age: w.age, patient_weight: w.weight, indication: w.indication, waste_amount: norm(e.amount), waste_witness: norm(e.witness), replaced: w.replaced,
+          signatureParamedic: { userId: w.mine ? w.mine.id : '', dataUrl: sigUrl, name: who }, witnessName: norm(e.witness), signatureWitness: { dataUrl: e.sig || '' },
+          notes: ['Made by ESO Save from ESO\'s Controlled Substances form.', e.title ? `Witness title: ${e.title}.` : '', e.doses ? `Doses on the run: ${e.doses}.` : '', w.mine ? '' : `No website user matched the ESO login ${user || ''}.`].filter(Boolean).join(' '), status_flag: 'red_alert' };
+        await agencyWrite('POST', 'form_submissions', { form_id: null, form_type: 'drug_form', data, submitted_by: w.mine ? w.mine.id : null, status_flag: 'red_alert', is_expiration_check: false, expiration_data: null });
+        n++;
+      }
+    } catch (err) { w.busy = false; w.error = `${n ? `${n} of ${w.entries.length} went. ` : ''}The website did not take the form (${err.message}): check the signal and send again${n ? ' (the ones that went are not sent twice)' : ''}.`; w.entries = w.entries.slice(n); wasteDraw(); return; }
+    // the website tells its managers of a new form itself, by these two messages; the same are sent here
+    const mail = (category, subject, message, red) => fetch(`${SITE_FN}/send-notification-email`, { method: 'POST', headers: { Authorization: 'Bearer ' + AGENCY_DB.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ category, subject, message, actionUrl: 'https://rmedems.com/forms', metadata: { formType: 'drug_form', hasRedAlert: red, submitterName: who } }) }).catch(() => {});
+    mail('form_drug_administration_red_alert', '[URGENT] Drug Administration Needs Attention', `A new Drug Administration has been submitted with a red alert status by ${who}.`, true);
+    mail('form_drug_administration', 'New Drug Administration Submitted', `A new Drug Administration has been submitted by ${who}.`, false);
+    wasteSent[w.recordId] = Date.now(); sset({ wasteSent }); waste = null;
+    notice('Sent to Ruralmed', `${n} waste form${n === 1 ? '' : 's'} made on the Ruralmed website for run ${w.run}. You do not need to fill one there.`, 5000);
+    layoutWaste();
+  }
   // ---- Billing (the owner's design, 2026-12-07): a tab of the card for the owner and whoever they give "Billing tab" to.
   // Its first tool checks ESO's records list, as it is filtered (a provider, a unit, days, anything), against the website,
   // both ways, each run looked up by run number in the agency's call log:
@@ -1200,7 +1341,8 @@
       ['patient', 'Patient tab', ['quickHistory', 'quickMeds', 'quickAllergies', 'quickPatient']],
       ['narrative', 'Narrative tab', ['quickAcuity', 'quickTransport', 'quickMechanism', 'quickNarrative']],
       ['flow', 'Flowchart and Assessments', ['quickTreatments', 'quickAssess']],
-      ['refusal', 'Refusal form', ['quickRefusal']]]],
+      ['refusal', 'Refusal form', ['quickRefusal']],
+      ['signatures', 'Signatures tab', ['wasteForm']]]],
     ['vitals', 'Vitals copy', ['quickVitals', 'vitalCopySkip']],
     ['fac', 'Facility chips', [['sending', 'Sending facilities (Scene)', ['facilitySending']], ['dest', 'Destination facilities', ['facilityDestination']]]],
   ];
@@ -1237,6 +1379,7 @@
     { k: 'autoMileage', id: 'qmileage', type: 'bool', label: 'Loaded mileage: press ESO\'s Calculate Mileage once the scene and destination both have an address (Incident tab)', short: 'Loaded mileage' },
     { k: 'valHighlight', id: 'valhl', type: 'bool', label: 'Show what the validation summary wants: every field on the open tab that ESO\'s validation summary names is outlined, red for an error and amber for a warning, with the reason when you hover or hold on it. It is checked again after each tab load and each save, so a field clears the moment it is filled and comes back if it is emptied. Turn it off if the outlines get in your way.', short: 'Validation outlines' },
 
+    { k: 'wasteForm', id: 'qwaste', type: 'bool', label: 'Controlled Substances: a Send to Ruralmed button beside OK in ESO\'s Controlled Substances form (Signatures tab) makes the Ruralmed website\'s waste form from it, so no second form is filled', short: 'Send to Ruralmed (waste form)' },
     { k: 'quickVitals', id: 'qvitals', type: 'bool', label: 'Vitals: a copy button beside each saved vital enters it again as a new one with the current time (Vitals tab)', short: 'Vitals copy button' },
     { k: 'vitalCopySkip', id: 'vcopy', type: 'vitals', short: 'What the vitals copy carries over' },
     { k: 'facilitySending', id: 'facs', type: 'facility', title: 'Sending facility chips (Scene)', short: 'Sending facility chips' },
@@ -2787,12 +2930,13 @@
     btn.style.left = Math.round(r.right - w) + 'px'; btn.style.top = Math.round(r.top - 38) + 'px'; btn.style.visibility = '';
   }
   function layoutQuick() {
-    if (off()) { dropQuick(''); return; }
+    if (off()) { dropQuick(''); try { layoutWaste(); } catch (e) { /* gone */ } return; }
     try { layoutQpcr(); } catch (e) { /* keep going */ }
     try { rebaseLayers(); } catch (e) { /* keep going */ }
     try { placeRides(); } catch (e) { /* keep going */ }
     try { clipLayers(); } catch (e) { /* keep going */ }
     try { layoutCrew(); } catch (e) { /* keep going */ }
+    try { layoutWaste(); } catch (e) { /* keep going */ }
     try { watchMileage(); } catch (e) { /* keep going */ }
     try { layoutAssess(); } catch (e) { /* keep going */ }
     try { layoutDisposition(); } catch (e) { /* keep going */ }
@@ -4780,10 +4924,15 @@
   // what the answers fill, worked out afresh from all of them in the order they are asked: one answer can depend on another
   // (the last known well follows the onset), and where two fill the same field the later question's is kept
   // each protocol used carries the patient's age category: adult or pediatric, from the one answer (there is no "general" patient)
-  function quickProtocolAges() {
-    const m = memberFields(PROTOCOLS_ROOT).find(x => x.rel === 'ageCategoryId'); if (!m || !m.l) return;
+  // Adult → ESO's "Adult Only", Child → "Pediatric Only" (never "General": the owner's ruling)
+  function quickProtocolAge() {
+    const m = memberFields(PROTOCOLS_ROOT).find(x => x.rel === 'ageCategoryId'); if (!m || !m.l) return null;
     const age = ed.quick.ans.age, want = age === 'adult' ? /adult/i : age === 'child' ? /pedi/i : null, e = want ? listOf(m.l).find(x => want.test(x.n)) : null;
-    for (const it of ed.items) if (it.root === PROTOCOLS_ROOT && !it.sent) { if (e) it.fields.ageCategoryId = { r: m.r, t: m.t, v: e.id, l: m.l }; else delete it.fields.ageCategoryId; }
+    return e ? { m, e } : { m, e: null };
+  }
+  function quickProtocolAges() {
+    const x = quickProtocolAge(); if (!x) return;
+    for (const it of ed.items) if (it.root === PROTOCOLS_ROOT && !it.sent) { if (x.e) it.fields.ageCategoryId = { r: x.m.r, t: x.m.t, v: x.e.id, l: x.m.l }; else delete it.fields.ageCategoryId; }
   }
   function quickSettle() {
     const qk = ed.quick;
@@ -6244,6 +6393,7 @@
     const nf = Object.keys(body.fields).length, ni = body.items.length;
     await attLoad();
     const na = attWaiting(run.recordId).length, extra = (ed.quick.fsExtra || []).slice();
+    const pa = quickProtocolAge(), protocolAge = pa && pa.e ? pa.e.id : null; // every protocol on the run gets it, also ones sent before or added on ESO's page
     if (!nf && !ni && !na && !extra.length) { alert('ESO Save: there is nothing new on the form to send.'); return; }
     await quickSave();
     const recordId = run.recordId;
@@ -6254,7 +6404,7 @@
       if (nf || ni || extra.length) {
         tplFilling = { name: 'Quick PCR', at: Date.now(), quick: recordId };
         showProgress('Sending the Quick PCR to ESO…', 'Starting', 0);
-        toPage('action', { name: 'fillTemplate', recordId, body, tplName: 'Quick PCR', tplId: null, items: true, place: place || null, extra });
+        toPage('action', { name: 'fillTemplate', recordId, body, tplName: 'Quick PCR', tplId: null, items: true, place: place || null, extra, protocolAge });
         return;
       }
       // only paperwork this time
