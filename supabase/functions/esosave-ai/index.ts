@@ -138,8 +138,15 @@ An answer that begins "ACKNOWLEDGED BY THE CREW" is the crew closing that subjec
 
 For each: "status" is "pass", "fix" or "na". "reason" is ONE short sentence a medic can act on: for "fix", exactly what is missing or wrong; for "pass", what satisfies it. Never put a patient name, date of birth, address or phone in a reason.
 
+THEN GIVE TWO SCORES, each a whole number from 0 to 100. They are the service's own internal measure for its billers, not a prediction of what any payer will do. Judge them independently of each other: they often differ.
+
+- "quality": DOCUMENTATION QUALITY. How complete, consistent and well written this report and its narrative are FOR THE CALL IT WAS. Judge only what this crew could have documented on this kind of call: a refusal, or a short BLS call, that documents everything it should scores as high as a complex one. An item the crew acknowledged with nothing to add is not counted against it. 95-100: nothing a reviewer would add. 80-94: complete, with minor gaps. 65-79: several things a reviewer would look for and not find. 50-64: significant gaps, or statements that do not agree. Below 50: whole parts of the call are missing or contradict each other.
+- "audit": AUDIT READINESS. How well the record as it stands would hold up if a Medicare contractor audited the claim for this ambulance transport: is there a reason Medicare accepts, stated specifically and supported by documented findings; on a transfer, the specific service and that the sending facility lacks it, and a Physician Certification when it is not an emergency; signatures; a record that agrees with itself. This depends on the call itself as much as on the writing: a very well written report of a transport that did not need an ambulance scores high on quality and low here. 90-100: clear accepted reasons, each tied to documented findings. 80-89: supported, with a minor weakness. 65-79: a reason is there but thinly supported or generic. 50-64: weak, a reviewer could reasonably deny it. Below 50: no accepted reason is documented, or the record contradicts it. When no one was transported there is no transport claim to audit: give "score": null.
+
+For each score give "says": ONE plain sentence telling a biller what the number means for this run (not a restatement of the number), and "raise": up to three short things that would raise it, each something a person could actually add or correct; an empty list when it is as good as it is going to get for this call. For "audit" also give "limit": "documentation" when more or better documentation could raise it, "call" when what holds it down is the nature of the call itself and no documentation would change it, "none" when nothing holds it down. And give "overall": ONE sentence that reads the two together for a biller (for example: well documented for what it was, but the transport itself is unlikely to meet Medicare's necessity criteria). Never an identifier of the patient.
+
 Return ONLY JSON, no markdown:
-{"checks":[{"key":"complaint","status":"pass","reason":"..."}]}`;
+{"checks":[{"key":"complaint","status":"pass","reason":"..."}],"scores":{"quality":{"score":0,"says":"...","raise":["..."]},"audit":{"score":0,"says":"...","raise":["..."],"limit":"documentation"},"overall":"..."}}`;
 
 const READ: Record<string, (lists: any) => string> = {
   facesheet: () => `You are reading a hospital or nursing-home FACESHEET (a patient registration sheet) for an ambulance crew. Read ONLY what is printed on it.
@@ -244,7 +251,20 @@ Deno.serve(async (req: Request) => {
         const status = c && ["pass", "fix", "na"].includes(c.status) ? c.status : "fix";
         return { key: k, status, reason: c ? str(c.reason, 300) : "The reviewer did not answer this one: check it by hand." };
       });
-      return json({ ok: true, checks });
+      // the two scores, kept from contradicting the list beside them: a report with things to fix is not shown as nearly perfect,
+      // and a transport whose necessity is to fix is not shown as ready for an audit
+      const sc = got && got.scores && typeof got.scores === "object" ? got.scores : null;
+      const num = (v: unknown) => (typeof v === "number" && isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : null);
+      const part = (o: any) => ({ score: num(o && o.score), says: str(o && o.says, 300), raise: (Array.isArray(o && o.raise) ? o.raise : []).slice(0, 3).map((x: unknown) => str(x, 160)).filter(Boolean) });
+      let scores = null;
+      if (sc && (num(sc.quality && sc.quality.score) !== null || num(sc.audit && sc.audit.score) !== null)) {
+        const q = part(sc.quality), a = { ...part(sc.audit), limit: ["documentation", "call", "none"].includes(sc.audit && sc.audit.limit) ? sc.audit.limit : "" };
+        const fixes = checks.filter((c) => c.status === "fix" && c.key !== "necessity").length;
+        if (q.score !== null && fixes >= 3) q.score = Math.min(q.score, 74); else if (q.score !== null && fixes >= 1) q.score = Math.min(q.score, 89);
+        if (a.score !== null && checks.some((c) => c.key === "necessity" && c.status === "fix")) a.score = Math.min(a.score, 64);
+        scores = { quality: q, audit: a, overall: str(sc.overall, 300) };
+      }
+      return json({ ok: true, checks, scores });
     }
     return json({ error: "unknown phase" }, 400);
   } catch (e) {

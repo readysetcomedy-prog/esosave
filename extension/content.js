@@ -6067,6 +6067,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.15.91: two scores at the head of the final check and in the billers' row: documentation quality and audit readiness.)
   // ---- (0.15.90: the billers' row goes under the run's number as it is when the narrative is generated.)
   // ---- (0.15.89: on a call with a destination, a box of its own for where the patient was left and how.)
   // ---- (0.15.86: the AI is given the scene and the destination, every date and time, and each entry's times; a card can be
@@ -6193,6 +6194,24 @@
     const says = (docsSaid || []).filter(d => d.says); if (says.length) { L.push('', '--- WHAT THE PAPERWORK SAYS ---'); for (const d of says) add(d.type, d.says); }
     return L.join('\n').slice(0, 58000);
   }
+  // The two scores at the head of the final check (the owner, 2026-12-08): the service's own internal measure, not a promise of
+  // payment. Documentation quality: how well the report is written for the call it was. Audit readiness: how the record would
+  // stand up to a Medicare audit, which depends on the call itself too. 80 and over green, 65 to 79 yellow, 50 to 64 light red,
+  // under 50 dark red.
+  const aiScoreColor = (n) => n == null ? '#94a3b8' : n >= 80 ? '#16a34a' : n >= 65 ? '#eab308' : n >= 50 ? '#f87171' : '#991b1b';
+  function aiScoresHtml(sc) {
+    if (!sc || typeof sc !== 'object') return '';
+    const ring = (k, title, o) => { const n = o && typeof o.score === 'number' ? o.score : null, c = 2 * Math.PI * 34, col = aiScoreColor(n);
+      return `<div data-aiscore="${k}" data-band="${n == null ? 'none' : n >= 80 ? 'green' : n >= 65 ? 'yellow' : n >= 50 ? 'lightred' : 'darkred'}" style="flex:1;min-width:230px;text-align:center">
+        <svg width="96" height="96" viewBox="0 0 96 96" style="display:block;margin:0 auto"><circle cx="48" cy="48" r="34" fill="none" stroke="#e5e7eb" stroke-width="9"></circle>${n == null ? '' : `<circle cx="48" cy="48" r="34" fill="none" stroke="${col}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(c * n / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 48 48)"></circle>`}<text x="48" y="55" text-anchor="middle" font-size="21" font-weight="800" fill="#111">${n == null ? 'n/a' : n + '%'}</text></svg>
+        <div style="font-weight:700;margin-top:4px">${esc(title)}</div>
+        ${o && o.says ? `<div class="muted" data-aiscoresays style="margin-top:2px">${esc(o.says)}</div>` : ''}
+        ${o && (o.raise || []).length ? `<div class="muted" data-aiscoreraise style="margin-top:4px;text-align:left"><b>Would raise it:</b> ${o.raise.map(esc).join(' · ')}</div>` : n != null ? `<div class="muted" data-aiscoreraise style="margin-top:4px">${k === 'audit' && o && o.limit === 'call' ? 'Held down by the call itself: documentation would not change it.' : 'As good as it is going to get for this call.'}</div>` : ''}</div>`; };
+    return `<div data-aiscores style="border:1px solid #cbd5e1;border-radius:12px;padding:12px;margin:0 0 10px;background:#fff">
+      <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">${ring('quality', 'Documentation quality', sc.quality)}${ring('audit', 'Audit readiness', sc.audit)}</div>
+      ${sc.overall ? `<div data-aiscoreall style="margin-top:10px;font-weight:700">${esc(sc.overall)}</div>` : ''}
+      <div class="muted" style="margin-top:4px">Our own internal measure, to show whether a report needs more or is as good as it is going to get. It is not a prediction that any payer will or will not pay.</div></div>`;
+  }
   // the panel: the same on the form's Narrative card and in the window over ESO's narrative box
   function aiPanelHtml(src) {
     const ai = src.ai, cs = ai.checks || [], fix = cs.filter(c => c.status === 'fix').length, qs = ai.qs || [], mark = { pass: ['✓', '#15803d'], fix: ['!', '#b91c1c'], na: ['–', '#64748b'] };
@@ -6206,7 +6225,7 @@
         ${link ? `<div class="muted" data-ailink style="margin-top:6px">Picking one changes <b>${esc(link.f.n)}</b> on the PCR in ESO, and is used in the narrative.</div>` : ''}
         <textarea data-aitext placeholder="Or in your own words…" style="width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;margin-top:8px;min-height:52px;display:block">${esc(x.t || '')}</textarea>${aiMicHtml('q:' + q.id)}
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px"><button type="button" class="tb ${x.ack ? 'pri' : 'sec'}" data-aiack>${x.ack ? '✓ Acknowledged' : 'Acknowledge'}</button>${x.ack ? `<span class="muted" data-aiacknote style="${aiDone(q, x) ? '' : 'color:#b91c1c;font-weight:700'}">${!aiDone(q, x) ? 'Two things in the run do not agree: say in a few words why it is right as it is.' : norm(x.t || '') || (x.p || []).length ? 'What you answered goes in the narrative.' : 'With nothing written, the narrative says nothing of this.'}</span>` : ''}</div></div>`; }).join('');
-    const list = cs.length ? `<div data-aicheck style="border:2px solid ${fix ? '#dc2626' : '#16a34a'};border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fff"><div style="font-weight:700;margin-bottom:6px">${ai.final ? 'The check, with the narrative' : 'The check'} <span class="muted" style="font-weight:400">${fix ? `${fix} to fix` : 'nothing to fix'} · ${hhmm(ai.checkedAt)}${ai.final ? ' · this is what the billers see' : ''}</span></div>${cs.map(c => `<div class="fact" data-aic="${esc(c.key)}" data-status="${esc(c.status)}"><span><b style="color:${mark[c.status][1]}">${mark[c.status][0]} ${esc(c.label)}</b>${c.reason ? `: ${esc(c.reason)}` : ''}</span></div>`).join('')}</div>` : '';
+    const list = cs.length ? `${ai.final ? aiScoresHtml(ai.scores) : ''}<div data-aicheck style="border:2px solid ${fix ? '#dc2626' : '#16a34a'};border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fff"><div style="font-weight:700;margin-bottom:6px">${ai.final ? 'The check, with the narrative' : 'The check'} <span class="muted" style="font-weight:400">${fix ? `${fix} to fix` : 'nothing to fix'} · ${hhmm(ai.checkedAt)}${ai.final ? ' · this is what the billers see' : ''}</span></div>${cs.filter(c => c.key !== 'scores').map(c => `<div class="fact" data-aic="${esc(c.key)}" data-status="${esc(c.status)}"><span><b style="color:${mark[c.status][1]}">${mark[c.status][0]} ${esc(c.label)}</b>${c.reason ? `: ${esc(c.reason)}` : ''}</span></div>`).join('')}</div>` : '';
     const gate = ai.pre && ai.wants > 0, left = src.left(), open = aiOpen(ai);
     const again = ai.pre && !gate && !ai.final && (ai.failedAI || ((ai.audits || 1) < AI_AUDITS && src.stamp() > (ai.stamp || 0))); // only a run that has changed since, and not without end
     return `<div data-aibox style="margin-bottom:10px">
@@ -6450,6 +6469,8 @@
       for (const c of (chk.checks || [])) if (AI_CHECKS[c.key] && ['pass', 'fix', 'na'].includes(c.status)) out.push({ key: c.key, label: AI_CHECKS[c.key], status: c.status, reason: String(c.reason || '') });
       (ai.qs || []).forEach((q, n) => { const x = ai.ans[q.id] || {}; if (!x.ack) return; const said = (x.p || []).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
         out.push({ key: 'ack' + (n + 1), label: 'Acknowledged by the crew', status: 'na', ack: true, reason: `The AI raised: ${q.issue || q.question} The crew ${said ? `answered: ${said}` : 'acknowledged it and wrote nothing.'}`.slice(0, 600) }); });
+      ai.scores = chk.scores && typeof chk.scores === 'object' ? chk.scores : null;
+      if (ai.scores) out.push({ key: 'scores', label: 'Scores', status: 'na', reason: String(ai.scores.overall || ''), scores: ai.scores });
       if (chk.failed) ai.error = `The narrative is written. The AI's last check did not come back (${chk.failed}): press Check again to make the billers' list.`;
       ai.checks = out; ai.checkedAt = Date.now(); ai.entry = entry; ai.final = true;
       ai.run = src.run; // as it is now, not as it was when the PCR was first checked

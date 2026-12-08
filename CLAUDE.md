@@ -485,6 +485,18 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.91: two scores (the owner, 2026-12-08: "our own internal idea of what it should be
+  ... gives billers a good idea of if it needs more or it's as good as it's going to get").**
+  `CHECK` also returns `scores`: `quality` (documentation quality: how complete, consistent
+  and well written FOR THE CALL IT WAS) and `audit` (audit readiness: how the record would
+  hold up to a Medicare audit of the transport, which depends on the call itself; `null` when
+  no one was transported), each `{score, says, raise[]}`, audit with `limit`
+  (documentation | call | none), and `overall`, one sentence reading the two together. The
+  function keeps them from contradicting the list: any item to fix caps quality at 89, three
+  or more at 74; necessity to fix caps audit at 64. Shown at the head of the final check
+  (`aiScoresHtml`, `[data-aiscore]`, `data-band`: 80+ green, 65-79 yellow, 50-64 light red,
+  under 50 dark red) and stored for the billers as ONE entry of `checks`, key `scores`
+  (status `na`, so not counted). Never present them as a prediction of payment.
 - **0.15.90: the billers' row goes under the run's number as it is when the narrative is
   generated (the owner, 2026-12-08: the check said the number was not in the call log, he
   corrected it, and the row still went under the old one).** The row was stored under

@@ -4166,12 +4166,20 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   assert.match(wrote.summary, /On the way to the scene: Response delayed by a train\./, 'the note changed after the check is in what the narrative is written from');
   assert.ok(!wrote.summary.includes('ZZTOPSON'));
   const row = await waitFor(async () => (await table('esosave_run_checks'))[0] || null, { label: 'the billers\' copy' });
-  assert.deepEqual([row.run_number, row.call_log_entry_id, row.checks.length, row.sent_to_eso, row.checked_by], [inc + '-B', 'cl-new', 14, true, 'GASTON, MICHAEL'], 'the run is in ESO already, and the row is under the number the run has now');
+  assert.deepEqual([row.run_number, row.call_log_entry_id, row.checks.length, row.sent_to_eso, row.checked_by], [inc + '-B', 'cl-new', 15, true, 'GASTON, MICHAEL'], 'the run is in ESO already, and the row is under the number the run has now');
+  { const sc = row.checks.find(c => c.key === 'scores');
+    assert.deepEqual([sc.status, sc.scores.quality.score, sc.scores.audit.score, sc.scores.audit.limit, sc.reason], ['na', 86, 58, 'call', 'Well documented for what it was, but the transport itself may not meet the necessity criteria.'], 'the two scores go to the billers with the list');
+    assert.deepEqual([row.fix_count, row.pass_count], [1, 10], 'and are not counted as something passed or to fix'); }
   assert.equal((await table('esosave_run_checks')).length, 1, 'one row for the run');
   assert.equal(row.checks.find(c => c.key === 'callLog').reason, `Run ${inc}-B is in the call log.`);
   assert.deepEqual(row.checks.filter(c => c.ack).map(c => [c.label, c.status, c.reason]), [['Acknowledged by the crew', 'na', 'The AI raised: To whom care was handed over is not documented. The crew answered: Report given to the nurse in room four.']], 'the billers see what the crew acknowledged');
   assert.ok(!JSON.stringify(row).includes('ZZTOPSON'), 'no name in it');
   await waitFor(async () => /^The check, with the narrative/.test((await q(W + '[data-aicheck]')) || ''), { label: 'the last check in the window' });
+  // the two scores at its head: 80 and over green, 65 to 79 yellow, 50 to 64 light red, under 50 dark red; what each means, and what would raise it
+  assert.deepEqual(await sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-aiesowin] [data-aiscore]')).map(e => [e.dataset.aiscore, e.dataset.band, e.querySelector('text').textContent, e.querySelector('[data-aiscoreraise]').textContent])),
+    [['quality', 'green', '86%', 'Would raise it: Say who took over care, and where'], ['audit', 'lightred', '58%', 'Held down by the call itself: documentation would not change it.']]);
+  assert.equal(await q(W + '[data-aiscoreall]'), 'Well documented for what it was, but the transport itself may not meet the necessity criteria.');
+  assert.equal(await q(W + '[data-aic="scores"]'), null, 'the scores are not a line of the list');
   assert.deepEqual((await calls()).map(c => c.phase), ['review', 'generate', 'check'], 'three calls to the AI for the whole run');
   await click(W + '[data-aiesoclose]');
   await waitFor(async () => (await q('[data-aiesowin]')) === null && (await q('[data-aieso=open]')) === '✓ AI narrative', { label: 'closed; the button says it is done' });

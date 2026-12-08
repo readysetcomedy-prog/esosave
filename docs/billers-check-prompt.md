@@ -51,6 +51,22 @@ Row level security on, with the same kind of policy our other anon-written table
 ```
 
 - `status` is `"pass"`, `"fix"` or `"na"` (does not apply to this call).
+- **Added 2026-12-08: the two scores.** `checks` may hold ONE entry with `"key": "scores"`
+  (status `"na"`; it is not a line of the list and is not counted). Its `scores` object:
+  `{"quality": {"score": 0-100, "says": "...", "raise": ["..."]}, "audit": {"score": 0-100 or
+  null, "says": "...", "raise": ["..."], "limit": "documentation" | "call" | "none"},
+  "overall": "..."}`. Show them at the TOP of the run's panel as two rings side by side,
+  "Documentation quality" and "Audit readiness", the percentage in the middle (or "n/a" when
+  `score` is null: no one was transported). Ring colour by score: 80 and over green
+  (#16a34a), 65 to 79 yellow (#eab308), 50 to 64 light red (#f87171), under 50 dark red
+  (#991b1b), grey for n/a. Under each ring its `says`; then "Would raise it:" with the
+  `raise` items, or, when `raise` is empty, "As good as it is going to get for this call."
+  (for audit with `limit` "call": "Held down by the call itself: documentation would not
+  change it."). Under both, `overall` in bold, and in small grey: "Our own internal measure,
+  to show whether a report needs more or is as good as it is going to get. It is not a
+  prediction that any payer will or will not pay." In the list of runs, show the two
+  percentages as small coloured chips beside the run's indicator. Rows written before this
+  have no such entry: show nothing for them. No database change is needed.
 - **Added 2026-12-08: acknowledged cards.** An entry may also carry `"ack": true` (its `key`
   is `ack1`, `ack2`…, its `label` "Acknowledged by the crew", its `status` `"na"`). It is a
   question the AI raised that the crew closed with the Acknowledge button; `reason` holds what
