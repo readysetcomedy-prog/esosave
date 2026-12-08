@@ -6044,10 +6044,19 @@
   }
   const aiNew = () => ({ qs: null, ans: {}, last: '', checks: null, pre: false, wants: null, audits: 0 });
   const AI_AUDITS = 3; // how many times a run may be read by the AI before its narrative: the first, and two more after changes
-  const aiOpen = (ai) => (ai.qs || []).filter(q => { const x = ai.ans[q.id] || {}; return !(x.applied || (x.p || []).length || norm(x.t || '')); }).length;
+  // Acknowledge (the owner, 2026-12-08: "an acknowledge button for the crew, for every situation I don't think of"): the crew has
+  // seen the card and closes it. With words, they go in the narrative; with none, the narrative says nothing of it. A card where
+  // two things in the run do not agree is not closed without words. What was acknowledged is listed for the billers.
+  const aiDone = (q, x) => !!(x && (x.applied || (x.p || []).length || norm(x.t || '') || (x.ack && q.kind !== 'conflict')));
+  const aiQ = (ai, id) => (ai.qs || []).find(q => q.id === id) || {};
+  const aiOpen = (ai) => (ai.qs || []).filter(q => !aiDone(q, ai.ans[q.id] || {})).length;
+  let aiGiven = null, aiGivenOpen = false; // what the AI was last given of a run, for the owner to look at (never kept)
   const runStamp = (recordId) => { const r = lastStatus && (lastStatus.runs || []).find(x => x.recordId === recordId); return r ? Number(r.lastSavedAt || 0) : 0; };
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
-  const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}; return { question: q.question, answer: (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ') }; }).filter(x => x.answer);
+  const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
+    return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.15.86: the AI is given the scene and the destination, every date and time, and each entry's times; a card can be
+  // acknowledged; the owner can look at what the AI was given.)
   // ---- (0.15.85: the AI is told ESO's validation has passed, so it never asks for a signature or a field ESO requires.)
   // ---- (0.15.84: the owner's last word, 2026-12-08. None of this is on the Quick PCR any more: one way in, the button in
   // ESO's own narrative box, the same for a run charted with the Quick PCR or without it. First the crew's own notes of each
@@ -6114,17 +6123,44 @@
     L.push('', '--- CREW ---'); for (const c of runCrew()) add(titleName(c.name), (c.roles || []).map(x => (CREW_ROLES.find(y => String(y[2]) === String(x)) || [0, String(x)])[1]).join(', ') || 'on the run');
     L.push('', '--- WHO THE CALL WAS FOR (no name, date of birth or address is given to you) ---');
     { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(getAt(r.models || {}, 'patient.demographics.dob') || '')); if (m) { const n = new Date(); let y = n.getFullYear() - Number(m[3]); if (n.getMonth() + 1 < Number(m[1]) || (n.getMonth() + 1 === Number(m[1]) && n.getDate() < Number(m[2]))) y--; if (y >= 0 && y < 130) add('Age', y >= 2 ? `${y} years` : `${Math.max(0, (n.getFullYear() - Number(m[3])) * 12 + n.getMonth() + 1 - Number(m[1]))} months`); } }
+    // Where the patient was and where the patient went. ESO's field list has neither, so the AI was never told the scene was a
+    // hospital and asked where the patient was picked up (the owner, 2026-12-08). The kind of place and a facility's name: never
+    // an address, and never the name typed for a home.
+    { const inc = (r.models || {}).incident || {}, t = facilityTypes || facilities || {}, fac = (facilities && facilities.items) || [];
+      const typeName = (id, dest) => { if (id == null || id === '') return ''; const s = String(id), by = (list, k) => (list || []).find(x => String(x[k]) === s);
+        const hit = (dest && by(t.destinationTypes, 'id')) || by(t.locationTypes, 'id') || (dest && by(t.destinationTypes, 'locationTypeId')); return hit ? String(hit.name).trim() : ''; };
+      const place = (o, dest) => { if (!o) return '';
+        for (const [x, saved] of [[o.predefinedAddress, true], [o.manualAddress, false]]) { if (!x) continue;
+          const type = typeName(x.locationTypeID, dest), f = saved && x.predefinedLocationID != null ? fac.find(y => String(y.id) === String(x.predefinedLocationID)) : null;
+          const home = !type || (/private|residen|^home|apartment|house/i.test(type) && !/nursing/i.test(type)), name = norm((f && f.name) || x.locationName || '');
+          const said = [type, name && (saved || !home) ? name : ''].filter(Boolean).join(', '); if (said) return said + (home && type ? ' (its address is not given to you)' : ''); }
+        return ''; };
+      const sc = place(inc.scene, false), de = place(inc.destination, true);
+      if (sc || de) { L.push('', '--- WHERE THE PATIENT WAS AND WHERE THE PATIENT WENT, AS ESO HAS IT (facts: not to be asked again) ---'); add('Scene (where the patient was picked up)', sc); add('Destination', de); } }
     L.push('', '--- THE RUN AS IT IS IN ESO, BY TAB ---');
+    // the dates and times ESO holds (last known well, onset, a form's "time performed"): the template reader leaves every one
+    // out, so the AI asked for a last known well time that was on the run (the owner, 2026-12-08). Never the date of birth.
+    const isWhen = (f) => ['date', 'datetime', 'time'].includes(f.t), whenOf = (v) => (typeof v === 'string' && norm(v)) || '';
+    const AI_TYPED = /^billing\.transport\.(justificationForTransfer|reasonforTransportComments)$|^billing\.details\.dispatchNature$|^patient\.demographics\.weightKg$/;
     let page = null;
-    for (const [a, x] of Object.entries(built.body.fields)) {
-      if (a === 'narrative.narrative.chiefNarrative' || /^signatures\./.test(a) || /^patient\.contact\./.test(a) || ['strokes', 'binary', 'date', 'datetime'].includes(x.t) && /dob$/i.test(a)) continue;
-      const f = (catalog.fields || []).find(y => y.a === a); if (!f) continue;
+    for (const f of (catalog.fields || [])) {
+      if (f.i) continue; const a = f.a;
+      if (a === 'narrative.narrative.chiefNarrative' || /^(signatures|billing)\./.test(a) && isWhen(f) || /^signatures\./.test(a) || /^patient\.contact\./.test(a) || /dob$|dateOfBirth$|updatedDate$|createdDate$|SignatureDateTime$/i.test(a) && isWhen(f)) continue;
+      const x = built.body.fields[a]; let said = x ? val(x) : '';
+      // typed on the Patient and Billing pages, and yet nothing that names the patient: the reason written for a transfer, the weight
+      if (!x && (isWhen(f) || AI_TYPED.test(a))) { const dot = a.indexOf('.'), m = (r.models || {})[a.slice(0, dot)], v = m ? getAt(m, a.slice(dot + 1)) : null; said = isWhen(f) ? whenOf(v) : (typeof v === 'string' || typeof v === 'number') ? norm(String(v)).slice(0, 600) + (said !== '' || !/weightKg$/.test(a) || v === '' ? '' : ' kg') : ''; }
+      if (said === '' || said == null) continue;
       const pg = a.split('.')[0]; if (pg !== page) { page = pg; L.push(`[${human(pg)}]`); }
-      add(f.n, val(x));
+      add(f.n, said);
     }
     L.push('', '--- ENTRIES: VITALS, TREATMENTS, ASSESSMENTS AND THE REST ---');
+    // each entry with its own times (when the vitals were taken, when the treatment was given): read from the run itself
+    const rowOf = (it) => { const cut = String(it.src || '').lastIndexOf(':'); if (cut < 0) return null; const root = it.src.slice(0, cut), key = it.src.slice(cut + 1), dot = root.indexOf('.'), raw = getAt((r.models || {})[root.slice(0, dot)] || {}, root.slice(dot + 1));
+      const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.entries(raw).map(([k, x]) => (x && typeof x === 'object' ? { itemId: k, ...x } : null)) : []);
+      return (key[0] === '#' ? list[Number(key.slice(1))] : list.find(x => x && String(x.itemId) === key)) || null; };
     for (const it of built.body.items) {
-      const F = it.fields || {}, rest = memberFields(it.root).filter(m => F[m.rel] && m.rel !== ITEM_KEY[it.kind] && !/softDeleted/.test(m.rel)).map(m => `${m.n} ${val(F[m.rel])}`);
+      const row = rowOf(it), when = row ? memberFields(it.root).filter(m => isWhen(m) && !/expiration/i.test(m.rel)).map(m => [m.n, whenOf(getAt(row, m.rel))]).filter(x => x[1]).map(x => `${x[0]} ${x[1]}`) : [];
+      const F = it.fields || {}, rest = when.concat(memberFields(it.root).filter(m => F[m.rel] && m.rel !== ITEM_KEY[it.kind] && !/softDeleted/.test(m.rel)).map(m => `${m.n} ${val(F[m.rel])}`));
       const finds = it.kind === 'assessment' ? (it.findings || []).filter(x => x && x.loc && x.id).map(x => `${String(x.loc).replace(/_/g, ' ')}: ${x.present === false ? 'no ' : ''}${String(x.id).replace(/_/g, ' ')}`) : [];
       L.push(`${it.kind}: ${[itemTitle(it)].concat(rest, finds).filter(Boolean).join('; ')}`);
     }
@@ -6145,13 +6181,14 @@
     const ai = src.ai, cs = ai.checks || [], fix = cs.filter(c => c.status === 'fix').length, qs = ai.qs || [], mark = { pass: ['✓', '#15803d'], fix: ['!', '#b91c1c'], na: ['–', '#64748b'] };
     const busy = { check: ['Checking the PCR…', 'ESO\'s validation, the call log, the paperwork, and the AI\'s reading of the run. This can take up to a minute.'], write: ['The AI is writing the narrative…', 'This can take up to a minute.'], final: ['Checking the run once more, with the narrative…', 'This list is what the billers will see.'] }[ai.busy];
     const qHtml = qs.map(q => { const x = ai.ans[q.id] || {}, link = aiFixField(q), opts = link ? link.opts : q.quickAnswers.map(o => [o, o]);
-      return `<div class="aiq" data-aiq="${esc(q.id)}" data-kind="${esc(q.kind)}" style="border:2px solid ${x.applied || (x.p || []).length || norm(x.t || '') ? '#16a34a' : '#dc2626'};border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fff">
+      return `<div class="aiq" data-aiq="${esc(q.id)}" data-kind="${esc(q.kind)}" style="border:2px solid ${aiDone(q, x) ? '#16a34a' : '#dc2626'};border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fff">
         ${q.issue ? `<div data-aiissue style="font-weight:700;color:#b91c1c;margin-bottom:4px">${q.kind === 'conflict' ? 'Does not agree' : 'Missing'}${q.area ? ` · ${esc(AI_CHECKS[q.area] || q.area)}` : ''}: <span style="color:#111;font-weight:600">${esc(q.issue)}</span></div>` : ''}
         <div style="font-weight:700;margin-bottom:8px">${esc(q.question)}</div>
         ${x.applied ? `<div data-aiapplied style="color:#15803d;font-weight:700;margin-bottom:8px">✓ Changed on the PCR: ${esc(x.applied)}</div>` : ''}
         <div class="qa" style="display:flex;flex-wrap:wrap;gap:8px">${opts.map(([v, label]) => `<button type="button" class="bub ${(x.p || []).includes(label) ? 'on' : ''}" data-aipick="${esc(label)}"${link ? ` data-aiset="${esc(String(v))}"` : ''}>${esc(label)}</button>`).join('')}</div>
         ${link ? `<div class="muted" data-ailink style="margin-top:6px">Picking one changes <b>${esc(link.f.n)}</b> on the PCR in ESO, and is used in the narrative.</div>` : ''}
-        <textarea data-aitext placeholder="Or in your own words…" style="width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;margin-top:8px;min-height:52px;display:block">${esc(x.t || '')}</textarea>${aiMicHtml('q:' + q.id)}</div>`; }).join('');
+        <textarea data-aitext placeholder="Or in your own words…" style="width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;margin-top:8px;min-height:52px;display:block">${esc(x.t || '')}</textarea>${aiMicHtml('q:' + q.id)}
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px"><button type="button" class="tb ${x.ack ? 'pri' : 'sec'}" data-aiack>${x.ack ? '✓ Acknowledged' : 'Acknowledge'}</button>${x.ack ? `<span class="muted" data-aiacknote style="${aiDone(q, x) ? '' : 'color:#b91c1c;font-weight:700'}">${!aiDone(q, x) ? 'Two things in the run do not agree: say in a few words why it is right as it is.' : norm(x.t || '') || (x.p || []).length ? 'What you answered goes in the narrative.' : 'With nothing written, the narrative says nothing of this.'}</span>` : ''}</div></div>`; }).join('');
     const list = cs.length ? `<div data-aicheck style="border:2px solid ${fix ? '#dc2626' : '#16a34a'};border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fff"><div style="font-weight:700;margin-bottom:6px">${ai.final ? 'The check, with the narrative' : 'The check'} <span class="muted" style="font-weight:400">${fix ? `${fix} to fix` : 'nothing to fix'} · ${hhmm(ai.checkedAt)}${ai.final ? ' · this is what the billers see' : ''}</span></div>${cs.map(c => `<div class="fact" data-aic="${esc(c.key)}" data-status="${esc(c.status)}"><span><b style="color:${mark[c.status][1]}">${mark[c.status][0]} ${esc(c.label)}</b>${c.reason ? `: ${esc(c.reason)}` : ''}</span></div>`).join('')}</div>` : '';
     const gate = ai.pre && ai.wants > 0, left = src.left(), open = aiOpen(ai);
     const again = ai.pre && !gate && !ai.final && (ai.failedAI || ((ai.audits || 1) < AI_AUDITS && src.stamp() > (ai.stamp || 0))); // only a run that has changed since, and not without end
@@ -6159,12 +6196,13 @@
       ${busy ? `<div class="aihead" data-aibusy><b>${busy[0]}</b><div class="muted" style="font-weight:400">${busy[1]}</div></div>` : ''}
       ${ai.error ? `<div data-aierr style="color:#b91c1c;font-weight:700;margin:0 0 8px">${esc(ai.error)}</div>` : ''}
       ${busy ? '' : list}
-      ${ai.pre && !busy && !ai.final ? `<div data-aifixes>${qs.length ? `<div style="font-weight:700;margin:2px 0 8px">To fix before the narrative (${qs.length})</div><div class="muted" style="margin-bottom:8px">Each is something the run does not say, or two things that do not agree. Tap what is right (all that apply) or say it in your own words; skip only what truly does not apply. Your answers go into the narrative, and where one corrects a field it is changed on the PCR.</div>${qHtml}` : `<div class="muted" style="margin-bottom:8px">The AI found nothing to fix.</div>`}${(ai.passed || []).length ? `<div class="muted" data-aipassed style="margin:0 0 10px">✓ Nothing to fix in: ${esc(ai.passed.map(a => (AI_CHECKS[a] || a).toLowerCase()).join(', '))}.</div>` : ''}</div>` : ''}
+      ${ai.pre && !busy && !ai.final ? `<div data-aifixes>${qs.length ? `<div style="font-weight:700;margin:2px 0 8px">To fix before the narrative (${qs.length})</div><div class="muted" style="margin-bottom:8px">Each is something the run does not say, or two things that do not agree. Tap what is right (all that apply) or say it in your own words. Your answers go into the narrative, and where one corrects a field it is changed on the PCR. If a card does not fit this call, press <b>Acknowledge</b>: write why when there is something to say (it goes in the narrative), or leave it empty and the narrative says nothing of it. A card where two things do not agree needs a few words. The billers see what was acknowledged.</div>${qHtml}` : `<div class="muted" style="margin-bottom:8px">The AI found nothing to fix.</div>`}${(ai.passed || []).length ? `<div class="muted" data-aipassed style="margin:0 0 10px">✓ Nothing to fix in: ${esc(ai.passed.map(a => (AI_CHECKS[a] || a).toLowerCase()).join(', '))}.</div>` : ''}</div>` : ''}
       ${busy || !ai.pre ? ''
         : `${gate ? `<div data-aigate style="border:2px solid #dc2626;border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fef2f2;font-weight:700">ESO wants ${ai.wants} thing${ai.wants === 1 ? '' : 's'} again (listed above under ESO's own validation). Fix ${ai.wants === 1 ? 'it' : 'them'} ${src.where}, then press Look at ESO again: the narrative is generated once ESO's validation has nothing left but the narrative.</div>` : ''}
           ${!gate && open ? `<div data-aiopen style="border:2px solid #dc2626;border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fef2f2;font-weight:700">${open === 1 ? 'One card is' : `${open} cards are`} still red. Answer every one (a tap, or your own words) and Generate narrative appears here.</div>` : ''}
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${gate ? '<button type="button" class="tb pri" data-ai="look">Look at ESO again</button>' : open ? '' : `<button type="button" class="tb pri" data-ai="gen">${ai.last ? 'Generate the narrative again' : 'Generate narrative'}</button>`}${again ? `<button type="button" class="tb sec" data-ai="check">${ai.failedAI ? 'Try the check again' : `Check again (${AI_AUDITS - (ai.audits || 1)} left)`}</button>` : ''}
-          <span class="muted">${gate ? '' : ai.last ? 'Written by the AI from the run and your answers: read it and correct it, it is yours to sign.' : open ? '' : 'It is written under D: A: C: H: A: Rx: T: M: S:, for you to read and correct; the billers\' list is made with it.'}${!gate && !again && !ai.final ? ` ${(ai.audits || 1) >= AI_AUDITS ? 'This run has had its checks.' : 'The check can be run again only after something on the run has changed in ESO.'}` : ''}</span></div>`}</div>`;
+          <span class="muted">${gate ? '' : ai.last ? 'Written by the AI from the run and your answers: read it and correct it, it is yours to sign.' : open ? '' : 'It is written under D: A: C: H: A: Rx: T: M: S:, for you to read and correct; the billers\' list is made with it.'}${!gate && !again && !ai.final ? ` ${(ai.audits || 1) >= AI_AUDITS ? 'This run has had its checks.' : 'The check can be run again only after something on the run has changed in ESO.'}` : ''}</span></div>`}
+      ${!busy && isAdmin() && aiGiven && aiGiven.recordId === src.recordId ? `<div style="margin-top:10px"><button type="button" class="tb sec" data-ai="given">${aiGivenOpen ? 'Hide what the AI was given' : 'What the AI was given (owner)'}</button>${aiGivenOpen ? `<pre data-aigiven style="white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,Menlo,monospace;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin:8px 0 0;max-height:60vh;overflow:auto">${esc(aiGiven.text)}</pre>` : ''}</div>` : ''}</div>`;
   }
   // The AI names the field a conflict is in (as the summary names it: the tab, then the field). Where that is one of ESO's
   // own fields with a list of choices (or a yes/no), not inside an entry, the card offers ESO's own choices, the AI's
@@ -6194,11 +6232,13 @@
   function aiPanelWire(root, src) {
     root.querySelectorAll('[data-aipick]').forEach(b => b.addEventListener('click', () => { const ai = src.ai, id = b.closest('[data-aiq]').dataset.aiq, x = ai.ans[id] || (ai.ans[id] = { p: [], t: '' }), o = b.dataset.aipick;
       if (b.dataset.aiset != null) { aiApplyFix(src, (ai.qs || []).find(q => q.id === id), b.dataset.aiset, o); return; }
-      const was = aiOpen(ai); x.p = x.p.includes(o) ? x.p.filter(v => v !== o) : x.p.concat(o); b.classList.toggle('on', x.p.includes(o)); const card = b.closest('[data-aiq]'); if (card) card.style.borderColor = x.p.length || norm(x.t || '') ? '#16a34a' : '#dc2626';
+      const was = aiOpen(ai); x.p = x.p.includes(o) ? x.p.filter(v => v !== o) : x.p.concat(o); b.classList.toggle('on', x.p.includes(o)); const card = b.closest('[data-aiq]'); if (card) card.style.borderColor = aiDone(aiQ(ai, id), x) ? '#16a34a' : '#dc2626';
+      if (x.ack) { src.draw(); return; }
       if ((was === 0) !== (aiOpen(ai) === 0)) src.draw(); }));
-    root.querySelectorAll('[data-aitext]').forEach(t => t.addEventListener('input', () => { const ai = src.ai, id = t.closest('[data-aiq]').dataset.aiq, x = ai.ans[id] || (ai.ans[id] = { p: [], t: '' }); const was = aiOpen(ai); x.t = t.value; const card = t.closest('[data-aiq]'); if (card) card.style.borderColor = x.applied || (x.p || []).length || norm(x.t) ? '#16a34a' : '#dc2626'; t.dataset.flip = (was === 0) !== (aiOpen(ai) === 0) ? '1' : (t.dataset.flip || ''); }));
+    root.querySelectorAll('[data-aitext]').forEach(t => t.addEventListener('input', () => { const ai = src.ai, id = t.closest('[data-aiq]').dataset.aiq, x = ai.ans[id] || (ai.ans[id] = { p: [], t: '' }); const was = aiOpen(ai); x.t = t.value; const card = t.closest('[data-aiq]'); if (card) card.style.borderColor = aiDone(aiQ(ai, id), x) ? '#16a34a' : '#dc2626'; t.dataset.flip = (was === 0) !== (aiOpen(ai) === 0) || x.ack ? '1' : (t.dataset.flip || ''); }));
+    root.querySelectorAll('[data-aiack]').forEach(b => b.addEventListener('click', () => { const ai = src.ai, id = b.closest('[data-aiq]').dataset.aiq, x = ai.ans[id] || (ai.ans[id] = { p: [], t: '' }); x.ack = !x.ack; src.draw(); }));
     root.querySelectorAll('[data-aitext]').forEach(t => t.addEventListener('blur', () => { if (t.dataset.flip) { t.dataset.flip = ''; src.draw(); } })); // the foot follows once the typing is done, never under the finger
-    root.querySelectorAll('[data-ai]').forEach(b => b.addEventListener('click', () => { if (b.dataset.ai === 'check') aiPre(src); else if (b.dataset.ai === 'gen') aiGen(src); else if (b.dataset.ai === 'look') aiLook(src); }));
+    root.querySelectorAll('[data-ai]').forEach(b => b.addEventListener('click', () => { if (b.dataset.ai === 'check') aiPre(src); else if (b.dataset.ai === 'gen') aiGen(src); else if (b.dataset.ai === 'look') aiLook(src); else if (b.dataset.ai === 'given') { aiGivenOpen = !aiGivenOpen; src.draw(); } }));
   }
   const aiMine = (qk) => !!ed && ed.quick === qk;
   // ---- the paperwork, read as soon as it is kept (the owner, 2026-12-07: "not ask, but put it in ... this is what I put, this
@@ -6336,7 +6376,7 @@
       src.sawLeft(0);
       const { out, entry } = await aiKnown(src, wants); if (!src.alive()) return;
       await aiPapersQuiet(src); if (!src.alive()) return;
-      const summary = await src.summary();
+      const summary = await src.summary(); aiGiven = { recordId: src.recordId, text: summary };
       const rv = await aiCall('review', { summary, answers: aiAnswers(ai) }).catch(e => ({ failed: e.message }));
       if (!src.alive()) return;
       const old = new Map((ai.qs || []).map(q => [q.question, ai.ans[q.id]])), ans = {};
@@ -6374,7 +6414,7 @@
     ai.busy = 'write'; src.draw();
     let summary = '';
     try {
-      summary = await src.summary();
+      summary = await src.summary(); aiGiven = { recordId: src.recordId, text: summary };
       const r = await aiCall('generate', { summary, answers: aiAnswers(ai) });
       if (!src.alive()) return;
       const text = String(r.narrative || '').trim();
@@ -6389,6 +6429,8 @@
       const chk = await aiCall('check', { summary, narrative: ai.last, answers: aiAnswers(ai) }).catch(e => ({ failed: e.message }));
       if (!src.alive()) return;
       for (const c of (chk.checks || [])) if (AI_CHECKS[c.key] && ['pass', 'fix', 'na'].includes(c.status)) out.push({ key: c.key, label: AI_CHECKS[c.key], status: c.status, reason: String(c.reason || '') });
+      (ai.qs || []).forEach((q, n) => { const x = ai.ans[q.id] || {}; if (!x.ack) return; const said = (x.p || []).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
+        out.push({ key: 'ack' + (n + 1), label: 'Acknowledged by the crew', status: 'na', ack: true, reason: `The AI raised: ${q.issue || q.question} The crew ${said ? `answered: ${said}` : 'acknowledged it and wrote nothing.'}`.slice(0, 600) }); });
       if (chk.failed) ai.error = `The narrative is written. The AI's last check did not come back (${chk.failed}): press Check again to make the billers' list.`;
       ai.checks = out; ai.checkedAt = Date.now(); ai.entry = entry; ai.final = true;
       aiStoreChecks(ai, src.sent);

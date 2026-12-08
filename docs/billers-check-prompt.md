@@ -51,6 +51,13 @@ Row level security on, with the same kind of policy our other anon-written table
 ```
 
 - `status` is `"pass"`, `"fix"` or `"na"` (does not apply to this call).
+- **Added 2026-12-08: acknowledged cards.** An entry may also carry `"ack": true` (its `key`
+  is `ack1`, `ack2`…, its `label` "Acknowledged by the crew", its `status` `"na"`). It is a
+  question the AI raised that the crew closed with the Acknowledge button; `reason` holds what
+  the AI raised and what the crew wrote (or that they wrote nothing). Show these in their own
+  group, in amber, under the heading "Acknowledged by the crew", after the pass/fix list, and
+  show their count beside the run's indicator when there are any. They are not counted in
+  `fix_count` or `pass_count`. No database change is needed: `checks` is already jsonb.
 - `label` and `reason` are plain text written for people: show them as they are.
 - The keys, in order: `callLog` (run number in the call log), `eso` (ESO's own validation), `paperwork`, `narrative`, `complaint`, `history`, `assessment`, `treatment`, `transport`, `necessity`, `signatures`, `transfer`, `consistency`. New keys may be added later: render whatever is in the array, do not hard-code this list.
 

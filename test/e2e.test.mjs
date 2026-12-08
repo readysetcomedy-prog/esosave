@@ -4018,6 +4018,9 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
     window.app.edit('signatures', 'signatures.billingSignatures.sectionTwo.reasonPatientUnableToSign', 'Altered mental status');
     window.app.sign('signatures', 'signatures.billingSignatures.sectionTwo.signature', [[[0.1, 0.1], [0.4, 0.2]]]);
     window.app.edit('signatures', 'signatures.billingSignatures.sectionOne.printedName', 'JOE ZZTOPSON');
+    // where the patient was (ESO's field list does not have it) and a time on the Narrative tab
+    window.app.edit('incident', 'incident.scene.predefinedAddress.locationTypeID', 6540, 'singleselect');
+    window.app.edit('narrative', 'narrative.patientComplaint.complaintLastKnownWell', '09/15/2026 13:30:00', 'datetime');
     return window.app.flush();
   }, k);
   await waitFor(async () => (await T.record(id)).tree.narrative?.clinicalImpression?.primaryImpressionId === 500, { label: 'on ESO' });
@@ -4091,21 +4094,35 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   assert.match(asked.summary, /--- SIGNATURES, AS THEY ARE IN ESO[^\n]*\n(.*\n)*billing signatures > section two: printed name: ANN SMITH; relationship to patient: Daughter; reason patient unable to sign: Altered mental status; signature: SIGNED/);
   assert.match(asked.summary, /billing signatures > section one: printed name: the patient/);
   assert.match(asked.summary, /^--- ESO'S OWN VALIDATION ---\nPassed, with nothing outstanding but the narrative/, 'the AI is told ESO\'s validation has passed: what ESO requires is not its to ask for');
+  assert.match(asked.summary, /--- WHERE THE PATIENT WAS AND WHERE THE PATIENT WENT[^\n]*\nScene \(where the patient was picked up\): Hospital\n/, 'the kind of place the patient was picked up at: not something to ask the crew');
+  assert.match(asked.summary, /Last Known Well Time: 09\/15\/2026 13:30:00/, 'a time ESO holds is given to the AI');
+  assert.match(asked.summary, /vital: [^\n]*Vital Sign Date Time 09\/15\/2026 14:12:35/, 'and each entry has its own time');
   assert.match(asked.summary, /--- WHY AN AMBULANCE, AS THE CREW PICKED IT[^\n]*\nEmergency: a sudden illness or injury that needed care right away\./, 'a 911 call is justified too: the Quick PCR\'s picks are one input');
   assert.match(asked.summary, /IN THE CREW'S OWN WORDS[^\n]*\nOn the way to the scene: Nothing of note\.\nOn scene: Family on scene gave the history\. The son informed that she has not been taking her insulin for the last 3 days\.\nAnything else the narrative should say\?: Refused transport after talking with her daughter\./);
   // the cards: each can be spoken into too; a conflict in one of ESO's own fields offers that field's choices and the pick is written to ESO
   assert.equal(await q(W + '[data-aiq="f1"] [data-aimic]'), '🎤 Speak');
   const pick = (id, text) => sh(([i, t]) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll(`[data-aiesowin] [data-aiq="${i}"] [data-aipick]`)).find(b => b.textContent === t).click(), [id, text]);
+  // Acknowledge closes a card that does not fit the call; one where two things do not agree is not closed without words
+  await click(W + '[data-aiq="f2"] [data-aiack]');
+  await waitFor(async () => /say in a few words why it is right as it is/.test((await q(W + '[data-aiq="f2"] [data-aiacknote]')) || ''), { label: 'a conflict needs words' });
+  await click(W + '[data-aiq="f2"] [data-aiack]');
+  await waitFor(async () => (await q(W + '[data-aiq="f2"] [data-aiack]')) === 'Acknowledge', { label: 'taken back' });
   await pick('f2', 'Emergent');
   await waitFor(async () => (await q(W + '[data-aiq="f2"] [data-aiapplied]')) === '✓ Changed on the PCR: Priority is now Emergent', { label: 'changed on the PCR' });
   await waitFor(async () => (await T.record(id)).tree.incident.response.priorityId === 330, { label: 'the priority, on ESO' });
   await waitFor(async () => (await q(W + '[data-ai=check]')) === 'Check again (2 left)', { label: 'the run changed: it may be checked again, a counted number of times' });
   await pick('f1', 'In bed');
   assert.equal(await q(W + '[data-ai=gen]'), null, 'one card is still red');
+  await click(W + '[data-aiq="f3"] [data-aiack]');
+  await waitFor(async () => (await q(W + '[data-ai=gen]')) === 'Generate narrative' && (await q(W + '[data-aiq="f3"] [data-aiacknote]')) === 'With nothing written, the narrative says nothing of this.', { label: 'acknowledged with nothing written: the card is closed' });
   await click(W + '[data-aiq="f3"] [data-aimic]');
   await waitFor(async () => (await q(W + '[data-aiq="f3"] [data-aimic]')) === '■ Stop', { label: 'a card, listening' });
   await say('final', 'report given to the nurse in room four'); await say('end', '');
-  await waitFor(async () => (await q(W + '[data-ai=gen]')) === 'Generate narrative', { label: 'every card answered: Generate narrative' });
+  await waitFor(async () => (await q(W + '[data-ai=gen]')) === 'Generate narrative' && (await q(W + '[data-aiq="f3"] [data-aiacknote]')) === 'What you answered goes in the narrative.', { label: 'every card answered: Generate narrative' });
+  // the owner can look at what the AI was given
+  await click(W + '[data-ai=given]');
+  await waitFor(async () => /^--- ESO'S OWN VALIDATION ---/.test((await q(W + '[data-aigiven]')) || ''), { label: 'what the AI was given' });
+  await click(W + '[data-ai=given]');
   // the notes can be changed after the check: used in the narrative, not checked again
   await click(W + '[data-aistep=notes]');
   await waitFor(async () => (await q(W + '[data-aistep=check]')) === 'Back to the check', { label: 'my notes' });
@@ -4123,12 +4140,13 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   assert.deepEqual((await calls()).map(c => c.phase), ['review'], 'none of that asked the AI anything');
   await click(W + '[data-ai=gen]');
   const box = () => app(() => document.querySelector('narrative-entry-shelf35ai textarea.input').value);
-  await waitFor(async () => /^D: Stand-in sentence\.\n\nA: In bed \/ Corrected on the PCR: Priority is now Emergent \/ Report given to the nurse in room four\.\n\nC: /.test(await box()), { label: 'typed into ESO\'s narrative box', timeout: 40000 });
+  await waitFor(async () => /^D: Stand-in sentence\.\n\nA: In bed \/ Corrected on the PCR: Priority is now Emergent \/ ACKNOWLEDGED BY THE CREW: Report given to the nurse in room four\.\n\nC: /.test(await box()), { label: 'typed into ESO\'s narrative box', timeout: 40000 });
   const wrote = (await calls()).find(c => c.phase === 'generate');
   assert.match(wrote.summary, /On the way to the scene: Response delayed by a train\./, 'the note changed after the check is in what the narrative is written from');
   assert.ok(!wrote.summary.includes('ZZTOPSON'));
   const row = await waitFor(async () => (await table('esosave_run_checks'))[0] || null, { label: 'the billers\' copy' });
-  assert.deepEqual([row.run_number, row.call_log_entry_id, row.checks.length, row.sent_to_eso, row.checked_by], [inc, 'cl-eso', 13, true, 'GASTON, MICHAEL'], 'the run is in ESO already');
+  assert.deepEqual([row.run_number, row.call_log_entry_id, row.checks.length, row.sent_to_eso, row.checked_by], [inc, 'cl-eso', 14, true, 'GASTON, MICHAEL'], 'the run is in ESO already');
+  assert.deepEqual(row.checks.filter(c => c.ack).map(c => [c.label, c.status, c.reason]), [['Acknowledged by the crew', 'na', 'The AI raised: To whom care was handed over is not documented. The crew answered: Report given to the nurse in room four.']], 'the billers see what the crew acknowledged');
   assert.ok(!JSON.stringify(row).includes('ZZTOPSON'), 'no name in it');
   await waitFor(async () => /^The check, with the narrative/.test((await q(W + '[data-aicheck]')) || ''), { label: 'the last check in the window' });
   assert.deepEqual((await calls()).map(c => c.phase), ['review', 'generate', 'check'], 'three calls to the AI for the whole run');

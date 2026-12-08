@@ -485,6 +485,28 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.86 (the owner's first real trial, 2026-12-08): what the AI was not being given, and
+  Acknowledge.** `aiRunSummary` read the run through `bodyFromModels`, the TEMPLATE reader,
+  which leaves out every date and time and everything typed on the Patient and Billing pages,
+  and ESO's field list has no scene or destination at all. So the AI asked where the patient
+  was picked up on a hospital scene and for a last known well time that was on the run. Now:
+  "WHERE THE PATIENT WAS AND WHERE THE PATIENT WENT" (`incident.scene` / `.destination`,
+  `predefinedAddress` or `manualAddress`: `locationTypeID` named from `facilityTypes`, the
+  facility's name; never an address, never the name typed for a home); every date/time field
+  (never dob); each entry's own times (`rowOf`); `AI_TYPED` (the transfer's written
+  justification and comments, dispatch nature, weight in kg). **When the AI asks for something
+  that is on the run, first look at what it was given**: the owner has a button for it at the
+  foot of the check ("What the AI was given (owner)", `[data-ai=given]`, `aiGiven`, never
+  stored). `REVIEW` is told: trust the run's filled fields, never ask where the patient was
+  picked up, never offer an answer the run rules out, two sets of vitals close together are
+  normal, and a bubble is a complete answer (never "give time"). **Acknowledge**
+  (`[data-aiack]`, `x.ack`, `aiDone`): closes a card; with words they go in the narrative,
+  with none the narrative says nothing of it; a `conflict` card is not closed without words.
+  It goes to the AI as an answer starting "ACKNOWLEDGED BY THE CREW" (`aiAnswers`), which
+  `GENERATE` and `CHECK` know, and to the billers as extra `checks` entries with `ack: true`,
+  status `na` (see `docs/billers-check-prompt.md`: the website has to be told to show them).
+  A treatment's complications are never set by the Quick PCR itself (a new treatment starts
+  with what it is and who did it); a template made from a run carries that run's.
 - **0.15.85: the AI never asks for what ESO's validation guarantees (the owner, 2026-12-08:
   "by definition if the narrative is the only validation left, then the signatures are
   present").** `aiRunSummary` opens with "ESO'S OWN VALIDATION: Passed…", and when

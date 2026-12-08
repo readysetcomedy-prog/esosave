@@ -126,6 +126,14 @@ to bad signal or a hung page.
   **AI paperwork**. The OpenAI key is never in the extension: the agency's own Supabase project
   has a small function, `esosave-ai` (its source is in `supabase/functions/esosave-ai`), that
   holds it.
+  - **Acknowledge (0.15.86).** Every card has an Acknowledge button for a question that
+    does not fit the call. With words written, they go in the narrative; with none, the
+    narrative says nothing of it. A card where two things in the run do not agree needs a few
+    words. The billers see every acknowledged card with what the crew wrote.
+  - **What the AI is given (0.15.86).** The run as ESO has it: where the patient was picked
+    up and taken (the kind of place and a facility's name, never an address), every date and
+    time on the run, each entry's own time, the written reason for a transfer. The owner has
+    a button at the foot of the check to see exactly what the AI was given.
   - **The AI does not ask for what ESO already requires (0.15.85).** It is only ever asked
     once ESO's validation has nothing left but the narrative, and it is told so: it never asks
     for a signature or a field ESO requires. The one signature question it may ask: ESO's
