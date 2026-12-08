@@ -4036,6 +4036,7 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
     window.app.edit('signatures', 'signatures.billingSignatures.sectionTwo.reasonPatientUnableToSign', 'Altered mental status');
     window.app.sign('signatures', 'signatures.billingSignatures.sectionTwo.signature', [[[0.1, 0.1], [0.4, 0.2]]]);
     window.app.edit('signatures', 'signatures.billingSignatures.sectionOne.printedName', 'JOE ZZTOPSON');
+    window.app.sign('signatures', 'signatures.standardSignatures.providerSignatures.leadProviderSignature', [[[0.1, 0.1], [0.3, 0.2]]]);
     // where the patient was (ESO's field list does not have it) and a time on the Narrative tab
     window.app.edit('incident', 'incident.scene.predefinedAddress.locationTypeID', 6540, 'singleselect');
     window.app.edit('narrative', 'narrative.patientComplaint.complaintLastKnownWell', '09/15/2026 13:30:00', 'datetime');
@@ -4111,6 +4112,7 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   assert.match(asked.summary, /Age: \d+ years/); assert.ok(!asked.summary.includes('ZZTOPSON') && !asked.summary.includes('1952'), 'no name and no date of birth');
   assert.match(asked.summary, /--- SIGNATURES, AS THEY ARE IN ESO[^\n]*\n(.*\n)*billing signatures > section two: printed name: ANN SMITH; relationship to patient: Daughter; reason patient unable to sign: Altered mental status; signature: SIGNED/);
   assert.match(asked.summary, /billing signatures > section one: printed name: the patient/);
+  assert.match(asked.summary, /provider signatures: provider line 1 signature: SIGNED/); assert.ok(!/lead provider/.test(asked.summary), 'ESO\'s first provider line is not passed on as "lead": on its page it is just a provider line');
   assert.match(asked.summary, /^--- ESO'S OWN VALIDATION ---\nPassed, with nothing outstanding but the narrative/, 'the AI is told ESO\'s validation has passed: what ESO requires is not its to ask for');
   assert.match(asked.summary, /--- WHERE THE PATIENT WAS AND WHERE THE PATIENT WENT[^\n]*\nScene \(where the patient was picked up\): Hospital\n/, 'the kind of place the patient was picked up at: not something to ask the crew');
   assert.match(asked.summary, /Last Known Well Time: 09\/15\/2026 13:30:00/, 'a time ESO holds is given to the AI');

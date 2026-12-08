@@ -6067,6 +6067,8 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.15.95: two things of ESO's own that the AI took for the crew's are no longer passed on as such: the name of the first
+  // provider signature line ("lead") and the figure of the body diagram.)
   // ---- (0.15.94: one answer, worth sending back or not, by whether a correction would change the outcome; on a No, the line that
   // incorrect data still goes back. The audit opinion and the always-on rule of 0.15.93 are gone: the owner did not ask for them.)
   // ---- (0.15.93: sending back is about the data, never polish; an opinion on whether the transport is worth an audit; the rule beside both.)
@@ -6112,7 +6114,10 @@
   // data is walked as it is. The patient's own name is never passed on: it is said as "the patient".
   function aiSignatures(model, models) {
     const lines = [], demo = getAt(models || {}, 'patient.demographics') || {}, pn = [demo.lastName, demo.firstName].map(nameKey).filter(x => x.length > 1);
-    const human = (k) => String(k).replace(/Ids?$/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+    // ESO's data calls the first provider signature line "lead" and the next ones "first", "second", "third": on its page each is
+    // just "Provider". Passed on by those names, the AI took whoever signed line 1 for the lead and found it at odds with the
+    // crew's roles (the owner's run, 2026-12-08). They are said as numbered lines.
+    const human = (k) => String(k).replace(/Ids?$/, '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().replace(/\b(lead|first|second|third) provider\b/g, (m, w) => `provider line ${['lead', 'first', 'second', 'third'].indexOf(w) + 1}`);
     const crew = new Map(runCrew().map(c => [String(c.itemId), titleName(c.name)]));
     const signed = (o) => !!o && typeof o === 'object' && 'strokes' in o && (Array.isArray(o.strokes) ? o.strokes.length > 0 : !!o.strokes);
     const say = (v) => { const t = norm(String(v)); return pn.length && pn.every(x => nameKey(t).includes(x)) ? 'the patient' : t.slice(0, 120); };
@@ -6182,13 +6187,13 @@
       return (key[0] === '#' ? list[Number(key.slice(1))] : list.find(x => x && String(x.itemId) === key)) || null; };
     for (const it of built.body.items) {
       const row = rowOf(it), when = row ? memberFields(it.root).filter(m => isWhen(m) && !/expiration/i.test(m.rel)).map(m => [m.n, whenOf(getAt(row, m.rel))]).filter(x => x[1]).map(x => `${x[0]} ${x[1]}`) : [];
-      const F = it.fields || {}, rest = when.concat(memberFields(it.root).filter(m => F[m.rel] && m.rel !== ITEM_KEY[it.kind] && !/softDeleted/.test(m.rel)).map(m => `${m.n} ${val(F[m.rel])}`));
+      const F = it.fields || {}, rest = when.concat(memberFields(it.root).filter(m => F[m.rel] && m.rel !== ITEM_KEY[it.kind] && !/softDeleted|^anatomicalFigure\.anatomicalHumanModelType$/.test(m.rel)).map(m => `${m.n} ${val(F[m.rel])}`)); // not the figure ESO draws the body diagram on: its own default (an adult male), not something the crew charted
       const finds = it.kind === 'assessment' ? (it.findings || []).filter(x => x && x.loc && x.id).map(x => `${String(x.loc).replace(/_/g, ' ')}: ${x.present === false ? 'no ' : ''}${String(x.id).replace(/_/g, ' ')}`) : [];
       L.push(`${it.kind}: ${[itemTitle(it)].concat(rest, finds).filter(Boolean).join('; ')}`);
     }
     if (!built.body.items.length) L.push('(none)');
     { const sig = aiSignatures((r.models || {}).signatures, r.models);
-      L.push('', '--- SIGNATURES, AS THEY ARE IN ESO (a block marked SIGNED has its signature; "the patient" is the patient) ---'); if (sig.length) L.push(...sig); else L.push('(their detail could not be read here. ESO\'s validation has passed, so every signature ESO requires is on the run: this is not a missing signature)'); }
+      L.push('', '--- SIGNATURES, AS THEY ARE IN ESO (a block marked SIGNED has its signature; "the patient" is the patient; the provider lines are numbered as on the page, and the line a crew member signed on says nothing of their role) ---'); if (sig.length) L.push(...sig); else L.push('(their detail could not be read here. ESO\'s validation has passed, so every signature ESO requires is on the run: this is not a missing signature)'); }
     if (notes && notes.length) { L.push('', '--- WHAT HAPPENED IN EACH PART OF THE CALL, IN THE CREW\'S OWN WORDS (rough notes: use their meaning) ---'); for (const [k, v] of notes) add(k, v); }
     // why an ambulance, as the crew picked it on the Quick PCR (kept there for this: a 911 call has to be justified too, and on
     // one ESO has no field for it). One input for the AI, which decides for itself what the run supports (the owner, 2026-12-08)

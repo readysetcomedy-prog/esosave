@@ -485,6 +485,17 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.95: two things of ESO's own that the AI took for the crew's (the owner's first real
+  scored run, 2026-12-08: "reconcile the lead-provider designation", "correct the adult male
+  exam-model selection for the documented female patient").** (1) ESO's data names the
+  provider signature lines `lead`, `first`, `second`, `third`; on its page each is just
+  "Provider", and ESO Save itself puts saved signatures on the next free line. `aiSignatures`
+  passed the key on as "lead provider", so whoever signed line 1 looked like the lead. They
+  are now "provider line 1..4", and the section's heading says the line means nothing of the
+  role. (2) `anatomicalFigure.anatomicalHumanModelType` is the figure ESO draws the body
+  diagram on (its default is an adult male): left out of the entries. **When the AI raises
+  something nobody charted, look for a field of ESO's own in what it was given (the owner's
+  button shows it).**
 - **0.15.94: the send-back answer as the owner settled it (2026-12-08).** One line: "Worth
   sending back to the crew for corrections?" It turns on whether a correction would CHANGE
   THE OUTCOME. Yes in two cases: something the crew can add or correct would change whether
