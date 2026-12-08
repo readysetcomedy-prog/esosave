@@ -69,7 +69,7 @@ async function purge() {
     if (!k.startsWith('run:') || !r || !r.locked || !r.lockedAt || r.lockedAt > cutoff) continue;
     if ((r.batches || []).some(b => b.status === 'held')) continue; // a refusal does not keep a locked run
     if ((att[r.recordId] || []).some(d => d.queued && !d.sent)) continue; // paperwork sent with no signal still has to go
-    keys.push(k, 'sigs:' + r.recordId, 'qpcr:' + r.recordId);
+    keys.push(k, 'sigs:' + r.recordId, 'qpcr:' + r.recordId, 'ainar:' + r.recordId);
     for (const d of att[r.recordId] || []) keys.push(`qpcrAttP:${r.recordId}:${d.id}`);
     if (att[r.recordId]) { delete att[r.recordId]; attChanged = true; }
   }

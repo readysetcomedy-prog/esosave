@@ -3,6 +3,16 @@
 Browser extension (Chrome, and Safari on iPad via the Expo wrapper in `ios-app/`) for the ESO EHR
 web app. See README.md for what it does and how it is tested (`npm test`, `npm run test:inline`).
 
+## Testing: the owner's standing rule
+
+Do NOT run the whole suite after an edit, a fix, or a new version. The owner has said this more
+than once (last on 2026-12-08, after it was run for five versions in a row): it takes about
+half an hour and holds everything up. While working, run only the tests that cover what was
+changed (`node --test --test-name-pattern="..." test/e2e.test.mjs`), then commit and push.
+The whole suite (both `dist/test` and `ESOSAVE_EXT_DIR=dist/test-inline`) is run once, when
+the owner asks for a tablet build or says a round of work is finished: not before, and not
+"to be safe".
+
 ## Settings: locked or open
 
 Every setting (`ALL_SETTINGS` / `SETTING_DEFS` in `extension/content.js`) is either **locked**
@@ -475,6 +485,24 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.84: the owner's last word on where it lives (2026-12-08). Nothing of the AI is on the
+  Quick PCR**: the `nar:*` questions, `aiOff`, `note` and the `narrative` question are gone
+  from `QPCR` (so the form writes no narrative), and so are `aiSrcQuick`, the card and
+  `qk.fixed`. The one way in is the button in ESO's narrative box ("Generate AI Narrative").
+  The window (`aiEsoDraw`) has two pages. `step: 'notes'`: `AI_PARTS` boxes for
+  `aiPartsOf(run)` (from `run.times`: `atDestinationTime` means transported, `atPatientTime`
+  a patient, `onSceneTime` a scene; no times known: every part), each `{ p, t, none }`, red
+  until `aiNoteDone`; "Nothing of Note" is the button, not the list's first sentence; Speak is
+  `aiMicToggle` (its own small recorder, also on the cards); the submit is Check PCR
+  (`aiPre`), disabled while `aiNotesOpen`. `step: 'check'`: `aiPanelHtml`, with "My notes of
+  the call" to go back (changed notes are used by `generate`, never re-checked). State is
+  kept as `ainar:<run>` in storage (purged with the run), saved at once on Cancel; notes once
+  typed on the Quick PCR are brought over the first time. The prompts say: think about this
+  run, not a fixed list; "Nothing of note." closes a part; **medical necessity is the AI's to
+  work out, never asked of the crew** (the owner does not trust crews' reasons), still never
+  invented. The Quick PCR's Ambulance necessity question is unchanged (a transfer's
+  Justification for Transfer comes from it); on a 911 call its picks now go nowhere: ask the
+  owner whether to drop it there.
 - **The owner's rules for when it may run (2026-12-08, 0.15.83). Do not loosen them.** "A QA
   after the fact ... given back for corrections before the narrative": it is not to be used
   as a validation of what is left, and not run over and over ("wasting money"). So: no

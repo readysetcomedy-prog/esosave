@@ -126,45 +126,41 @@ to bad signal or a hung page.
   **AI paperwork**. The OpenAI key is never in the extension: the agency's own Supabase project
   has a small function, `esosave-ai` (its source is in `supabase/functions/esosave-ai`), that
   holds it.
-  - **It is an audit of a finished report, not a list of what is left** (the owner,
-    2026-12-08; 0.15.83). **Check PCR before Narrative does not appear until ESO's own
-    validation has nothing left but the narrative**: before that the Narrative card says the
-    check comes when the report is finished (and how many things ESO still wants), and ESO's
-    narrative box shows a grey line in the button's place; the AI is asked nothing and nothing
-    is spent. **It cannot be run over and over**: after the review, Check again is offered
-    only when something on the run has changed in ESO since, and at most twice more (three
-    reviews a run); ESO wanting something again later is looked at with **Look at ESO again**,
-    which asks the AI nothing. **Generate narrative appears only when every card is
-    answered** (a tap, or their own words); a red line says how many are left. A whole run is
-    three calls to the AI: the review, the narrative, and the last check for the billers.
-  - **The flow (the owner's, 2026-12-07; this shape since 0.15.82).** One button, **Check PCR
-    before Narrative**. The AI reads **the run as ESO has it**: every tab, the entries, and
-    the Signatures tab (which blocks are signed and what is written beside each: a printed
-    name, a relationship, a reason; the patient's own name is passed as "the patient"), with
-    the Quick PCR's own notes of each part of the call. What comes back is what the crew
-    works through:
-    - three lines known without the AI (the run number in the call log, what ESO's own
-      validation still wants, the paperwork);
-    - **To fix before the narrative**: one card for each thing that is missing or does not
-      agree, saying what is wrong, asking the question that fixes it, with answers to tap and
-      a box for their own words. A card turns green once answered. The answers go into the
-      narrative. Where a conflict is in one of ESO's own fields with a list of choices (or a
-      yes/no), the card offers that field's own choices and **the pick is written to the PCR**
-      (to ESO at once; from the Quick PCR also onto the form, so a later send keeps it);
-    - one line for the areas with nothing to fix.
-    **Generate narrative** is at the bottom of the cards, and only once ESO's validation has
-    nothing left but the narrative itself (ESO is asked afresh each time; **Check again**
-    after fixing something in ESO). Generating writes the narrative, then checks the run once
-    more with the narrative in it: **that list is what the billers get** (the website's
-    `esosave_run_checks`, one row a run, no name in it).
-  - **In two places, one source.** In **regular ESO**: ESO's own narrative box (Narrative tab,
-    Add Narrative) has **Check PCR before Narrative** beside its OK; the narrative is typed
-    into ESO's box for the medic to read, correct and save with ESO's OK. On the Quick PCR's
-    **Narrative** card it is the same check of the same run in ESO, so the form has to be
-    sent first (the card says **Send to ESO first** until it has been; a send closes the
-    form, and the check is there when it is opened again); a narrative generated there is put
-    in the form's box and goes to ESO with the next Send to ESO. Nothing is pulled from ESO
-    back into the form's answers (the owner dropped that, 2026-12-07).
+  - **One way in, in ESO itself (0.15.84; the owner's design of 2026-12-08).** Nothing of the
+    AI is on the Quick PCR any more: no AI narrative boxes, no "not using the AI" tick, no
+    narrative box. ESO's own narrative box (Narrative tab, Add Narrative) has **Generate AI
+    Narrative** beside its OK, the same for a run charted with the Quick PCR or without it.
+    It appears only once ESO's own validation has nothing left but the narrative (before
+    that, a grey line in its place says so, and nothing is spent): it is an audit of a
+    finished report, not a list of what is left. A medic who does not want it simply writes
+    the narrative in ESO.
+  - **Page one: the crew's notes of the call.** A box for each part this call had (on the
+    way to the scene; on scene; during transport and at drop-off only where the run's own
+    times show a transport) and **Anything else the narrative should say?**. Each has the
+    sentences to tap (their key words marked), a box to type in, **Speak**, and **Nothing of
+    Note** at its top. Every box is red until it has something or Nothing of Note is pressed.
+    The submit is **Check PCR**, there only when every box is green; **Cancel** keeps what was
+    put in (with the run, on that device).
+  - **Page two: the check.** The AI reads the run as ESO has it (every tab, the entries, the
+    signatures) with those notes, and thinks about that run: what would make it stronger and
+    more likely to pass an audit, not the same questions every time. What comes back is three
+    lines known without the AI (the call log, ESO's validation, the paperwork) and **a card
+    for each thing that is missing or does not agree**, with answers to tap, a box, and Speak.
+    A conflict in one of ESO's own choice fields offers that field's choices and the pick is
+    written to the PCR. **Every card has to be answered**; then **Generate narrative** is at
+    the bottom. The notes can still be changed after the check (My notes of the call): the
+    narrative uses them, and they are not checked again.
+  - **Medical necessity is the AI's to work out**, not the crew's (the owner: crews write
+    "none"). It is never asked "why an ambulance"; it reads the findings, vitals, treatments,
+    monitoring, an attached PCS and a transfer's stated justification, and states the reasons
+    Medicare accepts that the documentation supports. It asks only for a fact that would
+    settle it. It still may not invent anything. The Quick PCR still asks **Ambulance
+    necessity** (a 911 call has to be justified too): those picks go to the AI as one input,
+    when the narrative is generated on the device the Quick PCR was filled on.
+  - **Generate narrative** writes it into ESO's box (ESO's OK saves it), then checks the run
+    once more with the narrative: **that list is what the billers get**. Three calls to the AI
+    for a run. Check again is offered only after the run has changed in ESO, at most twice
+    more; ESO wanting something again is looked at with Look at ESO again, at no cost.
   - **AI paperwork is its own switch** (it costs money for every paper). On: each facesheet,
     PCS and monitor printout is read the moment it is attached and put on the form, and the
     Tip beside Attach says so. Off: nothing is read when attached and nothing is put on the

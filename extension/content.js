@@ -4787,14 +4787,6 @@
       ...DELAYS.map(([name, re], i) => ({ id: 'delay' + i, q: `${name} delays`, field: { a: re }, show: (a) => a.delays === 'yes' })),
       // For the AI narrative (the writer itself comes later): what happened in each part of the call. Wanted for every part the call
       // had, unless the medic says the AI writer is not being used.
-      { id: 'aiOff', q: 'For the AI narrative: pick what happened in each part of the call. Each part is needed to use the AI narrative writer.', check: 'I am not using the AI generator' },
-      { id: 'nar:toScene', q: 'AI narrative: on the way to the scene', pl: () => NARR.toScene, ai: true, need: true, keep: true, box: 'Describe any notable events…', show: aiOn },
-      { id: 'nar:nopt', q: 'AI narrative: on scene', pl: () => NARR.noPatient, ai: true, need: true, keep: true, box: 'Describe any notable events…', show: (a) => aiOn(a) && !qPatient(a) && a.end !== 'cancelWay' },
-      { id: 'nar:scene', q: 'AI narrative: on scene', pl: () => NARR.scene, ai: true, need: true, keep: true, box: 'Describe any notable events…', show: (a) => aiOn(a) && qPatient(a) },
-      { id: 'nar:ride', q: 'AI narrative: during transport', pl: () => NARR.ride, ai: true, need: true, keep: true, box: 'Describe any notable events…', show: (a) => aiOn(a) && qTransport(a) },
-      { id: 'nar:drop', q: 'AI narrative: at drop-off', pl: () => NARR.drop, ai: true, need: true, keep: true, box: 'Describe any notable events…', show: (a) => aiOn(a) && qTransport(a) },
-      { id: 'note', q: 'Anything else the narrative should say?', text: true },
-      { id: 'narrative', q: 'Narrative', field: 'CHIEFNARRATIVE' },
     ] },
   ];
   const ADD_LABEL = { vital: 'Vital', treatment: 'Treatment / Med', assessment: 'Assessment', history: 'History', allergy: 'Allergy', medication: 'Home med', sign: 'Signs / Symptoms', protocol: 'Protocol' };
@@ -4979,7 +4971,6 @@
       if (set.length) qk.set[q.id] = set;
       if (miss.length) qk.miss[q.id] = miss;
     }
-    for (const [a, x] of Object.entries(qk.fixed || {})) ed.fields[a] = x; // a correction made from the AI's check stands over what an answer would set
     // a "when" answered in minutes is its ESO field once the part of the call it counts from has its time; a clock time
     // punched in (an arrest's) is its field on the day it names
     { const rows = whenRows(true);
@@ -5997,7 +5988,7 @@
       }
       if (q.field) {
         const f = quickField(q.field), cur = ed.fields[f.a];
-        const hint = q.id === 'narrative' ? aiNarrativeUi() : '';
+        const hint = '';
         const more = q.more && qk.ans[q.more[0]] !== 'yes' ? `<button type="button" class="tb sec" data-qmore-q="${esc(q.more[0])}" style="margin-top:8px">＋ ${esc(q.more[1])}</button>` : '';
         html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div>${hint}<div class="tf ${cur ? 'on' : ''}" data-key="${esc(f.a)}" style="display:block;border:0;padding:0"><input type="checkbox" data-sel ${cur ? 'checked' : ''} style="display:none">${q.under ? quickInputFor(f, cur ? cur.v : null, f.a) : quickInputFor(f, cur ? cur.v : null, f.a, q.top, q.max)}</div>${(() => { const u = q.under && quickField(q.under); if (!u) return ''; const cu = ed.fields[u.a]; return `<div class="tf ${cu ? 'on' : ''}" data-key="${esc(u.a)}" style="display:block;border:0;padding:0;margin-top:10px"><input type="checkbox" data-sel ${cu ? 'checked' : ''} style="display:none">${quickInputFor(u, cu ? cu.v : null, u.a, q.top, q.max)}</div>`; })()}${more}</div>`;
         continue;
@@ -6057,24 +6048,18 @@
   const runStamp = (recordId) => { const r = lastStatus && (lastStatus.runs || []).find(x => x.recordId === recordId); return r ? Number(r.lastSavedAt || 0) : 0; };
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}; return { question: q.question, answer: (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ') }; }).filter(x => x.answer);
+  // ---- (0.15.84: the owner's last word, 2026-12-08. None of this is on the Quick PCR any more: one way in, the button in
+  // ESO's own narrative box, the same for a run charted with the Quick PCR or without it. First the crew's own notes of each
+  // part of the call, then Check PCR, then the cards, then Generate narrative. See `aiEsoDraw`.)
   // ---- The flow (the owner, 2026-12-07): "Check PCR before Narrative" does the check and asks the AI's questions; the crew
   // fixes what is listed; once ESO's own validation has nothing left but the narrative, "Generate narrative" writes it, checks
   // the run once more with the narrative in it, and that list is what the billers get. The same panel is on the Quick PCR's
   // Narrative card and, in regular ESO, behind a button in ESO's own narrative box. A source says where the run comes from:
   //   quick: the form (aiSummary, the form's narrative field)      eso: the run as ESO has it (aiRunSummary, ESO's own textarea)
-  function aiSrcQuick() {
-    const qk = ed.quick, f = quickField('CHIEFNARRATIVE');
-    return { kind: 'quick', recordId: qk.recordId, run: qk.incident || '', get ai() { return aiState(); }, alive: () => aiMine(qk), where: 'on the form',
-      summary: async () => { const r = await pageAsk('runModels', { recordId: qk.recordId }, 120000); if (!r || !r.ok) throw new Error((r && r.error) || 'the run could not be read'); return aiRunSummary(r, qk.recordId, aiNotesForm(), aiState().docs); },
-      validate: async () => { await quickValidation(true, true); if (!aiMine(qk)) return []; return qk.val ? quickWants(['CHIEFNARRATIVE'], true) : ['ESO\'s validation could not be read: check the signal, then try again']; },
-      narrative: () => (f && ed.fields[f.a] ? String(ed.fields[f.a].v || '') : ''), setNarrative: (t) => { if (f) ed.fields[f.a] = { r: f.r, t: f.t, v: t }; return !!f; },
-      left: () => (qk.val ? Object.entries(qk.val).filter(([ref, x]) => x.err && ref !== 'CHIEFNARRATIVE').length : null), sawLeft: () => {}, stamp: () => runStamp(qk.recordId),
-      transfer: () => qTransfer(qk.ans) && qWent(qk.ans), sent: false, draw: () => aiDraw(qk) };
-  }
   let aiEso = null; // { recordId, run, ai }: the panel opened from ESO's own narrative box
   function aiSrcEso(st) {
     return { kind: 'eso', recordId: st.recordId, run: st.run, ai: st.ai, alive: () => aiEso === st, where: 'in ESO',
-      summary: async () => { const r = await pageAsk('runModels', { recordId: st.recordId }, 120000); if (!r || !r.ok) throw new Error((r && r.error) || 'the run could not be read'); const k = 'qpcr:' + st.recordId, d = (await sget(k))[k]; return aiRunSummary(r, st.recordId, aiNotesDraft(d), st.ai.docs); },
+      summary: async () => { const r = await pageAsk('runModels', { recordId: st.recordId }, 120000); if (!r || !r.ok) throw new Error((r && r.error) || 'the run could not be read'); const k = 'qpcr:' + st.recordId, d = (await sget(k))[k], nec = d && Array.isArray(d.facts) ? d.facts.find(f => f && f.q === 'Ambulance necessity' && f.a) : null; return aiRunSummary(r, st.recordId, aiNotesList(st), st.ai.docs, nec ? nec.a : ''); },
       validate: async () => { const r = await pageAsk('valIssues', { recordId: st.recordId, fresh: true }, 20000); if (!r || !Array.isArray(r.issues)) return ['ESO\'s validation could not be read: open the run\'s tabs once, then check again']; return wantLines(r.issues.filter(i => i.err && i.ref !== 'CHIEFNARRATIVE')); },
       narrative: () => { const t = aiEsoBox(); return t ? t.value : ''; }, setNarrative: (t) => { const el = aiEsoBox(); if (!el) return false; const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(el, t); for (const ev of ['input', 'change']) el.dispatchEvent(new Event(ev, { bubbles: true })); return true; },
       left: () => (aiEsoVal && aiEsoVal.recordId === st.recordId ? aiEsoVal.left : null), sawLeft: (n) => { aiEsoVal = { recordId: st.recordId, left: n, at: Date.now() }; }, stamp: () => runStamp(st.recordId),
@@ -6090,9 +6075,6 @@
   // Billing pages (the names, the address, the numbers), no date of birth (the age instead) and no signature
   // what the crew said of each part of the call, and why an ambulance: these live in the Quick PCR only (the form that is
   // open, or the run's draft when the AI is used from ESO's own narrative box), and are given to the AI with the run
-  const AI_NOTE_Q = /^AI narrative: |^Anything else the narrative|^Ambulance necessity/;
-  function aiNotesForm() { const out = []; for (const { q } of quickAll()) { if (!(q.ai || q.id === 'note' || q.id === 'necessity')) continue; const v = quickAnswered(q); if (v) out.push([qText(q).replace(/^AI narrative: /, ''), v]); } return out; }
-  const aiNotesDraft = (d) => (d && Array.isArray(d.facts) ? d.facts : []).filter(f => f && AI_NOTE_Q.test(f.q || '') && f.a).map(f => [String(f.q).replace(/^AI narrative: /, ''), f.a]);
   // The signatures as ESO has them, for the AI: which blocks are signed and what is written beside each (a printed name, a
   // relationship, a reason), never the strokes. ESO's field list does not describe these blocks, so the Signatures tab's own
   // data is walked as it is. The patient's own name is never passed on: it is said as "the patient".
@@ -6119,7 +6101,7 @@
     visit(model, []);
     return lines.slice(0, 40);
   }
-  function aiRunSummary(r, recordId, notes, docsSaid) {
+  function aiRunSummary(r, recordId, notes, docsSaid, necessity) {
     const built = bodyFromModels(r.models || {}, r.edited), run = (lastStatus && (lastStatus.runs || []).find(x => x.recordId === recordId)) || currentRun() || {}, L = [];
     const add = (k, v) => { if (v != null && String(v).trim() !== '') L.push(`${k}: ${String(v).trim()}`); };
     const human = (k) => String(k).replace(/Time$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase();
@@ -6146,6 +6128,9 @@
     { const sig = aiSignatures((r.models || {}).signatures, r.models);
       L.push('', '--- SIGNATURES, AS THEY ARE IN ESO (a block marked SIGNED has its signature; "the patient" is the patient) ---'); if (sig.length) L.push(...sig); else L.push((r.missing || []).includes('Signatures') ? '(the Signatures tab has not been read yet)' : '(nothing signed yet)'); }
     if (notes && notes.length) { L.push('', '--- WHAT HAPPENED IN EACH PART OF THE CALL, IN THE CREW\'S OWN WORDS (rough notes: use their meaning) ---'); for (const [k, v] of notes) add(k, v); }
+    // why an ambulance, as the crew picked it on the Quick PCR (kept there for this: a 911 call has to be justified too, and on
+    // one ESO has no field for it). One input for the AI, which decides for itself what the run supports (the owner, 2026-12-08)
+    if (necessity) L.push('', '--- WHY AN AMBULANCE, AS THE CREW PICKED IT (one input: weigh it against the run) ---', String(necessity));
     const docs = attIndex[recordId] || [];
     L.push('', '--- PAPERWORK ATTACHED AS PICTURES THROUGH ESO SAVE ---', docs.length ? docs.map(d => d.type).join(', ') : '(none through ESO Save; ESO\'s own attachments are not listed)');
     const says = (docsSaid || []).filter(d => d.says); if (says.length) { L.push('', '--- WHAT THE PAPERWORK SAYS ---'); for (const d of says) add(d.type, d.says); }
@@ -6161,8 +6146,8 @@
         <div style="font-weight:700;margin-bottom:8px">${esc(q.question)}</div>
         ${x.applied ? `<div data-aiapplied style="color:#15803d;font-weight:700;margin-bottom:8px">✓ Changed on the PCR: ${esc(x.applied)}</div>` : ''}
         <div class="qa">${opts.map(([v, label]) => `<button type="button" class="bub ${(x.p || []).includes(label) ? 'on' : ''}" data-aipick="${esc(label)}"${link ? ` data-aiset="${esc(String(v))}"` : ''}>${esc(label)}</button>`).join('')}</div>
-        ${link ? `<div class="muted" data-ailink style="margin-top:6px">Picking one changes <b>${esc(link.f.n)}</b> on the PCR${src.kind === 'quick' ? ' (in ESO now, and on this form)' : ' in ESO'}, and is used in the narrative.</div>` : ''}
-        <textarea data-aitext placeholder="Or in your own words…" style="margin-top:8px;min-height:44px">${esc(x.t || '')}</textarea></div>`; }).join('');
+        ${link ? `<div class="muted" data-ailink style="margin-top:6px">Picking one changes <b>${esc(link.f.n)}</b> on the PCR in ESO, and is used in the narrative.</div>` : ''}
+        <textarea data-aitext placeholder="Or in your own words…" style="margin-top:8px;min-height:44px">${esc(x.t || '')}</textarea>${aiMicHtml('q:' + q.id)}</div>`; }).join('');
     const list = cs.length ? `<div data-aicheck style="border:2px solid ${fix ? '#dc2626' : '#16a34a'};border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fff"><div style="font-weight:700;margin-bottom:6px">${ai.final ? 'The check, with the narrative' : 'The check'} <span class="muted" style="font-weight:400">${fix ? `${fix} to fix` : 'nothing to fix'} · ${hhmm(ai.checkedAt)}${ai.final ? ' · this is what the billers see' : ''}</span></div>${cs.map(c => `<div class="fact" data-aic="${esc(c.key)}" data-status="${esc(c.status)}"><span><b style="color:${mark[c.status][1]}">${mark[c.status][0]} ${esc(c.label)}</b>${c.reason ? `: ${esc(c.reason)}` : ''}</span></div>`).join('')}</div>` : '';
     const gate = ai.pre && ai.wants > 0, left = src.left(), open = aiOpen(ai);
     const again = ai.pre && !gate && !ai.final && (ai.failedAI || ((ai.audits || 1) < AI_AUDITS && src.stamp() > (ai.stamp || 0))); // only a run that has changed since, and not without end
@@ -6171,21 +6156,11 @@
       ${ai.error ? `<div data-aierr style="color:#b91c1c;font-weight:700;margin:0 0 8px">${esc(ai.error)}</div>` : ''}
       ${busy ? '' : list}
       ${ai.pre && !busy && !ai.final ? `<div data-aifixes>${qs.length ? `<div style="font-weight:700;margin:2px 0 8px">To fix before the narrative (${qs.length})</div><div class="muted" style="margin-bottom:8px">Each is something the run does not say, or two things that do not agree. Tap what is right (all that apply) or say it in your own words; skip only what truly does not apply. Your answers go into the narrative, and where one corrects a field it is changed on the PCR.</div>${qHtml}` : `<div class="muted" style="margin-bottom:8px">The AI found nothing to fix.</div>`}${(ai.passed || []).length ? `<div class="muted" data-aipassed style="margin:0 0 10px">✓ Nothing to fix in: ${esc(ai.passed.map(a => (AI_CHECKS[a] || a).toLowerCase()).join(', '))}.</div>` : ''}</div>` : ''}
-      ${busy ? '' : !ai.pre ? (left === null ? '<div class="muted" data-aiwait>Reading ESO\'s validation of the run…</div>'
-          : left > 0 ? `<div data-ainotyet style="border:1px solid #cbd5e1;border-radius:12px;padding:10px 12px;background:#f8fafc"><b>The AI check comes when the report is finished.</b> It is a review of a complete run before its narrative, not a list of what is left: ESO's own validation has to have nothing left but the narrative first, and ESO still wants ${left} thing${left === 1 ? '' : 's'}. Finish the report ${src.where}; the button appears here by itself.</div>`
-          : `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button type="button" class="tb pri" data-ai="check">Check PCR before Narrative</button><span class="muted">The report is complete as far as ESO goes. Now it is reviewed the way a biller and Medicare would read it; what comes back is answered here, then the narrative is generated.</span></div>`)
-        : `${gate ? `<div data-aigate style="border:2px solid #dc2626;border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fef2f2;font-weight:700">ESO wants ${ai.wants} thing${ai.wants === 1 ? '' : 's'} again (listed above under ESO's own validation). Fix ${ai.wants === 1 ? 'it' : 'them'} ${src.where}${src.kind === 'quick' ? ' and send it to ESO' : ''}, then press Look at ESO again: the narrative is generated once ESO's validation has nothing left but the narrative.</div>` : ''}
+      ${busy || !ai.pre ? ''
+        : `${gate ? `<div data-aigate style="border:2px solid #dc2626;border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fef2f2;font-weight:700">ESO wants ${ai.wants} thing${ai.wants === 1 ? '' : 's'} again (listed above under ESO's own validation). Fix ${ai.wants === 1 ? 'it' : 'them'} ${src.where}, then press Look at ESO again: the narrative is generated once ESO's validation has nothing left but the narrative.</div>` : ''}
           ${!gate && open ? `<div data-aiopen style="border:2px solid #dc2626;border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fef2f2;font-weight:700">${open === 1 ? 'One card is' : `${open} cards are`} still red. Answer every one (a tap, or your own words) and Generate narrative appears here.</div>` : ''}
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${gate ? '<button type="button" class="tb pri" data-ai="look">Look at ESO again</button>' : open ? '' : `<button type="button" class="tb pri" data-ai="gen">${ai.last ? 'Generate the narrative again' : 'Generate narrative'}</button>`}${again ? `<button type="button" class="tb sec" data-ai="check">${ai.failedAI ? 'Try the check again' : `Check again (${AI_AUDITS - (ai.audits || 1)} left)`}</button>` : ''}
           <span class="muted">${gate ? '' : ai.last ? 'Written by the AI from the run and your answers: read it and correct it, it is yours to sign.' : open ? '' : 'It is written under D: A: C: H: A: Rx: T: M: S:, for you to read and correct; the billers\' list is made with it.'}${!gate && !again && !ai.final ? ` ${(ai.audits || 1) >= AI_AUDITS ? 'This run has had its checks.' : 'The check can be run again only after something on the run has changed in ESO.'}` : ''}</span></div>`}</div>`;
-  }
-  function aiNarrativeUi() {
-    const qk = ed.quick;
-    if (!featureOn('ai')) return '<div class="muted" style="margin-bottom:8px">Written by hand.</div>';
-    if (qk.ans.aiOff) return '<div class="muted" style="margin-bottom:8px">Written by hand: "I am not using the AI generator" is ticked above.</div>';
-    if (qk.sentAt && !qk.val && !qk.valAsked) { qk.valAsked = true; quickValidation(false, true); } // ESO is asked how the run stands as the card is first drawn
-    if (!qk.sentAt) return '<div data-aibox data-aifirst style="margin-bottom:10px"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><button type="button" class="tb pri" data-qact="send">Send to ESO</button><span class="muted"><b>Send to ESO first.</b> The check and the narrative read the run as ESO has it (every tab, and the signatures), so the form has to be on the run. Sending closes the form: after it, <b>Check PCR before Narrative</b> is here when you open the Quick PCR again, and in ESO\'s own narrative box (Narrative tab, Add Narrative).</span></div></div>';
-    return aiPanelHtml(aiSrcQuick()) + '<div class="muted" data-aihint style="margin:-4px 0 10px">The check reads the run as ESO has it: after changing the form, or signing in ESO, <b>Send to ESO</b> (or just press Check again for what was done in ESO). A generated narrative is put in the box below and goes to ESO with the next Send to ESO.</div>';
   }
   // The AI names the field a conflict is in (as the summary names it: the tab, then the field). Where that is one of ESO's
   // own fields with a list of choices (or a yes/no), not inside an entry, the card offers ESO's own choices, the AI's
@@ -6210,7 +6185,6 @@
     const x = ai.ans[q.id] || (ai.ans[q.id] = { p: [], t: '' });
     if (!r || !r.ok || (r.refused || []).length) { ai.error = `ESO would not take ${f.n}: ${label} (${(r && ((r.refused || [])[0] || {}).error) || (r && r.error) || 'no answer'}). Change it in ESO, then check again.`; src.draw(); return; }
     ai.error = ''; x.p = [label]; x.applied = `${f.n} is now ${label}${r.held ? ' (held: it goes to ESO when the signal is back)' : ''}`;
-    if (src.kind === 'quick' && ed && ed.quick) { const fx = { r: f.r, t: f.t, v, ...(f.l ? { l: f.l } : {}) }; ed.quick.fixed = ed.quick.fixed || {}; ed.quick.fixed[f.a] = fx; ed.fields[f.a] = fx; } // the form carries the correction from now on
     src.draw();
   }
   function aiPanelWire(root, src) {
@@ -6221,10 +6195,6 @@
     root.querySelectorAll('[data-aitext]').forEach(t => t.addEventListener('input', () => { const ai = src.ai, id = t.closest('[data-aiq]').dataset.aiq, x = ai.ans[id] || (ai.ans[id] = { p: [], t: '' }); const was = aiOpen(ai); x.t = t.value; const card = t.closest('[data-aiq]'); if (card) card.style.borderColor = x.applied || (x.p || []).length || norm(x.t) ? '#16a34a' : '#dc2626'; t.dataset.flip = (was === 0) !== (aiOpen(ai) === 0) ? '1' : (t.dataset.flip || ''); }));
     root.querySelectorAll('[data-aitext]').forEach(t => t.addEventListener('blur', () => { if (t.dataset.flip) { t.dataset.flip = ''; src.draw(); } })); // the foot follows once the typing is done, never under the finger
     root.querySelectorAll('[data-ai]').forEach(b => b.addEventListener('click', () => { if (b.dataset.ai === 'check') aiPre(src); else if (b.dataset.ai === 'gen') aiGen(src); else if (b.dataset.ai === 'look') aiLook(src); }));
-  }
-  function aiWire(W) {
-    { const t = W.querySelector('.qq[data-q="narrative"] .tf textarea'); if (t) t.rows = Math.max(3, Math.min(28, Math.ceil(t.value.length / 70) + t.value.split('\n').length)); } // a whole narrative is read without a box three lines high
-    if (W.querySelector('[data-aibox]')) aiPanelWire(W, aiSrcQuick());
   }
   const aiMine = (qk) => !!ed && ed.quick === qk;
   // ---- the paperwork, read as soon as it is kept (the owner, 2026-12-07: "not ask, but put it in ... this is what I put, this
@@ -6337,7 +6307,6 @@
       ${d.wrong.length ? `<div data-aiwrong><b style="color:#b91c1c">Wrong with this paperwork</b>${ul(d.wrong)}</div>` : ''}
       ${d.not.length ? `<div data-ainot><b style="color:#a16207">${d.hold && !d.applied ? 'Not put in yet' : 'Could not be put in'}</b>${ul(d.not)}</div>` : ''}</div>`; }).join('');
   }
-  const aiDraw = (qk) => { if (aiMine(qk)) { quickSave(); if (tplWin && tplView === 'edit' && !qk.modal) renderEditor(); } };
   // what is known here without the AI: the call log, ESO's own validation, the paperwork
   async function aiKnown(src, wants) {
     const out = [], put = (key, status, reason) => out.push({ key, label: AI_CHECKS[key], status, reason }); let entry = null;
@@ -6357,6 +6326,7 @@
       const wants = await src.validate(); if (!src.alive()) return;
       if (wants.length) { // not finished (or no longer): the AI is not asked, and nothing is spent
         if (ai.pre) { ai.wants = wants.length; const c = (ai.checks || []).find(x => x.key === 'eso'); if (c) { c.status = 'fix'; c.reason = `ESO still wants ${wants.length}: ${wants.slice(0, 6).join('; ')}${wants.length > 6 ? '…' : ''}`; } }
+        if (!ai.pre) ai.error = `ESO wants ${wants.length} thing${wants.length === 1 ? '' : 's'} again (${wants.slice(0, 4).join('; ')}${wants.length > 4 ? '…' : ''}). Finish the report in ESO, then Check PCR.`;
         src.sawLeft(wants.length); ai.busy = null; src.draw(); return; }
       if ((ai.audits || 0) >= AI_AUDITS && !ai.failedAI) { ai.busy = null; src.draw(); return; }
       src.sawLeft(0);
@@ -6471,30 +6441,105 @@
     const ready = begun || (v && v.left === 0);
     aiEsoBtn.dataset.aieso = ready ? 'open' : 'wait'; aiEsoBtn.disabled = !ready;
     aiEsoBtn.style.background = ready ? '#1d4ed8' : '#e2e8f0'; aiEsoBtn.style.color = ready ? '#fff' : '#475569'; aiEsoBtn.style.cursor = ready ? 'pointer' : 'default'; aiEsoBtn.style.fontWeight = ready ? '700' : '600'; aiEsoBtn.style.fontSize = ready ? '15px' : '13px';
-    aiEsoBtn.title = ready ? '' : 'The AI check is a review of a finished report before its narrative. It appears once ESO\'s own validation has nothing left but the narrative.';
-    aiEsoBtn.textContent = st && st.last ? '✓ AI check and narrative' : begun ? 'AI check and narrative' : ready ? 'Check PCR before Narrative' : !v ? 'AI check: reading ESO\'s validation…' : `AI check comes when ESO's validation is clear (${v.left} left)`;
+    aiEsoBtn.title = ready ? '' : 'The AI narrative starts with a review of a finished report. It appears once ESO\'s own validation has nothing left but the narrative.';
+    aiEsoBtn.textContent = st && st.last ? '✓ AI narrative' : ready ? 'Generate AI Narrative' : !v ? 'AI narrative: reading ESO\'s validation…' : `AI narrative comes when ESO's validation is clear (${v.left} left)`;
     aiEsoBtn.style.display = aiEsoWin ? 'none' : ''; aiEsoBtn.style.height = Math.round(r.height) + 'px'; aiEsoBtn.style.top = Math.round(r.top) + 'px';
     aiEsoBtn.style.left = Math.round(r.left - (aiEsoBtn.getBoundingClientRect().width || 230) - 10) + 'px';
   }
-  function aiEsoOpen() {
+  // ---- The window. Page one: what happened in each part of the call, in the crew's own words: the parts this call had
+  // (told by the run's own times: on scene, at the patient, at the destination), each red until something is tapped or said or
+  // "Nothing of Note" is pressed, and "Anything else" the same. Its submit is Check PCR. Page two: the check's cards, every one
+  // to be answered, then Generate narrative. What is typed is kept with the run on this device (`ainar:<run>`), so Cancel
+  // loses nothing.
+  const AI_PARTS = { toScene: ['On the way to the scene', () => NARR.toScene], nopt: ['On scene', () => NARR.noPatient], scene: ['On scene', () => NARR.scene], ride: ['During transport', () => NARR.ride], drop: ['At drop-off', () => NARR.drop], else: ['Anything else the narrative should say?', () => []] };
+  function aiPartsOf(run) {
+    const t = (run && run.times) || {}, has = (re) => Object.keys(t).some(k => re.test(k) && t[k]);
+    if (!Object.values(t).some(Boolean)) return ['toScene', 'scene', 'ride', 'drop', 'else']; // the times are not known here: every part, and Nothing of Note for the ones that were not
+    const went = has(/^atDestinationTime$/), patient = went || has(/^atPatientTime$/), scene = patient || has(/^onSceneTime$/);
+    return ['toScene'].concat(scene ? [patient ? 'scene' : 'nopt'] : [], went ? ['ride', 'drop'] : [], ['else']);
+  }
+  const aiNoteDone = (n) => !!n && (n.none || (n.p || []).length > 0 || !!norm(n.t || ''));
+  const aiNoteSaid = (part, n) => n.none && !(n.p || []).length && !norm(n.t || '') ? 'Nothing of note.' : AI_PARTS[part][1]().filter(([k]) => (n.p || []).includes(k)).map(x => x[1].replace(/\*\*/g, '')).concat(norm(n.t || '') ? [norm(n.t)] : []).join(' ');
+  const aiNotesList = (st) => st.parts.filter(p => aiNoteDone(st.notes[p])).map(p => [AI_PARTS[p][0], aiNoteSaid(p, st.notes[p])]);
+  const aiNotesOpen = (st) => st.parts.filter(p => !aiNoteDone(st.notes[p])).length;
+  let aiEsoSaveTimer = null;
+  const aiEsoSave = (now) => { clearTimeout(aiEsoSaveTimer); const st = aiEso; if (!st) return; const go = () => sset({ ['ainar:' + st.recordId]: { notes: st.notes, step: st.step, ai: { ...st.ai, busy: null, error: '' }, at: Date.now() } }); if (now) go(); else aiEsoSaveTimer = setTimeout(go, 300); };
+  async function aiEsoOpen() {
     const run = currentRun(); if (!run || !shadow) return;
     if (!catalog) { toPage('action', { name: 'catalog' }); alert("ESO Save: ESO's field list has not been seen yet on this device. Open the run's Incident tab once, then try again."); return; }
-    if (!aiEso || aiEso.recordId !== run.recordId) aiEso = { recordId: run.recordId, run: run.incidentNumber || '', ai: aiNew() };
-    aiEso.run = run.incidentNumber || aiEso.run;
-    attLoad().then(() => aiEsoDraw(true));
+    if (!aiEso || aiEso.recordId !== run.recordId) {
+      const k = 'ainar:' + run.recordId, dk = 'qpcr:' + run.recordId, got = await sget([k, dk]), d = got[k], q = got[dk];
+      const notes = d && d.notes && typeof d.notes === 'object' ? d.notes : {};
+      if (!d && q && q.ans) { // what was once typed for the AI on the Quick PCR's own page is brought along, once
+        for (const [part, id] of [['toScene', 'nar:toScene'], ['nopt', 'nar:nopt'], ['scene', 'nar:scene'], ['ride', 'nar:ride'], ['drop', 'nar:drop']]) { const a = q.ans[id]; if (a && typeof a === 'object') notes[part] = { p: (a.p || []).filter(x => x !== 'none'), t: a.t || '', none: (a.p || []).includes('none') }; }
+        if (typeof q.ans.note === 'string' && norm(q.ans.note)) notes.else = { p: [], t: q.ans.note, none: false };
+      }
+      aiEso = { recordId: run.recordId, run: run.incidentNumber || '', notes, step: d && d.step === 'check' && d.ai && d.ai.pre ? 'check' : 'notes', ai: d && d.ai && typeof d.ai === 'object' ? { ...aiNew(), ...d.ai, busy: null, error: '' } : aiNew() };
+    }
+    aiEso.run = run.incidentNumber || aiEso.run; aiEso.parts = aiPartsOf(run);
+    await attLoad(); aiEsoDraw(true);
   }
-  function aiEsoClose() { if (aiEsoWin) { aiEsoWin.remove(); aiEsoWin = null; } layoutAiEso(); }
+  function aiEsoClose() { if (aiMic) { try { aiMic.rec.stop(); } catch (e) { /* stopped */ } aiMic = null; } if (aiEsoWin) { aiEsoWin.remove(); aiEsoWin = null; } aiEsoSave(true); layoutAiEso(); } // Cancel loses nothing: kept at once
+  // a box is spoken into: each finished phrase joins it as a sentence (the notes' boxes and the cards' alike)
+  let aiMic = null; // { rec, key, interim }
+  const aiMicText = (key) => { const st = aiEso; if (!st) return null; const [kind, id] = [key.slice(0, 1), key.slice(2)]; return kind === 'n' ? (st.notes[id] || (st.notes[id] = { p: [], t: '', none: false })) : (st.ai.ans[id] || (st.ai.ans[id] = { p: [], t: '' })); };
+  const aiMicHtml = (key) => { if (!SpeechCtor) return ''; const on = !!aiMic && aiMic.key === key;
+    return `<span data-aimicbox style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px"><button type="button" class="bub ${on ? 'on' : ''}" data-aimic="${esc(key)}" style="padding:8px 14px;min-height:40px;font-size:15px;${on ? 'background:#b91c1c;border-color:#b91c1c;color:#fff' : ''}" title="${on ? 'Stop listening' : 'Say it instead of typing it: each thing you say is added to this box'}">${on ? '■ Stop' : '🎤 Speak'}</button>${on ? `<span class="muted" data-aimicsay>${esc(aiMic.interim || 'Listening…')}</span>` : ''}</span>`; };
+  function aiMicToggle(key) {
+    if (aiMic) { const same = aiMic.key === key; try { aiMic.rec.stop(); } catch (e) { aiMic = null; } if (same) return; aiMic = null; }
+    let rec = null; try { rec = new SpeechCtor(); } catch (e) { rec = null; }
+    if (!rec) { alert('ESO Save: this browser cannot take dictation here. Use the microphone key on the keyboard instead.'); return; }
+    rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+    const m = aiMic = { rec, key, interim: '' };
+    const commit = (said) => { const add = String(said || '').replace(/\s+/g, ' ').trim(), x = aiMicText(key); if (!add || !x) return; const cur = String(x.t || '').replace(/\s+$/, ''); x.t = (cur ? cur + ' ' : '') + add.charAt(0).toUpperCase() + add.slice(1) + (/[.!?]$/.test(add) ? '' : '.'); if ('none' in x) x.none = false; aiEsoSave(); };
+    rec.onresult = (e) => { if (aiMic !== m || !aiEso) return; let interim = '', said = false;
+      for (let i = e.resultIndex || 0; i < e.results.length; i++) { const r = e.results[i], t = r && r[0] ? r[0].transcript : ''; if (r.isFinal) { commit(t); said = true; } else interim += t; }
+      m.interim = interim; if (said) aiEsoDraw(); else { const el = aiEsoWin && aiEsoWin.querySelector('[data-aimicsay]'); if (el) el.textContent = interim || 'Listening…'; } };
+    rec.onerror = (e) => { const why = e && e.error;
+      if (why === 'not-allowed' || why === 'service-not-allowed') alert('ESO Save: the microphone is not allowed for this page. Allow the microphone (and speech recognition) for ESO in the browser\'s settings, then tap Speak again.');
+      else if (why === 'audio-capture') alert('ESO Save: no microphone was found.');
+      else if (why === 'network') alert('ESO Save: dictation could not reach its service (no signal). Type it, or try again with signal.'); };
+    rec.onend = () => { if (aiMic !== m) return; if (m.interim.trim()) commit(m.interim); aiMic = null; aiEsoDraw(); };
+    try { rec.start(); } catch (e) { aiMic = null; alert('ESO Save: dictation could not start. Use the microphone key on the keyboard instead.'); return; }
+    aiEsoDraw();
+  }
+  function aiNotesHtml(st) {
+    const open = aiNotesOpen(st), ai = st.ai;
+    const box = (part) => { const [title, list] = AI_PARTS[part], n = st.notes[part] || {}, done = aiNoteDone(n);
+      return `<div data-ainote="${part}" style="border:2px solid ${done ? '#16a34a' : '#dc2626'};background:${done ? '#f0fdf4' : '#fef2f2'};border-radius:12px;padding:10px 12px;margin:0 0 12px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:16px">${esc(title)}</b><button type="button" class="bub ${n.none ? 'on' : ''}" data-ainone style="padding:6px 14px;min-height:36px;font-size:14px">Nothing of Note</button></div>
+        ${list().filter(([k]) => k !== 'none').length ? `<div class="qa">${list().filter(([k]) => k !== 'none').map(([k, label]) => `<button type="button" class="bub phr ${(n.p || []).includes(k) ? 'on' : ''}" data-ainotek="${esc(k)}">${kwHtml(label)}</button>`).join('')}</div>` : ''}
+        <textarea data-ainotetext placeholder="${esc(AI_NUDGE)}" style="margin-top:10px;min-height:56px">${esc(n.t || '')}</textarea>${aiMicHtml('n:' + part)}</div>`; };
+    return `<div data-ainotes><div class="muted" style="margin-bottom:10px">Before the PCR is checked: what happened in each part of this call, in your words. Tap what applies, type or say the rest, or press <b>Nothing of Note</b>. Every box has to be green. The check reads these with the run, so it does not ask what you have already said, and the narrative is written from them.</div>
+      ${st.parts.map(box).join('')}
+      ${ai.busy === 'check' ? '<div class="aihead" data-aibusy><b>Checking the PCR…</b><div class="muted" style="font-weight:400">The run as ESO has it, your notes, the call log and the paperwork. This can take up to a minute.</div></div>' : ''}
+      ${ai.error ? `<div data-aierr style="color:#b91c1c;font-weight:700;margin:0 0 8px">${esc(ai.error)}</div>` : ''}
+      ${ai.busy ? '' : `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${ai.pre ? '<button type="button" class="tb pri" data-aistep="check">Back to the check</button>' : `<button type="button" class="tb pri" data-ai="check" ${open ? 'disabled style="opacity:.45;cursor:default"' : ''}>Check PCR</button>`}<button type="button" class="tb sec" data-aiesoclose>Cancel</button>
+        <span class="muted" data-ainotesleft>${ai.pre ? 'The PCR has been checked. What you change here is used in the narrative; it is not checked again.' : open ? `${open === 1 ? 'One box is' : `${open} boxes are`} still red.` : 'What you put here is kept if you cancel.'}</span></div>`}</div>`;
+  }
   function aiEsoDraw(open) {
     if (!aiEso || !shadow || (!aiEsoWin && !open)) return;
-    const src = aiSrcEso(aiEso), keep = aiEsoWin ? (aiEsoWin.querySelector('[data-aiesobody]') || {}).scrollTop : 0;
+    const st = aiEso, src = aiSrcEso(st), keep = aiEsoWin ? (aiEsoWin.querySelector('[data-aiesobody]') || {}).scrollTop : 0;
+    if (st.ai.pre && st.step === 'notes' && st.ai.busy) st.step = 'check';
     if (!aiEsoWin) { aiEsoWin = document.createElement('div'); aiEsoWin.className = 'tplwin'; aiEsoWin.dataset.aiesowin = '1'; aiEsoWin.style.cssText = 'background:rgba(15,23,42,.55);align-items:center;justify-content:center'; shadow.appendChild(aiEsoWin); }
-    aiEsoWin.innerHTML = `<div style="background:#f8fafc;border-radius:14px;width:min(760px,calc(100vw - 24px));max-height:calc(100vh - 32px);display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.35)">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid #e2e8f0"><b style="font-size:18px">AI check and narrative${aiEso.run ? ` · ${esc(aiEso.run)}` : ''}</b><button type="button" class="tb sec" data-aiesoclose>Close</button></div>
-      <div data-aiesobody style="overflow:auto;padding:14px 16px">${aiPanelHtml(src)}<div class="muted" style="margin-top:6px">The run is read as ESO has it now, every tab. The narrative lands in ESO's narrative box behind this window; ESO's OK saves it.</div></div></div>`;
-    aiEsoWin.querySelector('[data-aiesoclose]').addEventListener('click', aiEsoClose);
-    aiPanelWire(aiEsoWin, src);
+    const notes = st.step !== 'check' || !st.ai.pre;
+    aiEsoWin.innerHTML = `<div style="background:#f8fafc;border-radius:14px;width:min(820px,calc(100vw - 24px));max-height:calc(100vh - 32px);display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.35)">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid #e2e8f0"><b style="font-size:18px">AI narrative${st.run ? ` · ${esc(st.run)}` : ''} <span class="muted" style="font-weight:400;font-size:14px">${notes ? '1 of 2 · your notes of the call' : '2 of 2 · the check, then the narrative'}</span></b><button type="button" class="tb sec" data-aiesoclose>${notes ? 'Cancel' : 'Close'}</button></div>
+      <div data-aiesobody style="overflow:auto;padding:14px 16px">${notes ? aiNotesHtml(st) : `${aiPanelHtml(src)}<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:4px"><button type="button" class="tb sec" data-aistep="notes">My notes of the call</button><span class="muted">The narrative lands in ESO's narrative box behind this window; ESO's OK saves it.</span></div>`}</div></div>`;
+    aiEsoWin.querySelectorAll('[data-aiesoclose]').forEach(b => b.addEventListener('click', aiEsoClose));
+    aiEsoWin.querySelectorAll('[data-aistep]').forEach(b => b.addEventListener('click', () => { st.step = b.dataset.aistep; aiEsoSave(); aiEsoDraw(); }));
+    aiEsoWin.querySelectorAll('[data-aimic]').forEach(b => b.addEventListener('click', () => aiMicToggle(b.dataset.aimic)));
+    if (notes) {
+      const foot = () => { const o = aiNotesOpen(st), btn = aiEsoWin.querySelector('[data-ainotes] [data-ai=check]'), left = aiEsoWin.querySelector('[data-ainotesleft]'); if (btn) { btn.disabled = o > 0; btn.style.opacity = o ? '.45' : ''; btn.style.cursor = o ? 'default' : ''; } if (left && !st.ai.pre) left.textContent = o ? `${o === 1 ? 'One box is' : `${o} boxes are`} still red.` : 'What you put here is kept if you cancel.'; };
+      const paint = (el, part) => { const d = aiNoteDone(st.notes[part]); el.style.borderColor = d ? '#16a34a' : '#dc2626'; el.style.background = d ? '#f0fdf4' : '#fef2f2'; foot(); aiEsoSave(); };
+      aiEsoWin.querySelectorAll('[data-ainote]').forEach(el => { const part = el.dataset.ainote, n = st.notes[part] || (st.notes[part] = { p: [], t: '', none: false });
+        el.querySelector('[data-ainone]').addEventListener('click', (e) => { n.none = !n.none; e.currentTarget.classList.toggle('on', n.none); paint(el, part); });
+        el.querySelectorAll('[data-ainotek]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.ainotek; n.p = (n.p || []).includes(k) ? n.p.filter(x => x !== k) : (n.p || []).concat(k); b.classList.toggle('on', n.p.includes(k)); if (n.p.length) { n.none = false; el.querySelector('[data-ainone]').classList.remove('on'); } paint(el, part); }));
+        el.querySelector('[data-ainotetext]').addEventListener('input', (e) => { n.t = e.target.value; if (norm(n.t)) { n.none = false; el.querySelector('[data-ainone]').classList.remove('on'); } paint(el, part); }); });
+      const chk = aiEsoWin.querySelector('[data-ainotes] [data-ai=check]'); if (chk) chk.addEventListener('click', async () => { if (aiNotesOpen(st) || st.ai.busy) return; await aiPre(src); if (aiEso === st && st.ai.pre) { st.step = 'check'; aiEsoSave(); aiEsoDraw(); } });
+    } else aiPanelWire(aiEsoWin, src);
     const b = aiEsoWin.querySelector('[data-aiesobody]'); if (b && keep) b.scrollTop = keep;
-    layoutAiEso();
+    aiEsoSave(); layoutAiEso();
   }
   // the billers' copy: one row a run in the website's own table, the check list and nothing that names the patient
   function aiStoreChecks(ai, sent) {
@@ -6507,7 +6552,7 @@
     if (!ed || !ed.quick) return Promise.resolve();
     const qk = ed.quick;
     const items = ed.items.map(it => { const { _open, _cat, ...rest } = it; return rest; });
-    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], fixed: qk.fixed || {}, ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
+    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
   }
   // a new entry under the open tab, its window opened
   const VITAL_READ = /^(bloodPressure\.(bloodPressureSystolic|bloodPressureDiastolic|shockIndex)|pulse\.pulseRate|respiration\.respirationRate|etCO2SPO2CO\.(spO2|etCO2\w*|co|coDecimal)|glucoseAndTemp\.(glucose|temperature[FC])|revisedTraumaScore\.\w+)$/;
@@ -6791,7 +6836,6 @@
     // a list of sentences: opened, picked from, closed (an AI part closed opens the next one not done yet)
     W.querySelectorAll('[data-mic]').forEach(b => b.addEventListener('click', () => micStart(qOf(b))));
     W.querySelectorAll('[data-plopen]').forEach(b => b.addEventListener('click', () => { qk.plOpen = qOf(b).id; renderEditor(); }));
-    aiWire(W);
     W.querySelectorAll('[data-pldone]').forEach(b => b.addEventListener('click', () => { const q = qOf(b), nxt = q.ai ? quickQs(qk.step).find(x => x.ai && x !== q && !quickAnswered(x)) : null; qk.plOpen = nxt ? nxt.id : null; renderEditor(); }));
     const plPut = (q, fn) => { const a = { p: [], ...(qk.ans[q.id] || {}) }; fn(a); if (!a.t) delete a.t; quickAnswer(q, a.p.length || a.t ? a : null); };
     W.querySelectorAll('[data-plk]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.plk; plPut(qOf(b), a => { a.p = a.p.includes(k) ? a.p.filter(x => x !== k) : k === 'none' ? ['none'] : a.p.filter(x => x !== 'none').concat([k]); }); renderEditor(); }));
@@ -6874,7 +6918,7 @@
     const key = 'qpcr:' + run.recordId; let d = (await sget(key))[key] || {};
     if (d.v !== 5) d = {}; // a draft from an earlier shape of the form does not carry over
     ensureTplWin();
-    ed = { quick: { recordId: run.recordId, incident: run.incidentNumber || '', step: 0, pick: false, modal: null, ans: d.ans || {}, set: d.set || {}, miss: d.miss || {}, sentAt: d.sentAt || null, fixed: d.fixed && typeof d.fixed === 'object' ? d.fixed : {}, roles: d.roles && typeof d.roles === 'object' ? d.roles : {}, ai: d.ai && typeof d.ai === 'object' ? { ...d.ai, busy: null, error: '' } : null },
+    ed = { quick: { recordId: run.recordId, incident: run.incidentNumber || '', step: 0, pick: false, modal: null, ans: d.ans || {}, set: d.set || {}, miss: d.miss || {}, roles: d.roles && typeof d.roles === 'object' ? d.roles : {}, ai: d.ai && typeof d.ai === 'object' ? { ...d.ai, busy: null, error: '' } : null },
       id: null, name: '', desc: '', share: 'private', people: [], page: 'incident', q: '', from: null, offered: null, note: '',
       fields: onlyOffered({ fields: d.fields || {} }).fields, items: Array.isArray(d.items) ? d.items : [] };
     ed.quick.test = d.test || null; ed.quick.testReport = d.testReport || null; ed.quick.fsExtra = Array.isArray(d.fsExtra) ? d.fsExtra : [];
@@ -6935,7 +6979,6 @@
   // sent: the entries that went are marked, so the next send does not add them again
   async function quickSent(recordId) {
     const key = 'qpcr:' + recordId; const d = (await sget(key))[key]; if (!d) return;
-    if (d.ai && d.ai.final && d.ai.checks && d.ai.run) aiStoreChecks(d.ai, true); // the billers' copy of the check says the run went to ESO
     d.items = (d.items || []).map(it => ({ ...it, sent: true })); d.sentAt = Date.now(); d.roles = {}; d.fsExtra = []; // the roles are the run's now, and what the facesheet gave has gone
     await sset({ [key]: d });
   }
@@ -6984,7 +7027,7 @@
   async function onTemplateFilled(p) {
     const name = tplFilling ? tplFilling.name : 'the template'; const quickFor = tplFilling && tplFilling.quick; tplFilling = null;
     hideVeil();
-    if (p.ok && quickFor) { await quickSent(quickFor); if (ed && ed.quick && ed.quick.recordId === quickFor) { ed.quick.sentAt = Date.now(); if (tplWin && tplView === 'edit' && !ed.quick.modal) renderEditor(); } quickTestReport(quickFor, p); }
+    if (p.ok && quickFor) { await quickSent(quickFor); quickTestReport(quickFor, p); }
     // the paperwork goes with the form: after the fields, whatever came of them
     let att = null;
     if (quickFor && attWaiting(quickFor).length) { showVeilMessage('Attaching…', 'The paperwork is going onto the run. Stay on this page until it says attached.'); att = await quickAttSend(quickFor); hideVeil(); }
