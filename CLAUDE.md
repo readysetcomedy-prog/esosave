@@ -491,8 +491,12 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   `aiSignatures` reads nothing it says the detail could not be read, never "nothing signed".
   `REVIEW`, `GENERATE` and `CHECK` in `esosave-ai` are told the report has passed ESO's
   validation: never raise a required field or signature, never ask who signed; "signatures"
-  is raised only on a plain contradiction; S says signatures were obtained as documented when
-  no detail could be read. The stand-in AI's example cards no longer ask for a signature.
+  is raised in one case only (the owner, 2026-12-08: ESO's section one is "patient or
+  parent" and does not say which): when the run shows the patient could not have signed (a
+  minor, unresponsive, altered) and nothing says who signed in their place, ONE card asks who
+  signed in the patient's section and what they are to the patient, for the narrative to
+  state. Never whether there is a signature, never "sign again". S says signatures were
+  obtained as documented when no detail could be read. The stand-in AI's example cards no longer ask for a signature.
 - **0.15.84: the owner's last word on where it lives (2026-12-08). Nothing of the AI is on the
   Quick PCR**: the `nar:*` questions, `aiOff`, `note` and the `narrative` question are gone
   from `QPCR` (so the form writes no narrative), and so are `aiSrcQuick`, the card and

@@ -128,7 +128,10 @@ to bad signal or a hung page.
   holds it.
   - **The AI does not ask for what ESO already requires (0.15.85).** It is only ever asked
     once ESO's validation has nothing left but the narrative, and it is told so: it never asks
-    for a signature, who signed, or a field ESO requires. It asks about what ESO cannot
+    for a signature or a field ESO requires. The one signature question it may ask: ESO's
+    patient signature is "patient or parent" and does not say which, so when the run shows the
+    patient could not have signed (a minor, unresponsive, altered) it asks who signed in the
+    patient's place, and the narrative says so. It asks about what ESO cannot
     judge: whether the run agrees with itself and whether the story would pass an audit.
   - **One way in, in ESO itself (0.15.84; the owner's design of 2026-12-08).** Nothing of the
     AI is on the Quick PCR any more: no AI narrative boxes, no "not using the AI" tick, no
