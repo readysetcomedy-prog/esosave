@@ -126,6 +126,10 @@ to bad signal or a hung page.
   **AI paperwork**. The OpenAI key is never in the extension: the agency's own Supabase project
   has a small function, `esosave-ai` (its source is in `supabase/functions/esosave-ai`), that
   holds it.
+  - **Un-picking after a send (0.15.88).** On the Quick PCR, a history, allergy, medication,
+    sign or protocol that already went to ESO can be tapped off like any other bubble: it
+    comes off the form at once and off the run in ESO with the next Send to ESO (the review
+    lists what comes off). The same for one choice of an all-that-apply answer.
   - **Acknowledge (0.15.86).** Every card has an Acknowledge button for a question that
     does not fit the call. With words written, they go in the narrative; with none, the
     narrative says nothing of it. A card where two things in the run do not agree needs a few

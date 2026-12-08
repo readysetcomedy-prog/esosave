@@ -485,6 +485,22 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.88: a bubble that has gone to ESO comes off like any other (the owner, 2026-12-08:
+  "it will not let me take the first bubble picked off ... this cannot happen").** In the
+  Quick PCR's all-that-apply entry pickers (`LISTED`: history, allergy, medication, sign,
+  protocol; the bubbles and the More list both go through `quickListToggle`) an entry marked
+  `sent` could not be un-picked. Now it is taken off the form at once and remembered in
+  `qk.gone` (`{root, kind, r, t, key, id, n}`, kept in the draft); picked again before the
+  send it is simply back, still `sent`. Send to ESO passes `remove` to `fillTemplate`, which
+  finds the rows on the run (`row[key] == id`) and sends ESO's own delete: `DELETE` at
+  `root.['<itemId>']`, the collection's own `fieldRef` and `dataType`, value null (captured
+  from ESO's screens for treatments and protocols; a history, medication or allergy is
+  addressed by the id of what it is, as ESO's own ops are). The review says what comes off.
+  The same for a choice of an all-that-apply FIELD: what each sent (`qk.multi`, set in
+  `quickSent` from the send's body) is compared in `quickBody`, and a choice un-picked since
+  goes as `del` (a DELETE of that value). **Never make a picked bubble that cannot be
+  un-picked.** Still as before: a single-choice answer cleared after a send is not cleared in
+  ESO; a vital, treatment or assessment that was sent is changed in ESO ("Hide it here").
 - **0.15.87: a test call agrees with itself.** `TEST_CALLS` pinned only the impression, so
   the STEMI call took the first bubble for "What was it dispatched as?" and for the protocol
   and went to ESO as a stroke dispatch on the stroke protocol (the owner, 2026-12-08). Each

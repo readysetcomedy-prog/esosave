@@ -3345,16 +3345,33 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
     const done = cls.filter(c => /\bdone\b/.test(c)).length, red = cls.filter(c => /\bneed\b/.test(c)).length;
     assert.ok(cls.length === done + red + 1 && red >= 1, 'every question but the apartment is done or red');
     assert.equal(cnt, `${done}/${done + red}`, 'what is done, of what is done or red: the apartment is not in it'); }
+  // a bubble that has gone to ESO comes off like any other, and off the run with the next send: a history, a protocol, and one
+  // choice of an all-that-apply answer
+  { const to = async (sel) => { for (let n = 0; n < 6; n++) { await twClick(`[data-step="${n}"]`); if (await twHas(sel)) return; } throw new Error('on no tab: ' + sel); };
+    const on = (q) => shEval((qid) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll(`.tplwin .qq[data-q="${qid}"] .bub.on`)).map(b => b.textContent).join(), q);
+    await to('.qq[data-q="s:history"]');
+    assert.equal(await on('s:history'), 'Hypertension,COPD', 'both went to ESO with the first send');
+    await twClickText('.qq[data-q="s:history"] [data-listid]', 'Hypertension');
+    await waitFor(async () => (await on('s:history')) === 'COPD', { label: 'the history that went to ESO, taken off the form' });
+    await twClickText('.qq[data-q="s:history"] [data-listid]', 'COPD');
+    await waitFor(async () => (await on('s:history')) === '', { label: 'and the other one' });
+    await twClickText('.qq[data-q="s:history"] [data-listid]', 'COPD');
+    await waitFor(async () => (await on('s:history')) === 'COPD', { label: 'picked again: back as it was, still on the run' });
+    await to(rowSel('patient.contact.advanceDirectivesMultiIds'));
+    await pick('patient.contact.advanceDirectivesMultiIds', 'None'); }
   // what ESO flags on an entry already on the run (a time out of sequence) is on the review too, with the time of the entry it means
   await T.control({ outOfSequence: '14:30' });
   await app(() => { window.app.edit('incident', 'incident.scene.manualAddress.locationName', 'Kitchen'); return window.app.flush(); }); // a save: ESO validates again
   await twClick('[data-step="5"]');
   await waitFor(async () => /Vital Sign Date Time: Out of Sequence \(14:20\)/.test((await tw('[data-qwants]')) || ''), { label: 'ESO\'s out of sequence on the review, with the entry\'s time' });
+  assert.equal(await tw('[data-qgone]'), '1 to take off the run in ESO: Hypertension.', 'the review says what comes off the run');
   await T.control({ outOfSequence: null });
   await twClick('.tophead [data-qact=send]');
   await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked' });
   await askChoose('Yes, send it');
   await waitFor(async () => (await T.record(id)).tree.incident.response.priorityId === 330, { label: 'second send written' });
+  await waitFor(async () => Object.values((await T.record(id)).tree.patient.patientMedicalHistories).map(h => h.itemId).join() === '1337172', { label: 'the history un-picked on the form is off the run in ESO; the other stays' });
+  await waitFor(async () => ((await T.record(id)).tree.patient.contact?.advanceDirectivesMultiIds || []).length === 0, { label: 'the un-picked choice of an all-that-apply answer is off the run too' });
   await waitFor(async () => Object.values((await T.record(id)).tree.narrative.clinicalImpression.protocolsUsed.items).map(x => x.ageCategoryId).join() === '9821,9821', { label: 'every protocol on the run is Adult Only, as the form answers' });
   await waitFor(async () => ((await T.record(id)).tree.patient?.demographics?.raceIds || []).map(Number).join() === '316', { label: 'the template\'s field went too' });
   await waitFor(async () => !!(await T.record(id)).tree.forms?.specialtyForms?.lams, { label: 'the stroke scales written' });
@@ -3377,7 +3394,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('[data-act=save]');
   const t = await waitFor(async () => (await tplDb()).templates.find(x => x.name === 'From quick'), { label: 'saved as a template' });
   assert.equal(t.body.fields['incident.response.priorityId'].v, 330);
-  assert.equal(t.body.items.length, 8);
+  assert.equal(t.body.items.length, 7);
   assert.ok(!('sent' in t.body.items[0]) && !('ph' in t.body.items[0]) && !('at' in t.body.items[0]) && !t.body.from);
   await waitFor(() => twHas('[data-act=close]'), { label: 'the editor, after the save' });
   await twClick('[data-act=close]');

@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.15.87';
+  const VERSION = '0.15.88';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1905,7 +1905,8 @@
     const scopes = Object.keys(byScope).sort((x, y) => SCOPE_ORDER.indexOf(x) - SCOPE_ORDER.indexOf(y));
     const extra = Array.isArray(a.extra) ? a.extra.filter(op => op && typeof op.address === 'string' && /^patient\./.test(op.address)) : [];
     const total = scopes.reduce((n, sc) => n + byScope[sc].length, 0);
-    if (!total && !extra.length) return fail('The template is empty.');
+    const rem = Array.isArray(a.remove) ? a.remove.filter(x => x && typeof x.root === 'string' && x.id != null && x.key && x.r) : [];
+    if (!total && !extra.length && !rem.length) return fail('The template is empty.');
     let done = 0, held = false; const refused = [], written = [];
     const fieldName = (op) => { const addr = op.address.replace(/\.\['[^']*'\]/g, ''); const f = ((S.catalog && S.catalog.fields) || []).find(x => x.a === addr || x.a === addr.replace(/\.[^.]+$/, '')); return f ? f.n : addr; };
     post('event', { name: 'templateProgress', recordId: a.recordId, done, total, scope: scopes[0] });
@@ -1925,6 +1926,27 @@
       const r = await saveOps(run, 'patient', extra, 'facesheet', 'template');
       if (!r.ok) { refused.push({ scope: 'patient', name: 'From the facesheet (middle name, SSN, phones)', address: 'patient', error: r.error }); log(run, `Template "${a.tplName || ''}": ESO would not take what the facesheet gave: ${r.error}.`, 'warn'); }
       else if (r.held) held = true;
+    }
+    if (rem.length) { // entries un-picked on the Quick PCR that are on the run: ESO's own delete of each (as its own screens send it,
+      // captured 2026-12: DELETE at the entry's address, the collection's own reference and type, no value)
+      const groups = {}; for (const x of rem) (groups[x.root.split('.')[0]] = groups[x.root.split('.')[0]] || []).push(x);
+      for (const [sc, list] of Object.entries(groups)) {
+        const ops = [];
+        let m = null; try { m = await currentModel(run, RUN_VIEWS[sc] || sc); } catch (e) { m = null; }
+        for (const x of list) {
+          const raw = m ? x.root.split('.').slice(1).reduce((o, k) => (o && typeof o === 'object' ? o[k] : null), m) : null;
+          const rows = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.entries(raw).map(([k, r]) => (r && typeof r === 'object' ? { itemId: k, ...r } : null)) : []);
+          const hits = rows.filter(r => r && r.softDeleted !== true && r.itemId != null && String(r[x.key]) === String(x.id)).map(r => r.itemId);
+          // a history, a medication or an allergy is kept under the id of what it is: its address is known without the tab
+          for (const k of (hits.length ? hits : x.key === 'itemId' ? [x.id] : [])) ops.push({ verb: 'DELETE', address: `${x.root}.['${k}']`, fieldRef: x.r, value: null, dataType: x.t || 'collectionWithData' });
+        }
+        if (!ops.length) continue;
+        const r = await saveOpsIsolating(run, sc, ops, 'taken off on the Quick PCR', 'template');
+        if (!r.ok) { refused.push({ scope: sc, name: 'Taking an entry off the run', address: ops[0].address, error: r.error }); log(run, `Template "${a.tplName || ''}": an entry un-picked on the form could not be taken off the run. ${r.error || ''}`, 'warn'); continue; }
+        if (r.held) held = true;
+        noteListOps(run, ops.filter(op => !r.refused.some(z => z.op === op)));
+        for (const z of r.refused) { refused.push({ scope: sc, name: 'Taking an entry off the run', address: z.op.address, error: z.error }); log(run, `Template "${a.tplName || ''}": ESO would not take an entry off the run (${z.op.address}): ${z.error}. It is still on the run.`, 'warn'); }
+      }
     }
     if (a.protocolAge != null) { // each protocol the run holds, whoever put it there and whenever, gets the age category the form's Adult or Child says
       try {

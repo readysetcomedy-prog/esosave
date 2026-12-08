@@ -5312,6 +5312,10 @@
   // what Send writes: the answered fields ESO shows for these answers, and the entries not sent yet
   function quickBody() {
     const fields = {}; for (const [a, f] of Object.entries(ed.fields)) if (fieldShown(a, ed.fields)) fields[a] = f;
+    // an all-that-apply answer that went to ESO and has been un-picked since: ESO's own delete of that choice goes with the send,
+    // or the run keeps what the form no longer says
+    for (const [a, was] of Object.entries((ed.quick && ed.quick.multi) || {})) { const cur = fields[a] && Array.isArray(fields[a].v) ? fields[a].v.map(String) : [], del = (was.v || []).filter(v => !cur.includes(String(v)));
+      if (del.length && !lockedHere(a)) fields[a] = { ...(fields[a] || { r: was.r, t: 'multiselect', v: [] }), del }; }
     const items = ed.items.filter(it => !it.sent && !quickEmpty(it) && !utoSet(ed.fields, it.root)).map(it => { const { _open, _cat, sent, ph, alert, ui, ...rest } = it; return rest; });
     { // the weight in pounds and in kilograms, the height in feet and inches, in inches and in centimetres: each as ESO's own screen
       // would save it, and each marked an estimate (the owner: it always is)
@@ -5621,9 +5625,15 @@
   function quickListToggle(root, id) {
     const kind = catalog.items[root], key = ITEM_KEY[kind], kf = memberFields(root).find(x => x.rel === key);
     const same = (it) => it.root === root && it.fields[key] && String(it.fields[key].v) === String(id);
-    const i = ed.items.findIndex(it => same(it) && !it.sent);
+    const i = ed.items.findIndex(it => same(it) && !it.sent), qk = ed.quick, gone = qk ? (qk.gone = qk.gone || []) : [];
+    const g = gone.findIndex(x => x.root === root && String(x.id) === String(id));
     if (i >= 0) ed.items.splice(i, 1);
-    else if (!ed.items.some(same)) {
+    // One that has gone to ESO comes off like any other (the owner, 2026-12-08: "it will not let me take the first bubble picked
+    // off ... this cannot happen"). It is taken off the form now and off the run in ESO with the next Send to ESO (`gone`);
+    // picked again before that, it is simply back as it was.
+    else if (ed.items.some(same)) { const j = ed.items.findIndex(same), it = ed.items[j]; ed.items.splice(j, 1); if (g < 0) gone.push({ root, kind, r: it.r || rootRef(root), t: it.t || rootType(kind), key, id, n: (listOf(kf.l).find(e => String(e.id) === String(id)) || {}).n || '' }); }
+    else if (g >= 0) { gone.splice(g, 1); ed.items.push({ root, kind, r: rootRef(root), t: rootType(kind), fields: { [key]: { r: kf.r, t: kf.t, v: id, ...(kf.l ? { l: kf.l } : {}) } }, findings: [], ph: ed.quick.step, at: Date.now(), sent: true }); }
+    else {
       const fields = { [key]: { r: kf.r, t: kf.t, v: id, ...(kf.l ? { l: kf.l } : {}) } };
       if (kind === 'sign') { const e = listOf(kf.l).find(x => String(x.id) === String(id)), pf = memberFields(root).find(x => x.rel === 'primaryId'); if (e && e.p != null && pf) fields.primaryId = { r: pf.r, t: pf.t, v: e.p, ...(pf.l ? { l: pf.l } : {}) }; }
       ed.items.push({ root, kind, r: rootRef(root), t: rootType(kind), fields, findings: [], ph: ed.quick.step, at: Date.now() });
@@ -6011,14 +6021,14 @@
     if (ph.review && (qk.test || qk.testReport)) html = quickTestBox() + html;
     if (html) html = `<div class="qgrid">${html}</div>`;
     if (ph.review) {
-      const b = quickBody(); const nf = Object.keys(b.fields).length, ni = b.items.length, sent = ed.items.filter(it => it.sent).length;
+      const b = quickBody(); const nf = Object.keys(b.fields).length, ni = b.items.length, sent = ed.items.filter(it => it.sent).length, ng = (qk.gone || []).length;
       const miss = Object.values(qk.miss).flat();
-      html += `<h2>Ready to send</h2><div data-qsummary>${nf} field${nf === 1 ? '' : 's'}${ni ? ` and ${ni} entr${ni === 1 ? 'y' : 'ies'} (vitals, treatments, history…)` : ''} to write onto ${esc(qk.incident || 'the open run')}${sent ? `; ${sent} entr${sent === 1 ? 'y' : 'ies'} already sent` : ''}.</div>
+      html += `<h2>Ready to send</h2><div data-qsummary>${nf} field${nf === 1 ? '' : 's'}${ni ? ` and ${ni} entr${ni === 1 ? 'y' : 'ies'} (vitals, treatments, history…)` : ''} to write onto ${esc(qk.incident || 'the open run')}${sent ? `; ${sent} entr${sent === 1 ? 'y' : 'ies'} already sent` : ''}.${ng ? ` <b data-qgone>${ng} to take off the run in ESO: ${esc((qk.gone || []).map(x => String(x.n || '').trim() || 'an entry').join(', '))}.</b>` : ''}</div>
         ${quickWants().length ? `<div class="qq" data-qwants style="border-color:#dc2626"><div class="qt" style="font-size:16px">ESO still wants (${quickWants().length})</div>${quickWants().map(m => `<div class="fact"><span>${esc(m)}</span></div>`).join('')}<div class="muted" style="margin-top:6px">From ESO's own validation of the run as it is now, less what this form is about to send. A time in brackets is the entry ESO means: an entry "Out of Sequence" has a time that does not fit the order of the call's own times.</div></div>` : ''}
         ${quickOwnMiss().length ? `<div class="muted" data-ownmiss style="color:#b45309;margin-top:6px">Not sent yet: ${esc(quickOwnMiss().join('; '))}.</div>` : ''}
         ${miss.length ? `<div class="muted" style="color:#b45309;margin-top:6px">Not set, because this ESO has no such choice: ${esc(miss.join('; '))}. Set ${miss.length === 1 ? 'it' : 'them'} in ESO.</div>` : ''}
         <div class="muted" style="margin:6px 0 10px">What is already on the run for these fields is replaced. With no signal it is held and goes when signal is back. The form stays here afterwards, so you can add to it and send again.</div>
-        <button class="tb pri" data-qact="send" style="margin-top:8px;font-size:18px;padding:16px 28px" ${nf || ni || attWaiting(qk.recordId).length || (qk.fsExtra || []).length ? '' : 'disabled'}>Send to ESO</button>${attWaiting(qk.recordId).length ? `<div class="muted" data-attgo style="margin-top:8px">${attWaiting(qk.recordId).length} attachment${attWaiting(qk.recordId).length === 1 ? ' goes' : 's go'} with it.</div>` : ''}`;
+        <button class="tb pri" data-qact="send" style="margin-top:8px;font-size:18px;padding:16px 28px" ${nf || ni || ng || attWaiting(qk.recordId).length || (qk.fsExtra || []).length ? '' : 'disabled'}>Send to ESO</button>${attWaiting(qk.recordId).length ? `<div class="muted" data-attgo style="margin-top:8px">${attWaiting(qk.recordId).length} attachment${attWaiting(qk.recordId).length === 1 ? ' goes' : 's go'} with it.</div>` : ''}`;
     } else if (!html) html = '<div class="muted">Nothing to ask here for this call.</div>';
     const tabs = QPCR.map((p, i) => i).filter(i => quickShown(QPCR[i])); const at = tabs.indexOf(qk.step);
     return `${html}<div class="stepnav"><button class="tb sec" data-qnav="${at > 0 ? tabs[at - 1] : ''}" ${at > 0 ? '' : 'disabled'}>◀ Back</button>${at < tabs.length - 1 ? `<button class="tb pri" data-qnav="${tabs[at + 1]}">Next: ${esc(QPCR[tabs[at + 1]].n)} ▶</button>` : '<span></span>'}</div>`;
@@ -6600,7 +6610,7 @@
     if (!ed || !ed.quick) return Promise.resolve();
     const qk = ed.quick;
     const items = ed.items.map(it => { const { _open, _cat, ...rest } = it; return rest; });
-    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
+    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], gone: qk.gone || [], multi: qk.multi || {}, ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
   }
   // a new entry under the open tab, its window opened
   const VITAL_READ = /^(bloodPressure\.(bloodPressureSystolic|bloodPressureDiastolic|shockIndex)|pulse\.pulseRate|respiration\.respirationRate|etCO2SPO2CO\.(spO2|etCO2\w*|co|coDecimal)|glucoseAndTemp\.(glucose|temperature[FC])|revisedTraumaScore\.\w+)$/;
@@ -6970,6 +6980,7 @@
       id: null, name: '', desc: '', share: 'private', people: [], page: 'incident', q: '', from: null, offered: null, note: '',
       fields: onlyOffered({ fields: d.fields || {} }).fields, items: Array.isArray(d.items) ? d.items : [] };
     ed.quick.test = d.test || null; ed.quick.testReport = d.testReport || null; ed.quick.fsExtra = Array.isArray(d.fsExtra) ? d.fsExtra : [];
+    ed.quick.gone = Array.isArray(d.gone) ? d.gone : []; ed.quick.multi = d.multi && typeof d.multi === 'object' ? d.multi : {};
     await attLoad();
     const step = Number(d.step) || 0; ed.quick.step = QPCR[step] && quickShown(QPCR[step]) ? step : 0;
     // what the agency picks most, for the bubbles: the order is set as the form opens (a read that comes back at once is used; a slow
@@ -7002,17 +7013,20 @@
     await attLoad();
     const na = attWaiting(run.recordId).length, extra = (ed.quick.fsExtra || []).slice();
     const pa = quickProtocolAge(), protocolAge = pa && pa.e ? pa.e.id : null; // every protocol on the run gets it, also ones sent before or added on ESO's page
-    if (!nf && !ni && !na && !extra.length) { alert('ESO Save: there is nothing new on the form to send.'); return; }
+    const remove = (ed.quick.gone || []).slice(), ng = remove.length;
+    if (!nf && !ni && !na && !extra.length && !ng) { alert('ESO Save: there is nothing new on the form to send.'); return; }
+    quickSentMulti = { recordId: run.recordId, multi: Object.fromEntries(Object.entries(body.fields).filter(([, f]) => f && f.t === 'multiselect' && f.r).map(([a, f]) => [a, { r: f.r, v: (Array.isArray(f.v) ? f.v : [f.v]).filter(v => v !== null && v !== '') }])) };
     await quickSave();
     const recordId = run.recordId;
     closeTemplates();
     const what = [nf || extra.length ? `${nf} field${nf === 1 ? '' : 's'}` : '', ni ? `${ni} entr${ni === 1 ? 'y' : 'ies'}` : '', na ? `${na} attachment${na === 1 ? '' : 's'}` : ''].filter(Boolean);
-    askBox('Send this to ESO?', `${run.incidentNumber || 'This run'} gets ${what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0]} from the Quick PCR.${nf || ni ? ' Anything already on the run for those fields is replaced.' : ''}`, [['Yes, send it', true], ['Not yet', false]], async (yes) => {
+    const off = ng ? ` ${ng === 1 ? 'One entry is' : `${ng} entries are`} taken off the run (${remove.map(x => String(x.n || '').trim() || 'an entry').join(', ')}).` : '';
+    askBox('Send this to ESO?', `${what.length ? `${run.incidentNumber || 'This run'} gets ${what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0]} from the Quick PCR.` : `${run.incidentNumber || 'This run'}:`}${nf || ni ? ' Anything already on the run for those fields is replaced.' : ''}${off}`, [['Yes, send it', true], ['Not yet', false]], async (yes) => {
       if (!yes) { openQuick(); return; }
-      if (nf || ni || extra.length) {
+      if (nf || ni || extra.length || ng) {
         tplFilling = { name: 'Quick PCR', at: Date.now(), quick: recordId };
         showProgress('Sending the Quick PCR to ESO…', 'Starting', 0);
-        toPage('action', { name: 'fillTemplate', recordId, body, tplName: 'Quick PCR', tplId: null, items: true, place: place || null, extra, protocolAge });
+        toPage('action', { name: 'fillTemplate', recordId, body, tplName: 'Quick PCR', tplId: null, items: true, place: place || null, extra, protocolAge, remove });
         return;
       }
       // only paperwork this time
@@ -7025,9 +7039,12 @@
     });
   }
   // sent: the entries that went are marked, so the next send does not add them again
+  let quickSentMulti = null; // the all-that-apply answers of the send under way
   async function quickSent(recordId) {
     const key = 'qpcr:' + recordId; const d = (await sget(key))[key]; if (!d) return;
     d.items = (d.items || []).map(it => ({ ...it, sent: true })); d.sentAt = Date.now(); d.roles = {}; d.fsExtra = []; // the roles are the run's now, and what the facesheet gave has gone
+    d.gone = [];
+    if (quickSentMulti && quickSentMulti.recordId === recordId) { d.multi = { ...(d.multi || {}) }; for (const [a, m] of Object.entries(quickSentMulti.multi)) { if (m.v.length) d.multi[a] = m; else delete d.multi[a]; } quickSentMulti = null; }
     await sset({ [key]: d });
   }
   // ---- the fill
