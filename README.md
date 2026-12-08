@@ -126,6 +126,11 @@ to bad signal or a hung page.
   **AI paperwork**. The OpenAI key is never in the extension: the agency's own Supabase project
   has a small function, `esosave-ai` (its source is in `supabase/functions/esosave-ai`), that
   holds it.
+  - **Where the patient was left, and how (0.15.89).** On a call with a destination, the notes
+    page has a box for it: where in the receiving place (ED, inpatient room, ICU…), what the
+    patient was left on (bed, ED stretcher, chair…) and how the patient was moved over (draw
+    sheet, slide board, with help…), with room for the room or bed number. The AI is told it
+    and asks only when it does not fit the rest of the run.
   - **Un-picking after a send (0.15.88).** On the Quick PCR, a history, allergy, medication,
     sign or protocol that already went to ESO can be tapped off like any other bubble: it
     comes off the form at once and off the run in ESO with the next Send to ESO (the review

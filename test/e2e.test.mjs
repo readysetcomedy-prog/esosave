@@ -4176,6 +4176,48 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   await waitFor(async () => (await q('[data-aieso]')) === null, { label: 'the button goes with ESO\'s box' });
 });
 
+test('the AI narrative on a transport: a box of its own for where the patient was left and how (one place, one thing the patient was left on, how the patient was moved over), with no Nothing of Note; it goes to the AI with the notes', async () => {
+  await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0', aiCalls: [], aiDown: false, aiQuestions: null, aiFixes: null, valExtra: null });
+  const calls = () => fetch(T.base + '/__fn_ai').then(r => r.json());
+  const id = await freshRun();
+  await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'owner on the card' });
+  await waitFor(async () => !!(await T.storage()).catalog, { label: 'catalog' });
+  await app(() => {
+    for (const [k, t] of [['dispatchedTime', '14:02'], ['onSceneTime', '14:10'], ['atPatientTime', '14:12'], ['atDestinationTime', '14:40']]) window.app.edit('incident', 'incident.incidentTimes.' + k, `01/01/1890 ${t}:00`, 'datetime');
+    window.app.edit('incident', 'incident.response.priorityId', 331, 'singleselect'); window.app.edit('narrative', 'narrative.clinicalImpression.primaryImpressionId', 500, 'singleselect');
+    return window.app.flush();
+  });
+  await waitFor(async () => (await T.record(id)).tree.incident?.incidentTimes?.atDestinationTime === '01/01/1890 14:40:00', { label: 'on ESO' });
+  const sh = (fn, arg) => shEval(fn, arg);
+  const q = (sel) => sh((s) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector(s); return el ? el.textContent : null; }, sel);
+  const click = (sel) => sh((s) => document.getElementById('esosave-host').shadowRoot.querySelector(s).click(), sel);
+  const W = '[data-aiesowin] ';
+  await app(() => window.app.openTab('Narrative')); await app(() => { window.app.openNarrative(); });
+  await waitFor(async () => (await q('[data-aieso=open]')) === 'Generate AI Narrative', { label: 'the button in ESO\'s narrative box', timeout: 40000 });
+  await click('[data-aieso=open]');
+  const boxes = () => sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-aiesowin] [data-ainote]')).map(b => [b.dataset.ainote, b.style.borderColor === 'rgb(22, 163, 74)']));
+  await waitFor(async () => (await boxes()).length === 6, { label: 'the notes of a transport' });
+  assert.deepEqual((await boxes()).map(b => b[0]), ['toScene', 'scene', 'ride', 'left', 'drop', 'else'], 'a call with a destination has the box for where the patient was left');
+  assert.equal(await q(W + '[data-ainote="left"] b'), 'Where the patient was left, and how');
+  assert.equal(await q(W + '[data-ainote="left"] [data-ainone]'), null, 'no Nothing of Note on it: it is a fact of every transport');
+  assert.equal(await q(W + '[data-ainote="drop"] [data-ainotek="bed"]'), null, 'and the drop-off sentences no longer say where the patient was put');
+  for (const part of ['toScene', 'scene', 'ride', 'drop', 'else']) await click(W + `[data-ainote="${part}"] [data-ainone]`);
+  assert.equal(await q(W + '[data-ainotesleft]'), 'One box is still red.');
+  const lit = () => sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-aiesowin] [data-ainote="left"] .bub.on')).map(b => b.textContent).join('|'));
+  await click(W + '[data-ainote="left"] [data-ainotek="w:ed"]'); await click(W + '[data-ainote="left"] [data-ainotek="w:icu"]');
+  assert.equal(await lit(), 'ICU', 'one place: the second pick takes the first one\'s place');
+  await click(W + '[data-ainote="left"] [data-ainotek="o:bed"]');
+  assert.deepEqual((await boxes()).find(b => b[0] === 'left'), ['left', false], 'still red: how the patient was moved over is not answered');
+  await click(W + '[data-ainote="left"] [data-ainotek="h:sheet"]'); await click(W + '[data-ainote="left"] [data-ainotek="h:staff"]');
+  assert.equal(await lit(), 'ICU|Bed|Draw sheet|Receiving staff helped', 'how: all that apply');
+  assert.deepEqual((await boxes()).map(b => b[1]), [true, true, true, true, true, true], 'every box green');
+  await click(W + '[data-ainotes] [data-ai=check]');
+  const asked = await waitFor(async () => (await calls()).find(c => c.phase === 'review') || null, { label: 'the check', timeout: 40000 });
+  assert.match(asked.summary, /\nWhere the patient was left, and how: Left in: ICU\. On or in: Bed\. Moved over by: Draw sheet, Receiving staff helped\.\n/, 'the AI is told where the patient was left and how');
+  await waitFor(async () => (await q(W + '[data-aiq="f1"]')) !== null, { label: 'the cards' });
+  await click(W + '[data-aiesoclose]');
+});
+
 test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts it on the form: a PCS, read by the website\'s own reader, gives the reasons for the ambulance (ESO\'s Justification for Transfer, held until the call is a transfer) and what is wrong with it, a facesheet the patient, a monitor printout its vitals at their printed times; each says what it put in and what it could not', async () => {
   await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0', aiCalls: [], pcsCalls: [], pcsRead: null, aiDown: false, aiRead: null });
   const calls = () => fetch(T.base + '/__fn_ai').then(r => r.json());

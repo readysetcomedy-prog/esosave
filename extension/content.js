@@ -6067,6 +6067,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.15.89: on a call with a destination, a box of its own for where the patient was left and how.)
   // ---- (0.15.86: the AI is given the scene and the destination, every date and time, and each entry's times; a card can be
   // acknowledged; the owner can look at what the AI was given.)
   // ---- (0.15.85: the AI is told ESO's validation has passed, so it never asks for a signature or a field ESO requires.)
@@ -6509,17 +6510,33 @@
   // "Nothing of Note" is pressed, and "Anything else" the same. Its submit is Check PCR. Page two: the check's cards, every one
   // to be answered, then Generate narrative. What is typed is kept with the run on this device (`ainar:<run>`), so Cancel
   // loses nothing.
-  const AI_PARTS = { toScene: ['On the way to the scene', () => NARR.toScene], nopt: ['On scene', () => NARR.noPatient], scene: ['On scene', () => NARR.scene], ride: ['During transport', () => NARR.ride], drop: ['At drop-off', () => NARR.drop], else: ['Anything else the narrative should say?', () => []] };
+  // Where the patient was left at the destination, and how the patient was moved there (the owner, 2026-12-08): ESO asks no
+  // further than "stretcher out of the ambulance", and the AI asked it of every transport. A box of its own on any call with a
+  // destination: one place, one thing the patient was left on, how the patient was moved over (all that apply). It has no
+  // Nothing of Note: it is a fact of every transport. The AI is told it, and asks only when it does not fit the run.
+  const AI_LEFT = [
+    ['w', 'Where in the receiving place?', true, [['ed', 'Emergency department'], ['inpt', 'Inpatient room'], ['icu', 'ICU'], ['cath', 'Cath lab'], ['or', 'Surgery or procedure room'], ['img', 'Imaging (CT, MRI)'], ['ld', 'Labor and delivery'], ['nh', 'Nursing home room'], ['res', 'Residence'], ['oth', 'Somewhere else']]],
+    ['o', 'Left on or in?', true, [['bed', 'Bed'], ['edst', 'ED stretcher'], ['chair', 'Chair'], ['recl', 'Recliner'], ['wc', 'Wheelchair'], ['table', 'Procedure table']]],
+    ['h', 'How was the patient moved over? (all that apply)', false, [['sheet', 'Draw sheet'], ['board', 'Slide board'], ['pivot', 'Stood and pivoted with help'], ['walk', 'Walked with help'], ['self', 'Moved over without help'], ['lift', 'Lifted by the crew'], ['mech', 'Mechanical lift'], ['staff', 'Receiving staff helped']]],
+  ];
+  const AI_LEFT_SAYS = { w: 'Left in', o: 'On or in', h: 'Moved over by' };
+  const AI_PARTS = { toScene: ['On the way to the scene', () => NARR.toScene], nopt: ['On scene', () => NARR.noPatient], scene: ['On scene', () => NARR.scene], ride: ['During transport', () => NARR.ride],
+    left: ['Where the patient was left, and how', () => [], AI_LEFT],
+    drop: ['At drop-off', () => NARR.drop.filter(([k]) => !['bed', 'edstretcher', 'triage'].includes(k))], else: ['Anything else the narrative should say?', () => []] };
   function aiPartsOf(run) {
     const t = (run && run.times) || {}, has = (re) => Object.keys(t).some(k => re.test(k) && t[k]);
     if (!Object.values(t).some(Boolean)) return ['toScene', 'scene', 'ride', 'drop', 'else']; // the times are not known here: every part, and Nothing of Note for the ones that were not
     const went = has(/^atDestinationTime$/), patient = went || has(/^atPatientTime$/), scene = patient || has(/^onSceneTime$/);
-    return ['toScene'].concat(scene ? [patient ? 'scene' : 'nopt'] : [], went ? ['ride', 'drop'] : [], ['else']);
+    return ['toScene'].concat(scene ? [patient ? 'scene' : 'nopt'] : [], went ? ['ride', 'left', 'drop'] : [], ['else']);
   }
-  const aiNoteDone = (n) => !!n && (n.none || (n.p || []).length > 0 || !!norm(n.t || ''));
-  const aiNoteSaid = (part, n) => n.none && !(n.p || []).length && !norm(n.t || '') ? 'Nothing of note.' : AI_PARTS[part][1]().filter(([k]) => (n.p || []).includes(k)).map(x => x[1].replace(/\*\*/g, '')).concat(norm(n.t || '') ? [norm(n.t)] : []).join(' ');
-  const aiNotesList = (st) => st.parts.filter(p => aiNoteDone(st.notes[p])).map(p => [AI_PARTS[p][0], aiNoteSaid(p, st.notes[p])]);
-  const aiNotesOpen = (st) => st.parts.filter(p => !aiNoteDone(st.notes[p])).length;
+  // a box is done by Nothing of Note, a sentence or words; one with questions of its own (where the patient was left) by an answer
+  // to each of them, or by words
+  const aiNoteDone = (n, part) => { if (!n) return false; const g = part && AI_PARTS[part] && AI_PARTS[part][2]; if (g) return !!norm(n.t || '') || g.every(([k]) => (n.p || []).some(x => String(x).startsWith(k + ':'))); return !!(n.none || (n.p || []).length > 0 || norm(n.t || '')); };
+  const aiNoteSaid = (part, n) => { const g = AI_PARTS[part][2];
+    if (g) return g.map(([k, , , opts]) => { const got = opts.filter(([o]) => (n.p || []).includes(k + ':' + o)).map(x => x[1]); return got.length ? `${AI_LEFT_SAYS[k]}: ${got.join(', ')}.` : ''; }).filter(Boolean).concat(norm(n.t || '') ? [norm(n.t)] : []).join(' ');
+    return n.none && !(n.p || []).length && !norm(n.t || '') ? 'Nothing of note.' : AI_PARTS[part][1]().filter(([k]) => (n.p || []).includes(k)).map(x => x[1].replace(/\*\*/g, '')).concat(norm(n.t || '') ? [norm(n.t)] : []).join(' '); };
+  const aiNotesList = (st) => st.parts.filter(p => aiNoteDone(st.notes[p], p)).map(p => [AI_PARTS[p][0], aiNoteSaid(p, st.notes[p])]);
+  const aiNotesOpen = (st) => st.parts.filter(p => !aiNoteDone(st.notes[p], p)).length;
   let aiEsoSaveTimer = null;
   const aiEsoSave = (now) => { clearTimeout(aiEsoSaveTimer); const st = aiEso; if (!st) return; const go = () => sset({ ['ainar:' + st.recordId]: { notes: st.notes, step: st.step, ai: { ...st.ai, busy: null, error: '' }, at: Date.now() } }); if (now) go(); else aiEsoSaveTimer = setTimeout(go, 300); };
   async function aiEsoOpen() {
@@ -6563,7 +6580,11 @@
   }
   function aiNotesHtml(st) {
     const open = aiNotesOpen(st), ai = st.ai;
-    const box = (part) => { const [title, list] = AI_PARTS[part], n = st.notes[part] || {}, done = aiNoteDone(n);
+    const box = (part) => { const [title, list, groups] = AI_PARTS[part], n = st.notes[part] || {}, done = aiNoteDone(n, part);
+      if (groups) return `<div data-ainote="${part}" style="border:2px solid ${done ? '#16a34a' : '#dc2626'};background:${done ? '#f0fdf4' : '#fef2f2'};border-radius:12px;padding:10px 12px;margin:0 0 12px">
+        <div style="margin-bottom:8px"><b style="font-size:16px">${esc(title)}</b></div>
+        ${groups.map(([k, ask, one, opts]) => `<div data-aigroup="${k}" style="margin:0 0 10px"><div style="font-weight:700;margin-bottom:6px">${esc(ask)}</div><div class="qa" style="display:flex;flex-wrap:wrap;gap:8px">${opts.map(([o, label]) => `<button type="button" class="bub ${(n.p || []).includes(k + ':' + o) ? 'on' : ''}" data-ainotek="${k}:${o}"${one ? ' data-aione="1"' : ''}>${esc(label)}</button>`).join('')}</div></div>`).join('')}
+        <textarea data-ainotetext placeholder="The room or bed number, and anything else about how the patient was left (optional once each question above has an answer)." style="width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;margin-top:2px;min-height:52px;display:block">${esc(n.t || '')}</textarea>${aiMicHtml('n:' + part)}</div>`;
       return `<div data-ainote="${part}" style="border:2px solid ${done ? '#16a34a' : '#dc2626'};background:${done ? '#f0fdf4' : '#fef2f2'};border-radius:12px;padding:10px 12px;margin:0 0 12px">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:16px">${esc(title)}</b><button type="button" class="bub ${n.none ? 'on' : ''}" data-ainone style="padding:6px 14px;min-height:36px;font-size:14px">Nothing of Note</button></div>
         ${list().filter(([k]) => k !== 'none').length ? `<div class="qa" style="display:flex;flex-wrap:wrap;gap:8px">${list().filter(([k]) => k !== 'none').map(([k, label]) => `<button type="button" class="bub phr ${(n.p || []).includes(k) ? 'on' : ''}" data-ainotek="${esc(k)}">${kwHtml(label)}</button>`).join('')}</div>` : ''}
@@ -6589,11 +6610,15 @@
     aiEsoWin.querySelectorAll('[data-aimic]').forEach(b => b.addEventListener('click', () => aiMicToggle(b.dataset.aimic)));
     if (notes) {
       const foot = () => { const o = aiNotesOpen(st), btn = aiEsoWin.querySelector('[data-ainotes] [data-ai=check]'), left = aiEsoWin.querySelector('[data-ainotesleft]'); if (btn) { btn.disabled = o > 0; btn.style.opacity = o ? '.45' : ''; btn.style.cursor = o ? 'default' : ''; } if (left && !st.ai.pre) left.textContent = o ? `${o === 1 ? 'One box is' : `${o} boxes are`} still red.` : 'What you put here is kept if you cancel.'; };
-      const paint = (el, part) => { const d = aiNoteDone(st.notes[part]); el.style.borderColor = d ? '#16a34a' : '#dc2626'; el.style.background = d ? '#f0fdf4' : '#fef2f2'; foot(); aiEsoSave(); };
+      const paint = (el, part) => { const d = aiNoteDone(st.notes[part], part); el.style.borderColor = d ? '#16a34a' : '#dc2626'; el.style.background = d ? '#f0fdf4' : '#fef2f2'; foot(); aiEsoSave(); };
       aiEsoWin.querySelectorAll('[data-ainote]').forEach(el => { const part = el.dataset.ainote, n = st.notes[part] || (st.notes[part] = { p: [], t: '', none: false });
-        el.querySelector('[data-ainone]').addEventListener('click', (e) => { n.none = !n.none; e.currentTarget.classList.toggle('on', n.none); paint(el, part); });
-        el.querySelectorAll('[data-ainotek]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.ainotek; n.p = (n.p || []).includes(k) ? n.p.filter(x => x !== k) : (n.p || []).concat(k); b.classList.toggle('on', n.p.includes(k)); if (n.p.length) { n.none = false; el.querySelector('[data-ainone]').classList.remove('on'); } paint(el, part); }));
-        el.querySelector('[data-ainotetext]').addEventListener('input', (e) => { n.t = e.target.value; if (norm(n.t)) { n.none = false; el.querySelector('[data-ainone]').classList.remove('on'); } paint(el, part); }); });
+        const noneBtn = el.querySelector('[data-ainone]'), unNone = () => { n.none = false; if (noneBtn) noneBtn.classList.remove('on'); };
+        if (noneBtn) noneBtn.addEventListener('click', (e) => { n.none = !n.none; e.currentTarget.classList.toggle('on', n.none); paint(el, part); });
+        el.querySelectorAll('[data-ainotek]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.ainotek, was = (n.p || []).includes(k);
+          // one answer to a question that takes one: the others of it go out
+          if (b.dataset.aione) { const pre = k.split(':')[0] + ':'; n.p = (n.p || []).filter(x => !String(x).startsWith(pre)); b.parentNode.querySelectorAll('[data-ainotek]').forEach(x => x.classList.remove('on')); }
+          n.p = was ? (n.p || []).filter(x => x !== k) : (n.p || []).concat(k); b.classList.toggle('on', n.p.includes(k)); if (n.p.length) unNone(); paint(el, part); }));
+        el.querySelector('[data-ainotetext]').addEventListener('input', (e) => { n.t = e.target.value; if (norm(n.t)) unNone(); paint(el, part); }); });
       const chk = aiEsoWin.querySelector('[data-ainotes] [data-ai=check]'); if (chk) chk.addEventListener('click', async () => { if (aiNotesOpen(st) || st.ai.busy) return; await aiPre(src); if (aiEso === st && st.ai.pre) { st.step = 'check'; aiEsoSave(); aiEsoDraw(); } });
     } else aiPanelWire(aiEsoWin, src);
     const b = aiEsoWin.querySelector('[data-aiesobody]'); if (b && keep) b.scrollTop = keep;

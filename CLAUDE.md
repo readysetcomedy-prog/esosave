@@ -485,6 +485,17 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.89: "Where the patient was left, and how" (the owner, 2026-12-08).** ESO asks no
+  further than how the patient left the ambulance, and the AI asked it of every transport. On
+  a call with a destination (`aiPartsOf`: `atDestinationTime`) the notes page has a box of its
+  own, part `left`, between "During transport" and "At drop-off": `AI_LEFT`, three questions
+  (`w` where in the receiving place, one; `o` left on or in, one; `h` how moved over, all that
+  apply), picks kept as `w:ed`, `o:bed`, `h:sheet` in `notes.left.p`, a text box for the room
+  or bed. No Nothing of Note. Done when each question has an answer, or there are words
+  (`aiNoteDone(n, part)`). It reaches the AI with the notes as "Left in: … On or in: … Moved
+  over by: …"; `REVIEW` is told it is documented and to raise it only when it does not fit the
+  run; `GENERATE` ends T with it. The three "Patient transferred to …" sentences are out of
+  the AI's drop-off box.
 - **0.15.88: a bubble that has gone to ESO comes off like any other (the owner, 2026-12-08:
   "it will not let me take the first bubble picked off ... this cannot happen").** In the
   Quick PCR's all-that-apply entry pickers (`LISTED`: history, allergy, medication, sign,
