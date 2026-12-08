@@ -485,6 +485,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **Necessity is not asked about when it is established (the owner, 2026-12-08: asked whether
+  a STEMI patient on the monitor could have ridden in a wheelchair).** `REVIEW` first decides
+  whether the run documents one reason Medicare accepts (an emergency with acute symptoms, an
+  alert, cardiac monitoring or a 12-lead, an IV or medication, oxygen, ALS care): if so it
+  raises nothing under "necessity" and never asks whether the patient could walk, sit, pivot
+  or ride seated. Those facts are asked only when no accepted reason is documented. `CHECK`
+  passes necessity on one documented reason.
 - **0.15.89: "Where the patient was left, and how" (the owner, 2026-12-08).** ESO asks no
   further than how the patient left the ambulance, and the AI asked it of every transport. On
   a call with a destination (`aiPartsOf`: `atDestinationTime`) the notes page has a box of its
