@@ -485,6 +485,14 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.92: worth sending back to the crew? (the owner, 2026-12-08: "at a glance whether
+  it's worth the trouble").** `scores.sendBack = {answer, why}` from `CHECK`: yes only when
+  what the crew could still add or correct would make a real difference (a contradiction that
+  should not stand, a fillable gap that matters to the claim, poor documentation they can
+  fix); no when the report is good enough (no nitpicking) or when the call itself holds it
+  down. The function turns a yes into no when there is nothing to fix and nothing listed that
+  would raise either score. Shown between the rings and the overall sentence
+  (`[data-aisendback="yes|no"]`), stored with the scores.
 - **0.15.91: two scores (the owner, 2026-12-08: "our own internal idea of what it should be
   ... gives billers a good idea of if it needs more or it's as good as it's going to get").**
   `CHECK` also returns `scores`: `quality` (documentation quality: how complete, consistent

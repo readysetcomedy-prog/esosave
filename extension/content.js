@@ -6067,6 +6067,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.15.92: with the scores, a yes or no on whether the report is worth sending back to the crew.)
   // ---- (0.15.91: two scores at the head of the final check and in the billers' row: documentation quality and audit readiness.)
   // ---- (0.15.90: the billers' row goes under the run's number as it is when the narrative is generated.)
   // ---- (0.15.89: on a call with a destination, a box of its own for where the patient was left and how.)
@@ -6209,6 +6210,7 @@
         ${o && (o.raise || []).length ? `<div class="muted" data-aiscoreraise style="margin-top:4px;text-align:left"><b>Would raise it:</b> ${o.raise.map(esc).join(' · ')}</div>` : n != null ? `<div class="muted" data-aiscoreraise style="margin-top:4px">${k === 'audit' && o && o.limit === 'call' ? 'Held down by the call itself: documentation would not change it.' : 'As good as it is going to get for this call.'}</div>` : ''}</div>`; };
     return `<div data-aiscores style="border:1px solid #cbd5e1;border-radius:12px;padding:12px;margin:0 0 10px;background:#fff">
       <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">${ring('quality', 'Documentation quality', sc.quality)}${ring('audit', 'Audit readiness', sc.audit)}</div>
+      ${sc.sendBack && typeof sc.sendBack.answer === 'boolean' ? `<div data-aisendback="${sc.sendBack.answer ? 'yes' : 'no'}" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;padding:10px 12px;border-radius:10px;border:2px solid ${sc.sendBack.answer ? '#d97706' : '#16a34a'};background:${sc.sendBack.answer ? '#fffbeb' : '#f0fdf4'}"><b>Worth sending back to the crew for corrections?</b><span style="font-weight:800;font-size:16px;color:#fff;background:${sc.sendBack.answer ? '#d97706' : '#16a34a'};border-radius:999px;padding:3px 14px">${sc.sendBack.answer ? 'YES' : 'NO'}</span>${sc.sendBack.why ? `<span data-aisendwhy style="flex:1;min-width:220px">${esc(sc.sendBack.why)}</span>` : ''}</div>` : ''}
       ${sc.overall ? `<div data-aiscoreall style="margin-top:10px;font-weight:700">${esc(sc.overall)}</div>` : ''}
       <div class="muted" style="margin-top:4px">Our own internal measure, to show whether a report needs more or is as good as it is going to get. It is not a prediction that any payer will or will not pay.</div></div>`;
   }

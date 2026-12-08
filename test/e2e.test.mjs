@@ -4180,6 +4180,9 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
     [['quality', 'green', '86%', 'Would raise it: Say who took over care, and where'], ['audit', 'lightred', '58%', 'Held down by the call itself: documentation would not change it.']]);
   assert.equal(await q(W + '[data-aiscoreall]'), 'Well documented for what it was, but the transport itself may not meet the necessity criteria.');
   assert.equal(await q(W + '[data-aic="scores"]'), null, 'the scores are not a line of the list');
+  // and at a glance: is it worth sending back to the crew?
+  assert.deepEqual(await sh(() => { const e = document.getElementById('esosave-host').shadowRoot.querySelector('[data-aiesowin] [data-aisendback]'); return [e.dataset.aisendback, e.querySelector('span').textContent, e.querySelector('[data-aisendwhy]').textContent]; }), ['no', 'NO', 'Nothing the crew could add would change it: what holds it down is the call itself.']);
+  assert.equal(row.checks.find(c => c.key === 'scores').scores.sendBack.answer, false, 'the billers get the same answer');
   assert.deepEqual((await calls()).map(c => c.phase), ['review', 'generate', 'check'], 'three calls to the AI for the whole run');
   await click(W + '[data-aiesoclose]');
   await waitFor(async () => (await q('[data-aiesowin]')) === null && (await q('[data-aieso=open]')) === '✓ AI narrative', { label: 'closed; the button says it is done' });

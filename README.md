@@ -131,7 +131,10 @@ to bad signal or a hung page.
     readiness score (how it would hold up to a Medicare audit, which depends on the call
     itself), each with a sentence on what it means and what would raise it. 80 and over is
     green, 65 to 79 yellow, 50 to 64 light red, under 50 dark red. They are the service's own
-    internal measure for its billers, not a prediction of payment.
+    internal measure for its billers, not a prediction of payment. With them, one line answers
+    "Worth sending back to the crew for corrections?" with YES or NO and why (0.15.92): yes
+    only when a correction would make a real difference, no when the report is good enough or
+    when nothing the crew could add would change it.
   - **Where the patient was left, and how (0.15.89).** On a call with a destination, the notes
     page has a box for it: where in the receiving place (ED, inpatient room, ICU…), what the
     patient was left on (bed, ED stretcher, chair…) and how the patient was moved over (draw

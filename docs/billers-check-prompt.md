@@ -67,6 +67,13 @@ Row level security on, with the same kind of policy our other anon-written table
   prediction that any payer will or will not pay." In the list of runs, show the two
   percentages as small coloured chips beside the run's indicator. Rows written before this
   have no such entry: show nothing for them. No database change is needed.
+- **Added 2026-12-08: worth sending back to the crew?** The same `scores` object may hold
+  `"sendBack": {"answer": true | false, "why": "..."}`. Show it as one line between the rings
+  and the `overall` sentence: "Worth sending back to the crew for corrections?" then a pill,
+  **YES** (amber, #d97706, on a pale amber background #fffbeb with an amber border) or **NO**
+  (green, #16a34a, on #f0fdf4 with a green border), then `why`. In the list of runs, show a
+  small "Send back" amber chip on a run whose answer is yes, and nothing when it is no or
+  absent, so a biller sees at a glance which runs are worth the trouble.
 - **Added 2026-12-08: acknowledged cards.** An entry may also carry `"ack": true` (its `key`
   is `ack1`, `ack2`…, its `label` "Acknowledged by the crew", its `status` `"na"`). It is a
   question the AI raised that the crew closed with the Acknowledge button; `reason` holds what
