@@ -485,6 +485,19 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.96: whether a report goes back is a RULE, not the AI's call (the owner, 2026-12-08:
+  "it's basically finding something to send back for everything ... the idea is to get the
+  billers to stop sending bs back").** `aiSendBack(scores)` in the extension (the function no
+  longer returns `sendBack`): **YES** when documentation quality is under 80, or when the
+  audit score is under 80 and `audit.limit` is "documentation" (documentation could change
+  the outcome); **NO** otherwise, whether the audit score is good or bad (well documented and
+  it holds up; or well documented and the call itself holds it down), with the line about
+  incorrect data under it. The AI does NOT decide that data is wrong: what it doubts is in the
+  checklist for a biller to look into. `why` is made by the rule from the scores' own "would
+  raise it" items. The function's cap of 74 for three or more items to fix is gone, so a count
+  of items cannot push a report under 80; `limit` "documentation" is only for a fact the crew
+  could add that would change whether the claim holds up. **Do not hand this decision back to
+  the AI.**
 - **0.15.95: two things of ESO's own that the AI took for the crew's (the owner's first real
   scored run, 2026-12-08: "reconcile the lead-provider designation", "correct the adult male
   exam-model selection for the documented female patient").** (1) ESO's data names the

@@ -4183,10 +4183,22 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   assert.equal(await q(W + '[data-aiscoreall]'), 'Well documented for what it was, but the transport itself may not meet the necessity criteria.');
   assert.equal(await q(W + '[data-aic="scores"]'), null, 'the scores are not a line of the list');
   // and at a glance: is it worth sending back to the crew? On a No, the line that incorrect data still goes back
-  assert.deepEqual(await sh(() => { const e = document.getElementById('esosave-host').shadowRoot.querySelector('[data-aiesowin] [data-aisendback]'); return [e.dataset.aisendback, e.querySelector('b').textContent, e.querySelector('span').textContent, e.querySelector('[data-ynwhy]').textContent]; }), ['no', 'Worth sending back to the crew for corrections?', 'NO', 'It will not hold up whatever is added: what holds it down is the call itself.']);
+  assert.deepEqual(await sh(() => { const e = document.getElementById('esosave-host').shadowRoot.querySelector('[data-aiesowin] [data-aisendback]'); return [e.dataset.aisendback, e.querySelector('b').textContent, e.querySelector('span').textContent, e.querySelector('[data-ynwhy]').textContent]; }), ['no', 'Worth sending back to the crew for corrections?', 'NO', 'Well documented: what holds it down is the call itself, not the documentation.']);
   assert.equal(await q(W + '[data-aisendrule]'), 'Not worth sending back for the score. If any data in the report is incorrect, it still needs to go back to the crew to be corrected.');
   assert.equal(await q(W + '[data-aiworth]'), null);
   assert.equal(row.checks.find(c => c.key === 'scores').scores.sendBack.answer, false, 'the billers get the same answer');
+  assert.deepEqual((await calls()).map(c => c.phase), ['review', 'generate', 'check'], 'three calls to the AI for the whole run');
+  // whether it goes back is a rule on the two scores: yes under 80% documentation, yes when documentation could change an audit
+  // score under 80%, no otherwise (good or bad audit), and the line about incorrect data under a No only
+  { const back = () => sh(() => { const r = document.getElementById('esosave-host').shadowRoot, e = r.querySelector('[data-aiesowin] [data-aisendback]'); return e ? [e.dataset.aisendback, e.querySelector('[data-ynwhy]').textContent, !!r.querySelector('[data-aiesowin] [data-aisendrule]')] : null; });
+    const S = (qs, as, limit, qr, ar) => ({ quality: { score: qs, says: 'q', raise: qr || [] }, audit: { score: as, says: 'a', raise: ar || [], limit }, overall: 'o' });
+    for (const [scores, want] of [
+      [S(72, 95, 'none', ['Chart the oxygen that was running.']), ['yes', 'The documentation is under 80%: Chart the oxygen that was running.', false]],
+      [S(91, 60, 'documentation', [], ['Say why the patient could not sit']), ['yes', 'Better documentation could change whether it holds up: Say why the patient could not sit.', false]],
+      [S(91, 20, 'call'), ['no', 'Well documented: what holds it down is the call itself, not the documentation.', true]],
+      [S(93, 98, 'documentation', ['Reconcile the lead-provider designation']), ['no', 'Well documented, and it holds up as it stands.', true]],
+    ]) { await T.control({ aiScores: scores }); await click(W + '[data-ai=gen]'); await waitFor(async () => JSON.stringify(await back()) === JSON.stringify(want), { label: 'send back: ' + want.join(' | '), timeout: 40000 }); }
+    await T.control({ aiScores: null }); }
   await click(W + '[data-aiesoclose]');
   await waitFor(async () => (await q('[data-aiesowin]')) === null && (await q('[data-aieso=open]')) === '✓ AI narrative', { label: 'closed; the button says it is done' });
   // ESO's own OK saves it

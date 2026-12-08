@@ -6067,6 +6067,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.15.96: whether a report goes back is a rule on the two scores, not the AI's call. See `aiSendBack`.)
   // ---- (0.15.95: two things of ESO's own that the AI took for the crew's are no longer passed on as such: the name of the first
   // provider signature line ("lead") and the figure of the body diagram.)
   // ---- (0.15.94: one answer, worth sending back or not, by whether a correction would change the outcome; on a No, the line that
@@ -6207,6 +6208,19 @@
   // payment. Documentation quality: how well the report is written for the call it was. Audit readiness: how the record would
   // stand up to a Medicare audit, which depends on the call itself too. 80 and over green, 65 to 79 yellow, 50 to 64 light red,
   // under 50 dark red.
+  // Worth sending back to the crew? A rule, not the AI's judgment (the owner, 2026-12-08: left to decide, it found something to
+  // send back on every run, which is what the line is there to stop). YES when the documentation is under 80%, or when the
+  // audit score is under 80% and what holds it down is documentation the crew could add. NO otherwise, whether the audit
+  // score is good or bad: well documented and it holds up, or well documented and the call itself holds it down. The AI does
+  // not decide that data is wrong: what it doubts is in the list below, for a biller to look into.
+  function aiSendBack(sc) {
+    const q = sc.quality || {}, a = sc.audit || {}, qs = typeof q.score === 'number' ? q.score : null, as = typeof a.score === 'number' ? a.score : null;
+    const what = (o) => { const t = (o.raise || []).slice(0, 2).map(x => String(x).trim().replace(/[.;]+$/, '')).filter(Boolean).join('; '); return t ? `: ${t}.` : '.'; };
+    if (qs === null) return null;
+    if (qs < 80) return { answer: true, why: `The documentation is under 80%${what(q)}` };
+    if (as !== null && as < 80 && a.limit === 'documentation') return { answer: true, why: `Better documentation could change whether it holds up${what(a)}` };
+    return { answer: false, why: as === null ? 'Well documented for the call it was.' : as >= 80 ? 'Well documented, and it holds up as it stands.' : 'Well documented: what holds it down is the call itself, not the documentation.' };
+  }
   const aiScoreColor = (n) => n == null ? '#94a3b8' : n >= 80 ? '#16a34a' : n >= 65 ? '#eab308' : n >= 50 ? '#f87171' : '#991b1b';
   function aiScoresHtml(sc) {
     if (!sc || typeof sc !== 'object') return '';
@@ -6484,6 +6498,7 @@
       (ai.qs || []).forEach((q, n) => { const x = ai.ans[q.id] || {}; if (!x.ack) return; const said = (x.p || []).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
         out.push({ key: 'ack' + (n + 1), label: 'Acknowledged by the crew', status: 'na', ack: true, reason: `The AI raised: ${q.issue || q.question} The crew ${said ? `answered: ${said}` : 'acknowledged it and wrote nothing.'}`.slice(0, 600) }); });
       ai.scores = chk.scores && typeof chk.scores === 'object' ? chk.scores : null;
+      if (ai.scores) ai.scores.sendBack = aiSendBack(ai.scores);
       if (ai.scores) out.push({ key: 'scores', label: 'Scores', status: 'na', reason: String(ai.scores.overall || ''), scores: ai.scores });
       if (chk.failed) ai.error = `The narrative is written. The AI's last check did not come back (${chk.failed}): press Check again to make the billers' list.`;
       ai.checks = out; ai.checkedAt = Date.now(); ai.entry = entry; ai.final = true;
