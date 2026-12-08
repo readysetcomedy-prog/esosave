@@ -475,6 +475,16 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **The owner's rules for when it may run (2026-12-08, 0.15.83). Do not loosen them.** "A QA
+  after the fact ... given back for corrections before the narrative": it is not to be used
+  as a validation of what is left, and not run over and over ("wasting money"). So: no
+  Check button until ESO's validation has nothing left but the narrative (`src.left()`: the
+  form's `qk.val` or `aiEsoVal`, both free; ESO's box shows a disabled grey line,
+  `data-aieso="wait"`); `aiPre` validates first and never calls the function while ESO wants
+  anything; a review counts (`ai.audits`, at most `AI_AUDITS` = 3) and Check again is offered
+  only when `src.stamp()` (the run's `lastSavedAt`) is past `ai.stamp`, or when the AI's part
+  failed (`ai.failedAI`, not counted); `aiLook` re-reads ESO's validation alone; Generate is
+  offered only when `aiOpen(ai)` is 0 (every card answered) and ESO is clear.
 - **The check is cards to answer** (0.15.82; the owner: "that should be what they see and
   correct ... then generate is at the bottom of those fixes"). `aiPre` asks the function's
   `review` phase once (it replaced `check` + `analyze` before the narrative): `fixes` (kind

@@ -126,6 +126,17 @@ to bad signal or a hung page.
   **AI paperwork**. The OpenAI key is never in the extension: the agency's own Supabase project
   has a small function, `esosave-ai` (its source is in `supabase/functions/esosave-ai`), that
   holds it.
+  - **It is an audit of a finished report, not a list of what is left** (the owner,
+    2026-12-08; 0.15.83). **Check PCR before Narrative does not appear until ESO's own
+    validation has nothing left but the narrative**: before that the Narrative card says the
+    check comes when the report is finished (and how many things ESO still wants), and ESO's
+    narrative box shows a grey line in the button's place; the AI is asked nothing and nothing
+    is spent. **It cannot be run over and over**: after the review, Check again is offered
+    only when something on the run has changed in ESO since, and at most twice more (three
+    reviews a run); ESO wanting something again later is looked at with **Look at ESO again**,
+    which asks the AI nothing. **Generate narrative appears only when every card is
+    answered** (a tap, or their own words); a red line says how many are left. A whole run is
+    three calls to the AI: the review, the narrative, and the last check for the billers.
   - **The flow (the owner's, 2026-12-07; this shape since 0.15.82).** One button, **Check PCR
     before Narrative**. The AI reads **the run as ESO has it**: every tab, the entries, and
     the Signatures tab (which blocks are signed and what is written beside each: a printed
