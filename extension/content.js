@@ -6067,6 +6067,8 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.15.94: one answer, worth sending back or not, by whether a correction would change the outcome; on a No, the line that
+  // incorrect data still goes back. The audit opinion and the always-on rule of 0.15.93 are gone: the owner did not ask for them.)
   // ---- (0.15.93: sending back is about the data, never polish; an opinion on whether the transport is worth an audit; the rule beside both.)
   // ---- (0.15.92: with the scores, a yes or no on whether the report is worth sending back to the crew.)
   // ---- (0.15.91: two scores at the head of the final check and in the billers' row: documentation quality and audit readiness.)
@@ -6214,8 +6216,8 @@
       return `<div data-${k}="${o.answer ? 'yes' : 'no'}" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border-radius:10px;border:2px solid ${col};background:${bg}"><b>${esc(ask)}</b><span style="font-weight:800;font-size:16px;color:#fff;background:${col};border-radius:999px;padding:3px 14px">${o.answer ? 'YES' : 'NO'}</span>${o.why ? `<span data-ynwhy style="flex:1;min-width:220px">${esc(o.why)}</span>` : ''}</div>`; };
     return `<div data-aiscores style="border:1px solid #cbd5e1;border-radius:12px;padding:12px;margin:0 0 10px;background:#fff">
       <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">${ring('quality', 'Documentation quality', sc.quality)}${ring('audit', 'Audit readiness', sc.audit)}</div>
-      ${yn('aisendback', 'Worth sending back to the crew to correct the data?', sc.sendBack, true)}${yn('aiworth', 'Worth trying to get through an audit?', sc.worthAudit, false)}
-      ${sc.sendBack || sc.worthAudit ? '<div class="muted" data-aiscorerule style="margin-top:8px"><b>Whatever these say:</b> anything in the record that is wrong has to be corrected, and nothing is ever changed to something that did not happen. A report goes back to get its data right, not to polish its wording.</div>' : ''}
+      ${yn('aisendback', 'Worth sending back to the crew for corrections?', sc.sendBack, true)}
+      ${sc.sendBack && sc.sendBack.answer === false ? '<div class="muted" data-aisendrule style="margin-top:6px">Not worth sending back for the score. If any data in the report is incorrect, it still needs to go back to the crew to be corrected.</div>' : ''}
       ${sc.overall ? `<div data-aiscoreall style="margin-top:10px;font-weight:700">${esc(sc.overall)}</div>` : ''}
       <div class="muted" style="margin-top:4px">Our own internal measure, to show whether a report needs more or is as good as it is going to get. It is not a prediction that any payer will or will not pay.</div></div>`;
   }

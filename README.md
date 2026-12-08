@@ -132,9 +132,10 @@ to bad signal or a hung page.
     itself), each with a sentence on what it means and what would raise it. 80 and over is
     green, 65 to 79 yellow, 50 to 64 light red, under 50 dark red. They are the service's own
     internal measure for its billers, not a prediction of payment. With them, one line answers
-    "Worth sending back to the crew for corrections?" with YES or NO and why (0.15.92): yes
-    only when a correction would make a real difference, no when the report is good enough or
-    when nothing the crew could add would change it.
+    "Worth sending back to the crew for corrections?" with YES or NO and why (0.15.94): yes
+    when a correction would change the outcome, or when the record holds data that is wrong;
+    no when it would not change the outcome either way. Under a NO it says that incorrect data
+    still has to go back to the crew to be corrected.
   - **Where the patient was left, and how (0.15.89).** On a call with a destination, the notes
     page has a box for it: where in the receiving place (ED, inpatient room, ICU…), what the
     patient was left on (bed, ED stretcher, chair…) and how the patient was moved over (draw

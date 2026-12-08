@@ -485,17 +485,18 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
-- **0.15.93: sending back is about the DATA, never polish; and an opinion on the audit (the
-  owner, 2026-12-08: "sending back based on data versus to polish").** `sendBack` is yes when
-  something in the record is wrong or contradicts itself (corrected whether or not it helps
-  the claim) or a fact only the crew knows is missing and matters; no for wording and small
-  gaps, and no when the call itself holds it down. `scores.worthAudit = {answer, why}`: the
-  AI's opinion on whether the transport is worth trying to get through an audit as the record
-  stands or would stand once corrected (null when no one was transported). Both are lines
-  under the rings (`[data-aisendback]`, `[data-aiworth]`), with the rule always beside them
-  (`[data-aiscorerule]`): what is wrong is corrected, nothing is ever changed to something
-  that did not happen, a report goes back for its data and not its wording. **Keep that rule
-  wherever these answers are shown.**
+- **0.15.94: the send-back answer as the owner settled it (2026-12-08).** One line: "Worth
+  sending back to the crew for corrections?" It turns on whether a correction would CHANGE
+  THE OUTCOME. Yes in two cases: something the crew can add or correct would change whether
+  the claim holds up, or the AI itself sees data that is wrong or contradicts itself (a
+  record known to be wrong is corrected whatever the outcome). No when it will not hold up
+  whatever is added, or holds up easily as it stands: a gap like who took over care is not
+  worth anyone's time then. Under a NO only (`[data-aisendrule]`): "Not worth sending back for
+  the score. If any data in the report is incorrect, it still needs to go back to the crew to
+  be corrected." That line is for wrong data the AI cannot see (a misspelled name). 0.15.93
+  had added a second line ("Worth trying to get through an audit?", `worthAudit`) and an
+  always-on rule: the owner did not ask for either and both are gone. **He asks to agree on
+  the design in words before code when he says so: do that.**
 - **0.15.92: worth sending back to the crew? (the owner, 2026-12-08: "at a glance whether
   it's worth the trouble").** `scores.sendBack = {answer, why}` from `CHECK`: yes only when
   what the crew could still add or correct would make a real difference (a contradiction that

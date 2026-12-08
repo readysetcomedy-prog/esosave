@@ -67,21 +67,16 @@ Row level security on, with the same kind of policy our other anon-written table
   prediction that any payer will or will not pay." In the list of runs, show the two
   percentages as small coloured chips beside the run's indicator. Rows written before this
   have no such entry: show nothing for them. No database change is needed.
-- **Added 2026-12-08: two answers at a glance, and the rule beside them.** The same `scores`
-  object may hold `"sendBack": {"answer": true | false, "why": "..."}` and `"worthAudit":
-  {"answer": true | false, "why": "..."}` (either may be null or absent). Show them as two
-  lines between the rings and the `overall` sentence, each a question, a pill and its `why`:
-  1. "Worth sending back to the crew to correct the data?" **YES** in amber (#d97706, pale
-     amber background #fffbeb, amber border) or **NO** in green (#16a34a, background #f0fdf4,
-     green border).
-  2. "Worth trying to get through an audit?" **YES** in green (#16a34a on #f0fdf4) or **NO**
-     in dark red (#991b1b on #fef2f2).
-  Under them, in small grey text, always: "**Whatever these say:** anything in the record
-  that is wrong has to be corrected, and nothing is ever changed to something that did not
-  happen. A report goes back to get its data right, not to polish its wording." In the list
-  of runs, show a small amber "Send back" chip on a run whose `sendBack.answer` is true and a
-  small dark red "Audit: no" chip on a run whose `worthAudit.answer` is false; nothing
-  otherwise.
+- **Added 2026-12-08: worth sending back to the crew?** The same `scores` object may hold
+  `"sendBack": {"answer": true | false, "why": "..."}` (it may be null or absent). Show it as
+  one line between the rings and the `overall` sentence: "Worth sending back to the crew for
+  corrections?" then a pill, **YES** in amber (#d97706, background #fffbeb, amber border) or
+  **NO** in green (#16a34a, background #f0fdf4, green border), then `why`. When the answer is
+  NO, and only then, show under it in small grey text: "Not worth sending back for the score.
+  If any data in the report is incorrect, it still needs to go back to the crew to be
+  corrected." In the list of runs, show a small amber "Send back" chip on a run whose
+  `sendBack.answer` is true, and nothing otherwise. Ignore any `worthAudit` field in older
+  rows: it is no longer used.
 - **Added 2026-12-08: acknowledged cards.** An entry may also carry `"ack": true` (its `key`
   is `ack1`, `ack2`…, its `label` "Acknowledged by the crew", its `status` `"na"`). It is a
   question the AI raised that the crew closed with the Acknowledge button; `reason` holds what
