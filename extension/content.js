@@ -5067,20 +5067,22 @@
   // ---- Test call (the owner's own tool, 2026-12-05): one tap answers the whole form for a kind of call, with a made-up patient,
   // so each path can be sent to a run kept for testing without tapping it in by hand. A scenario is the answers that pick the
   // path (`a`) and the choices that must be particular ones (`f`: question -> ESO's name); everything else the path reaches is
-  // answered with its first likely choice. After the send, what ESO refused and what its validation still wants are kept as a
+  // answered with its first likely choice. A scenario with an alert names what it was dispatched as, its sign and its protocol
+  // too (0.15.87): the STEMI call took the first bubble of each and went to ESO dispatched as a stroke, on the stroke protocol
+  // (the owner, 2026-12-08). Nothing on the form itself picks either: on a real call they are the crew's taps. After the send, what ESO refused and what its validation still wants are kept as a
   // report (`quickTestReport`). Nothing here runs unless the owner taps it, and it only ever fills the open run's form.
   const TEST_CALLS = [
     ['refusal', 'Refusal · adult, medical', { type: '911', end: 'refused', age: 'adult', injured: 'no', alerts: ['none'] }],
-    ['refusalChild', 'Refusal · injured child', { type: '911', end: 'refused', age: 'child', injured: 'yes', alerts: ['trauma'] }, { medtrauma: 'Trauma' }],
+    ['refusalChild', 'Refusal · injured child', { type: '911', end: 'refused', age: 'child', injured: 'yes', alerts: ['trauma'] }, { medtrauma: 'Trauma', emd: 'Falls', impression: /^injury/i, 's:sign': /pain/i, 's:protocol': /trauma|injur/i }],
     ['noFound', 'No patient found', { type: '911', noContact: true, end: 'noFound' }],
     ['cancelWay', 'Canceled on the way', { type: '911', end: 'cancelWay' }],
     ['medBls', 'Medical · transported BLS', { type: '911', end: 'bls', age: 'adult', injured: 'no', alerts: ['none'] }],
     ['childBls', 'Child, medical · transported BLS', { type: '911', end: 'bls', age: 'child', injured: 'no', alerts: ['none'] }],
-    ['stroke36', 'Stroke (Region 3 or 6) · transported ALS', { type: '911', end: 'als', age: 'adult', injured: 'no', alerts: ['stroke36'] }, { fastFace: 'Left', impression: /^stroke/i }],
-    ['stroke4', 'Stroke (Region 4) · transported ALS', { type: '911', end: 'als', age: 'adult', injured: 'no', alerts: ['stroke4'] }, { impression: /^stroke/i }],
-    ['stemi', 'STEMI · transported ALS', { type: '911', end: 'als', age: 'adult', injured: 'no', alerts: ['stemi'] }, { impression: /chest pain/i }],
-    ['arrest', 'Cardiac arrest · transported ALS', { type: '911', end: 'als', age: 'adult', injured: 'no', alerts: ['arrest'] }],
-    ['trauma', 'Trauma · transported BLS', { type: '911', end: 'bls', age: 'adult', injured: 'yes', alerts: ['trauma'] }, { medtrauma: 'Trauma', impression: /^injury/i }],
+    ['stroke36', 'Stroke (Region 3 or 6) · transported ALS', { type: '911', end: 'als', age: 'adult', injured: 'no', alerts: ['stroke36'] }, { fastFace: 'Left', impression: /^stroke/i, emd: 'Stroke', 's:sign': /weakness|facial droop/i, 's:protocol': /stroke/i }],
+    ['stroke4', 'Stroke (Region 4) · transported ALS', { type: '911', end: 'als', age: 'adult', injured: 'no', alerts: ['stroke4'] }, { impression: /^stroke/i, emd: 'Stroke', 's:sign': /weakness|facial droop/i, 's:protocol': /stroke/i }],
+    ['stemi', 'STEMI · transported ALS', { type: '911', end: 'als', age: 'adult', injured: 'no', alerts: ['stemi'] }, { impression: /chest pain/i, emd: 'Chest Pain', 's:sign': /chest pain/i, 's:protocol': /stemi|chest pain|coronary/i }],
+    ['arrest', 'Cardiac arrest · transported ALS', { type: '911', end: 'als', age: 'adult', injured: 'no', alerts: ['arrest'] }, { impression: /cardiac arrest/i, emd: 'Cardiac Arrest', 's:sign': /cardiac arrest|unresponsive/i, 's:protocol': /cardiac arrest/i }],
+    ['trauma', 'Trauma · transported BLS', { type: '911', end: 'bls', age: 'adult', injured: 'yes', alerts: ['trauma'] }, { medtrauma: 'Trauma', impression: /^injury/i, emd: 'Falls', 's:sign': /pain/i, 's:protocol': /trauma|injur/i }],
     ['eift', 'Emergency transfer · ALS', { type: 'eift', end: 'als', age: 'adult', injured: 'no', alerts: ['none'] }],
     ['h2h', 'Hospital to hospital · BLS', { type: 'h2h', end: 'bls', age: 'adult', injured: 'no', alerts: ['none'] }],
     ['h2n', 'Hospital to nursing home or home · BLS', { type: 'h2n', end: 'bls', age: 'adult', injured: 'no', alerts: ['none'] }],
@@ -5110,7 +5112,7 @@
       if (q.flag) { if (A[q.id]) quickAnswer(q, true); return; }
       if (q.entry) {
         const kind = catalog.items[q.entry], ms = memberFields(q.entry);
-        if (LISTED.includes(kind)) { const kf = ms.find(x => x.rel === ITEM_KEY[kind]), e = kf && quickBubbles(kf, listOf(kf.l), null).list[0]; if (e) quickListToggle(q.entry, e.id); return; }
+        if (LISTED.includes(kind)) { const kf = ms.find(x => x.rel === ITEM_KEY[kind]), e = kf && ((F[q.id] && quickTopFind(kf, listOf(kf.l), F[q.id])) || quickBubbles(kf, listOf(kf.l), null).list[0]); if (e) quickListToggle(q.entry, e.id); return; }
         if (!quickEntryNeeded(q)) return;
         const it = item(q.entry, pi);
         if (kind === 'vital') { quickOrdinary(it); for (const [rel, v] of [['bloodPressure.bloodPressureSystolic', '120'], ['bloodPressure.bloodPressureDiastolic', '80'], ['pulse.pulseRate', '80'], ['respiration.respirationRate', '16'], ['etCO2SPO2CO.spO2', '98']]) { const m = ms.find(x => x.rel === rel); if (m) it.fields[rel] = { r: m.r, t: m.t, v }; } }

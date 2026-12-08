@@ -485,6 +485,14 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.87: a test call agrees with itself.** `TEST_CALLS` pinned only the impression, so
+  the STEMI call took the first bubble for "What was it dispatched as?" and for the protocol
+  and went to ESO as a stroke dispatch on the stroke protocol (the owner, 2026-12-08). Each
+  alert scenario now pins `emd`, `s:sign` and `s:protocol` too (the `LISTED` branch of
+  `quickTestFill` takes a pin). Nothing on the form itself picks the dispatch complaint or a
+  protocol: on a real call they are the crew's taps. The run kept for test calls still holds
+  what earlier test calls of another kind sent to it, so the AI check finds real
+  contradictions on it; that is the test run, not the form.
 - **0.15.86 (the owner's first real trial, 2026-12-08): what the AI was not being given, and
   Acknowledge.** `aiRunSummary` read the run through `bodyFromModels`, the TEMPLATE reader,
   which leaves out every date and time and everything typed on the Patient and Billing pages,

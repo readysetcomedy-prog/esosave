@@ -3932,6 +3932,7 @@ test('new features are off for the crews until the owner turns them on under Man
   assert.deepEqual([td.ans.type, td.ans.alerts, td.ans.injured, td.fields['forms.specialtyForms.fast.facialDroopIds']?.v, td.fields['incident.disposition.levelOfServiceId']?.v], ['911', ['stroke36'], 'no', [8002], 7811]);
   assert.ok(td.fields['forms.specialtyForms.lams.gripStrengthLeftId'] && td.items.some(it => it.kind === 'vital') && td.items.some(it => it.alert === 'Stroke Alert') && td.ans.zip === '62401', 'the path it opened was answered too: the LAMS, a vital, the alert, the address');
   assert.match(await tw('[data-testbox]'), /Test call: Stroke \(Region 3 or 6\)/);
+  assert.deepEqual(td.items.filter(it => it.kind === 'protocol').map(it => it.fields.protocolsUsedId.v), [7513], 'a stroke call is on the stroke protocol (Medical-Stroke/TIA), not the first one on the list');
   await twClick('.body [data-qact=send]');
   await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked first' });
   await askChoose('Yes, send it');
