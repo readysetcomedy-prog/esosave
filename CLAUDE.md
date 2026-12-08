@@ -485,6 +485,14 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.85: the AI never asks for what ESO's validation guarantees (the owner, 2026-12-08:
+  "by definition if the narrative is the only validation left, then the signatures are
+  present").** `aiRunSummary` opens with "ESO'S OWN VALIDATION: Passed…", and when
+  `aiSignatures` reads nothing it says the detail could not be read, never "nothing signed".
+  `REVIEW`, `GENERATE` and `CHECK` in `esosave-ai` are told the report has passed ESO's
+  validation: never raise a required field or signature, never ask who signed; "signatures"
+  is raised only on a plain contradiction; S says signatures were obtained as documented when
+  no detail could be read. The stand-in AI's example cards no longer ask for a signature.
 - **0.15.84: the owner's last word on where it lives (2026-12-08). Nothing of the AI is on the
   Quick PCR**: the `nar:*` questions, `aiOff`, `note` and the `narrative` question are gone
   from `QPCR` (so the form writes no narrative), and so are `aiSrcQuick`, the card and

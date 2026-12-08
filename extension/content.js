@@ -6048,6 +6048,7 @@
   const runStamp = (recordId) => { const r = lastStatus && (lastStatus.runs || []).find(x => x.recordId === recordId); return r ? Number(r.lastSavedAt || 0) : 0; };
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}; return { question: q.question, answer: (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ') }; }).filter(x => x.answer);
+  // ---- (0.15.85: the AI is told ESO's validation has passed, so it never asks for a signature or a field ESO requires.)
   // ---- (0.15.84: the owner's last word, 2026-12-08. None of this is on the Quick PCR any more: one way in, the button in
   // ESO's own narrative box, the same for a run charted with the Quick PCR or without it. First the crew's own notes of each
   // part of the call, then Check PCR, then the cards, then Generate narrative. See `aiEsoDraw`.)
@@ -6106,6 +6107,9 @@
     const add = (k, v) => { if (v != null && String(v).trim() !== '') L.push(`${k}: ${String(v).trim()}`); };
     const human = (k) => String(k).replace(/Time$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase();
     const val = (x) => (Array.isArray(x.v) ? x.v : [x.v]).map(v => x.l ? nameOf(x.l, v) : x.t === 'boolean' ? (v ? 'yes' : 'no') : v).join(', ');
+    // the AI is only ever asked once ESO's own validation wants nothing but the narrative (aiPre and aiGen see to it), and it is
+    // told so: what ESO requires, the signatures among them, is there, and is not the AI's to ask for (the owner, 2026-12-08)
+    L.push('--- ESO\'S OWN VALIDATION ---', 'Passed, with nothing outstanding but the narrative: every field and every signature ESO requires for this kind of call is in the run.', '');
     L.push('--- TIMES OF THE CALL ---'); for (const [k, v] of Object.entries(run.times || {})) if (v) add(human(k), v);
     L.push('', '--- CREW ---'); for (const c of runCrew()) add(titleName(c.name), (c.roles || []).map(x => (CREW_ROLES.find(y => String(y[2]) === String(x)) || [0, String(x)])[1]).join(', ') || 'on the run');
     L.push('', '--- WHO THE CALL WAS FOR (no name, date of birth or address is given to you) ---');
@@ -6126,7 +6130,7 @@
     }
     if (!built.body.items.length) L.push('(none)');
     { const sig = aiSignatures((r.models || {}).signatures, r.models);
-      L.push('', '--- SIGNATURES, AS THEY ARE IN ESO (a block marked SIGNED has its signature; "the patient" is the patient) ---'); if (sig.length) L.push(...sig); else L.push((r.missing || []).includes('Signatures') ? '(the Signatures tab has not been read yet)' : '(nothing signed yet)'); }
+      L.push('', '--- SIGNATURES, AS THEY ARE IN ESO (a block marked SIGNED has its signature; "the patient" is the patient) ---'); if (sig.length) L.push(...sig); else L.push('(their detail could not be read here. ESO\'s validation has passed, so every signature ESO requires is on the run: this is not a missing signature)'); }
     if (notes && notes.length) { L.push('', '--- WHAT HAPPENED IN EACH PART OF THE CALL, IN THE CREW\'S OWN WORDS (rough notes: use their meaning) ---'); for (const [k, v] of notes) add(k, v); }
     // why an ambulance, as the crew picked it on the Quick PCR (kept there for this: a 911 call has to be justified too, and on
     // one ESO has no field for it). One input for the AI, which decides for itself what the run supports (the owner, 2026-12-08)

@@ -126,6 +126,10 @@ to bad signal or a hung page.
   **AI paperwork**. The OpenAI key is never in the extension: the agency's own Supabase project
   has a small function, `esosave-ai` (its source is in `supabase/functions/esosave-ai`), that
   holds it.
+  - **The AI does not ask for what ESO already requires (0.15.85).** It is only ever asked
+    once ESO's validation has nothing left but the narrative, and it is told so: it never asks
+    for a signature, who signed, or a field ESO requires. It asks about what ESO cannot
+    judge: whether the run agrees with itself and whether the story would pass an audit.
   - **One way in, in ESO itself (0.15.84; the owner's design of 2026-12-08).** Nothing of the
     AI is on the Quick PCR any more: no AI narrative boxes, no "not using the AI" tick, no
     narrative box. ESO's own narrative box (Narrative tab, Add Narrative) has **Generate AI
