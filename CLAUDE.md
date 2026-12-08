@@ -485,6 +485,17 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.93: sending back is about the DATA, never polish; and an opinion on the audit (the
+  owner, 2026-12-08: "sending back based on data versus to polish").** `sendBack` is yes when
+  something in the record is wrong or contradicts itself (corrected whether or not it helps
+  the claim) or a fact only the crew knows is missing and matters; no for wording and small
+  gaps, and no when the call itself holds it down. `scores.worthAudit = {answer, why}`: the
+  AI's opinion on whether the transport is worth trying to get through an audit as the record
+  stands or would stand once corrected (null when no one was transported). Both are lines
+  under the rings (`[data-aisendback]`, `[data-aiworth]`), with the rule always beside them
+  (`[data-aiscorerule]`): what is wrong is corrected, nothing is ever changed to something
+  that did not happen, a report goes back for its data and not its wording. **Keep that rule
+  wherever these answers are shown.**
 - **0.15.92: worth sending back to the crew? (the owner, 2026-12-08: "at a glance whether
   it's worth the trouble").** `scores.sendBack = {answer, why}` from `CHECK`: yes only when
   what the crew could still add or correct would make a real difference (a contradiction that

@@ -4181,7 +4181,10 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   assert.equal(await q(W + '[data-aiscoreall]'), 'Well documented for what it was, but the transport itself may not meet the necessity criteria.');
   assert.equal(await q(W + '[data-aic="scores"]'), null, 'the scores are not a line of the list');
   // and at a glance: is it worth sending back to the crew?
-  assert.deepEqual(await sh(() => { const e = document.getElementById('esosave-host').shadowRoot.querySelector('[data-aiesowin] [data-aisendback]'); return [e.dataset.aisendback, e.querySelector('span').textContent, e.querySelector('[data-aisendwhy]').textContent]; }), ['no', 'NO', 'Nothing the crew could add would change it: what holds it down is the call itself.']);
+  assert.deepEqual(await sh(() => { const e = document.getElementById('esosave-host').shadowRoot.querySelector('[data-aiesowin] [data-aisendback]'); return [e.dataset.aisendback, e.querySelector('span').textContent, e.querySelector('[data-ynwhy]').textContent]; }), ['no', 'NO', 'Nothing the crew could add would change it: what holds it down is the call itself.']);
+  assert.deepEqual(await sh(() => { const e = document.getElementById('esosave-host').shadowRoot.querySelector('[data-aiesowin] [data-aiworth]'); return [e.dataset.aiworth, e.querySelector('b').textContent, e.querySelector('[data-ynwhy]').textContent]; }), ['no', 'Worth trying to get through an audit?', 'The documented facts do not support a need for an ambulance.']);
+  assert.match(await q(W + '[data-aiscorerule]'), /anything in the record that is wrong has to be corrected, and nothing is ever changed to something that did not happen/, 'the rule beside both answers');
+  assert.equal(row.checks.find(c => c.key === 'scores').scores.worthAudit.answer, false);
   assert.equal(row.checks.find(c => c.key === 'scores').scores.sendBack.answer, false, 'the billers get the same answer');
   assert.deepEqual((await calls()).map(c => c.phase), ['review', 'generate', 'check'], 'three calls to the AI for the whole run');
   await click(W + '[data-aiesoclose]');
