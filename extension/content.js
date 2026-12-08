@@ -6067,6 +6067,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.15.90: the billers' row goes under the run's number as it is when the narrative is generated.)
   // ---- (0.15.89: on a call with a destination, a box of its own for where the patient was left and how.)
   // ---- (0.15.86: the AI is given the scene and the destination, every date and time, and each entry's times; a card can be
   // acknowledged; the owner can look at what the AI was given.)
@@ -6081,9 +6082,12 @@
   //   quick: the form (aiSummary, the form's narrative field)      eso: the run as ESO has it (aiRunSummary, ESO's own textarea)
   let aiEso = null; // { recordId, run, ai }: the panel opened from ESO's own narrative box
   function aiSrcEso(st) {
-    return { kind: 'eso', recordId: st.recordId, run: st.run, ai: st.ai, alive: () => aiEso === st, where: 'in ESO',
-      summary: async () => { const r = await pageAsk('runModels', { recordId: st.recordId }, 120000); if (!r || !r.ok) throw new Error((r && r.error) || 'the run could not be read'); const k = 'qpcr:' + st.recordId, d = (await sget(k))[k], nec = d && Array.isArray(d.facts) ? d.facts.find(f => f && f.q === 'Ambulance necessity' && f.a) : null; return aiRunSummary(r, st.recordId, aiNotesList(st), st.ai.docs, nec ? nec.a : ''); },
-      validate: async () => { const r = await pageAsk('valIssues', { recordId: st.recordId, fresh: true }, 20000); if (!r || !Array.isArray(r.issues)) return ['ESO\'s validation could not be read: open the run\'s tabs once, then check again']; return wantLines(r.issues.filter(i => i.err && i.ref !== 'CHIEFNARRATIVE')); },
+    return { kind: 'eso', recordId: st.recordId, ai: st.ai, alive: () => aiEso === st, where: 'in ESO',
+      // the run's number as it is NOW: it can be corrected between the check and the narrative (the check itself says to, when the
+      // number is not in the call log), and the billers' row has to go under the corrected one (the owner, 2026-12-08)
+      get run() { return st.run; }, // kept current by `validate` and `summary`, which ask the page for it each time (the list of runs here can lag behind ESO)
+      summary: async () => { const r = await pageAsk('runModels', { recordId: st.recordId }, 120000); if (!r || !r.ok) throw new Error((r && r.error) || 'the run could not be read'); if (r.incidentNumber) st.run = r.incidentNumber; const k = 'qpcr:' + st.recordId, d = (await sget(k))[k], nec = d && Array.isArray(d.facts) ? d.facts.find(f => f && f.q === 'Ambulance necessity' && f.a) : null; return aiRunSummary(r, st.recordId, aiNotesList(st), st.ai.docs, nec ? nec.a : ''); },
+      validate: async () => { const r = await pageAsk('valIssues', { recordId: st.recordId, fresh: true }, 20000); if (r && r.incidentNumber) st.run = r.incidentNumber; if (!r || !Array.isArray(r.issues)) return ['ESO\'s validation could not be read: open the run\'s tabs once, then check again']; return wantLines(r.issues.filter(i => i.err && i.ref !== 'CHIEFNARRATIVE')); },
       narrative: () => { const t = aiEsoBox(); return t ? t.value : ''; }, setNarrative: (t) => { const el = aiEsoBox(); if (!el) return false; const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(el, t); for (const ev of ['input', 'change']) el.dispatchEvent(new Event(ev, { bubbles: true })); return true; },
       left: () => (aiEsoVal && aiEsoVal.recordId === st.recordId ? aiEsoVal.left : null), sawLeft: (n) => { aiEsoVal = { recordId: st.recordId, left: n, at: Date.now() }; }, stamp: () => runStamp(st.recordId),
       transfer: () => null, sent: true, draw: () => aiEsoDraw() };
@@ -6397,6 +6401,7 @@
       for (const q of qs) if (old.get(q.question)) ans[q.id] = old.get(q.question); // an answer already given to the same question is kept
       if (!rv.failed || !ai.qs) { ai.qs = qs; ai.ans = ans; ai.passed = (Array.isArray(rv.passed) ? rv.passed : []).map(x => String((x && x.area) || '')).filter(Boolean); }
       const chk = { failed: rv.failed };
+      if (!ai.storedRun && ai.wroteAt) ai.storedRun = ai.run; // a billers' row of this run is under that number
       ai.checks = out; ai.checkedAt = Date.now(); ai.wants = wants.length; ai.pre = true; ai.run = src.run; ai.entry = entry;
       ai.failedAI = !!rv.failed; if (!rv.failed) { ai.audits = (ai.audits || 0) + 1; ai.stamp = src.stamp(); }
       if (chk.failed) ai.error = `The AI's part of the check did not come back (${chk.failed}): what is listed is what could be checked here. Check again for the rest.`;
@@ -6416,6 +6421,7 @@
   // "Generate narrative": only with ESO's validation clear and every card answered; then the check once more with the narrative, for the billers
   async function aiGen(src) {
     const ai = src.ai; if (ai.busy || !ai.pre || aiOpen(ai)) return;
+    const stored = ai.storedRun || (ai.wroteAt ? ai.run : null); // the number an earlier billers' row of this run went under
     ai.busy = 'check'; ai.error = ''; src.draw();
     let wants = [];
     try { wants = await src.validate(); } catch (e) { wants = ['ESO\'s validation could not be read']; }
@@ -6446,7 +6452,8 @@
         out.push({ key: 'ack' + (n + 1), label: 'Acknowledged by the crew', status: 'na', ack: true, reason: `The AI raised: ${q.issue || q.question} The crew ${said ? `answered: ${said}` : 'acknowledged it and wrote nothing.'}`.slice(0, 600) }); });
       if (chk.failed) ai.error = `The narrative is written. The AI's last check did not come back (${chk.failed}): press Check again to make the billers' list.`;
       ai.checks = out; ai.checkedAt = Date.now(); ai.entry = entry; ai.final = true;
-      aiStoreChecks(ai, src.sent);
+      ai.run = src.run; // as it is now, not as it was when the PCR was first checked
+      aiStoreChecks(ai, src.sent, stored); ai.storedRun = ai.run;
     } catch (e) { ai.error = `The narrative is written. The last check could not be done (${e.message}).`; }
     aiPapersDone(src);
     ai.busy = null; src.draw();
@@ -6625,8 +6632,11 @@
     aiEsoSave(); layoutAiEso();
   }
   // the billers' copy: one row a run in the website's own table, the check list and nothing that names the patient
-  function aiStoreChecks(ai, sent) {
+  // One row a run, under its number. When the number was corrected since an earlier row of this run was stored, that row is
+  // renamed first, so the billers do not keep a row under a number the run no longer has.
+  async function aiStoreChecks(ai, sent, was) {
     if (!ai || !ai.run || !Array.isArray(ai.checks)) return;
+    if (was && was !== ai.run) await agencyWrite('PATCH', `esosave_run_checks?run_number=eq.${encodeURIComponent(was)}`, { run_number: ai.run }).catch(() => { /* a row under the new number is there already: it is the one written below */ });
     const row = { run_number: ai.run, call_log_entry_id: ai.entry || null, checks: ai.checks, fix_count: ai.checks.filter(c => c.status === 'fix').length, pass_count: ai.checks.filter(c => c.status === 'pass').length, checked_by: user || null, checked_at: new Date(ai.checkedAt || Date.now()).toISOString(), version: api.runtime.getManifest().version, ...(sent ? { sent_to_eso: true, sent_at: new Date().toISOString() } : {}) };
     agencyWrite('POST', 'esosave_run_checks?on_conflict=run_number', row, 'resolution=merge-duplicates,return=minimal').catch(() => { /* the table is the website's to make: until it is there the list stays on the form */ });
   }

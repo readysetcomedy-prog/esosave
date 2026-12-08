@@ -124,6 +124,7 @@ export function createMockEso() {
       if (/^incident\.disposition\.(transportMethodID|transportModeID|transportModeLightsAndSirensUseId|levelOfServiceId)$/.test(op.address) && !(dsp && dsp.unitDispositionItemID != null)) return [400, { errorCode: 'OTHER', correlationId: randomUUID().replace(/-/g, '') }];
       if (/^(patient\.demographics\.(weightKg|heightFtComponent|heightInComponent)|forms\.specialtyForms\.lams\.strokeScore)$/.test(op.address)) return [400, { errorCode: 'OTHER', correlationId: randomUUID().replace(/-/g, '') }];
       applyToTree(rec.tree, op);
+      if (op && op.verb === 'EDIT' && op.address === 'incident.response.incidentNumber' && typeof op.value === 'string' && op.value.trim()) rec.incidentNumber = op.value.trim(); // the run's number is the one typed on the Incident page, everywhere
       rec.ops.push(op);
     }
     rec.mappings.push(...mappings);

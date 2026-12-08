@@ -485,6 +485,17 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.90: the billers' row goes under the run's number as it is when the narrative is
+  generated (the owner, 2026-12-08: the check said the number was not in the call log, he
+  corrected it, and the row still went under the old one).** The row was stored under
+  `ai.run`, set at the FIRST check; the final check's call-log line already used the new
+  number, so the live row read "Run 261207-075 is in the call log" under run_number
+  261208-1121-RMEDEMS. Now `st.run` is refreshed from the page each time `validate` and
+  `summary` run (`valIssues` and `runModels` both carry `incidentNumber`), `aiGen` sets
+  `ai.run = src.run` before storing, and `aiStoreChecks(ai, sent, was)` first renames an
+  earlier row of the same run (`ai.storedRun`) to the new number. **Do not read the run's
+  number from `lastStatus.runs` for this: it lagged behind the page in the test.** The row is
+  written once, by Generate narrative, after the final check; Check PCR stores nothing.
 - **Necessity is not asked about when it is established (the owner, 2026-12-08: asked whether
   a STEMI patient on the monitor could have ridden in a wheelchair).** `REVIEW` first decides
   whether the run documents one reason Medicare accepts (an emergency with acute symptoms, an

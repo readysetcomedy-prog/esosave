@@ -4022,7 +4022,7 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'owner on the card' });
   await waitFor(async () => !!(await T.storage()).catalog, { label: 'catalog' });
   const inc = (await T.record(id)).incidentNumber;
-  await seed('call_log_entries', [{ id: 'cl-eso', runnumber: inc, callsign: 'M1' }]); await seed('esosave_run_checks', []);
+  await seed('call_log_entries', [{ id: 'cl-eso', runnumber: inc, callsign: 'M1' }, { id: 'cl-new', runnumber: inc + '-B', callsign: 'M1' }]); await seed('esosave_run_checks', []);
   // a run charted in ESO itself: a refusal (on scene and at the patient, never transported); the priority is still missing
   const k = await app(() => window.app.uuid());
   await app((k) => {
@@ -4155,6 +4155,9 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   await T.control({ valExtra: null });
   await click(W + '[data-ai=look]');
   await waitFor(async () => (await q(W + '[data-ai=gen]')) === 'Generate narrative', { label: 'ESO is clear again', timeout: 40000 });
+  // the run's number is corrected in ESO after the check: the narrative's own check and the billers' row go by the number as it is now
+  await app((n) => { window.app.edit('incident', 'incident.response.incidentNumber', n, 'string'); return window.app.flush(); }, inc + '-B');
+  await waitFor(async () => (await T.record(id)).tree.incident?.response?.incidentNumber === inc + '-B', { label: 'the number, corrected on ESO' });
   assert.deepEqual((await calls()).map(c => c.phase), ['review'], 'none of that asked the AI anything');
   await click(W + '[data-ai=gen]');
   const box = () => app(() => document.querySelector('narrative-entry-shelf35ai textarea.input').value);
@@ -4163,7 +4166,9 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   assert.match(wrote.summary, /On the way to the scene: Response delayed by a train\./, 'the note changed after the check is in what the narrative is written from');
   assert.ok(!wrote.summary.includes('ZZTOPSON'));
   const row = await waitFor(async () => (await table('esosave_run_checks'))[0] || null, { label: 'the billers\' copy' });
-  assert.deepEqual([row.run_number, row.call_log_entry_id, row.checks.length, row.sent_to_eso, row.checked_by], [inc, 'cl-eso', 14, true, 'GASTON, MICHAEL'], 'the run is in ESO already');
+  assert.deepEqual([row.run_number, row.call_log_entry_id, row.checks.length, row.sent_to_eso, row.checked_by], [inc + '-B', 'cl-new', 14, true, 'GASTON, MICHAEL'], 'the run is in ESO already, and the row is under the number the run has now');
+  assert.equal((await table('esosave_run_checks')).length, 1, 'one row for the run');
+  assert.equal(row.checks.find(c => c.key === 'callLog').reason, `Run ${inc}-B is in the call log.`);
   assert.deepEqual(row.checks.filter(c => c.ack).map(c => [c.label, c.status, c.reason]), [['Acknowledged by the crew', 'na', 'The AI raised: To whom care was handed over is not documented. The crew answered: Report given to the nurse in room four.']], 'the billers see what the crew acknowledged');
   assert.ok(!JSON.stringify(row).includes('ZZTOPSON'), 'no name in it');
   await waitFor(async () => /^The check, with the narrative/.test((await q(W + '[data-aicheck]')) || ''), { label: 'the last check in the window' });
