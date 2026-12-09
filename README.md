@@ -137,6 +137,9 @@ to bad signal or a hung page.
     when better documentation could change an audit score under 80%; NO otherwise, whether the
     audit score is good or bad. Under a NO it says that incorrect data still has to go back to
     the crew to be corrected; what the AI doubts is in the checklist for a biller to look at.
+  - **Make a Template leaves the narrative out (0.16.4).** A template made from a run never
+    takes that run's narrative, so one patient's narrative cannot be put on another's report.
+    A narrative written into a template by hand is still allowed.
   - **The AI reads the PCS (0.16.2).** The form's blanks and boxes are read by the AI itself
     (before, by the website's form reader, which mixed up boxes on photos). What it was not
     sure of is named to the crew. Reading one takes about 17 seconds.

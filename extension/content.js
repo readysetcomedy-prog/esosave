@@ -4479,11 +4479,14 @@
     hideVeil();
     if (!r || !r.ok) { alert(`ESO Save: the run could not be read (${(r && r.error) || 'no answer'}). Open it in ESO, then try again.`); return; }
     const built = bodyFromModels(r.models || {}, r.edited);
+    // the run's narrative is that patient's: it never goes into a template made from a run (the owner, 2026-12-09), so it cannot
+    // be put on another patient's report. A narrative written into a template by hand is another matter and stays allowed.
+    const NARR = 'narrative.narrative.chiefNarrative', hadNarr = !!built.body.fields[NARR]; delete built.body.fields[NARR];
     const locked = applyLocks(built.body);
     const body = locked.body;
     const inc = r.incidentNumber || 'this run';
     const nNew = Object.keys(body.fields).length + body.items.length;
-    const leftOut = [built.left ? `${built.left} typed-in entr${built.left === 1 ? 'y' : 'ies'} from the Patient and Billing pages (that patient's)` : '', locked.dropped ? `${locked.dropped} locked by the agency` : '', (r.missing || []).length ? `the ${r.missing.join(', ')} tab${r.missing.length === 1 ? '' : 's'} (not read yet: open ${r.missing.length === 1 ? 'it' : 'them'} once with signal)` : ''].filter(Boolean);
+    const leftOut = [hadNarr ? 'the narrative (that patient\'s)' : '', built.left ? `${built.left} typed-in entr${built.left === 1 ? 'y' : 'ies'} from the Patient and Billing pages (that patient's)` : '', locked.dropped ? `${locked.dropped} locked by the agency` : '', (r.missing || []).length ? `the ${r.missing.join(', ')} tab${r.missing.length === 1 ? '' : 's'} (not read yet: open ${r.missing.length === 1 ? 'it' : 'them'} once with signal)` : ''].filter(Boolean);
     const offered = { f: Object.keys(body.fields), i: body.items.map(it => it.src) };
     const old = tplOfRun(recordId);
     let t;
@@ -4492,6 +4495,9 @@
       const ob = onlyOffered(old.body);
       const xf = new Set(old.body.from.xf || []), xi = new Set(old.body.from.xi || []);
       const fields = JSON.parse(JSON.stringify(ob.fields || {})), items = JSON.parse(JSON.stringify(ob.items || []));
+      // a template made from this run before 0.16.4 may still hold the run's own narrative, word for word: it goes now
+      { const mine = fieldFromChart((catalog.fields || []).find(f => f.a === NARR) || { a: NARR, t: 'string' }, getAt((r.models || {}).narrative, 'narrative.chiefNarrative'), true);
+        if (mine && fields[NARR] && norm(String(fields[NARR].v)) === norm(String(mine.v))) delete fields[NARR]; }
       const have = new Set(items.map(it => it.src).filter(Boolean));
       let added = 0;
       for (const [a, f] of Object.entries(body.fields)) if (!fields[a] && !xf.has(a)) { fields[a] = f; added++; }
@@ -6157,6 +6163,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.16.4: a template made from a run never takes the run's narrative. See `makeTemplateFromRun`.)
   // ---- (0.16.2: the AI reads the HFS 2270, not the website's reader. See `pcsRead`.)
   // ---- (0.16.1: "Take a photo" on a desktop browser takes it from the webcam. See `attWebcam`.)
   // ---- (0.16.0: a Physician Certification is checked against the agency's own list of HFS 2270 checks (Management), read once,

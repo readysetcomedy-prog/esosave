@@ -495,6 +495,14 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.16.4: a template made from a run never takes the run's narrative** (the owner,
+  2026-12-09: it is that patient's, and must not land on another patient's report; the
+  narrative is not a locked field, so nothing else stopped it). `makeTemplateFromRun` drops
+  `narrative.narrative.chiefNarrative` from what it offers and says so in the note ("Left
+  out: the narrative (that patient's)"). A narrative typed into a template by hand, with its
+  placeholders, is still allowed: do not lock the field. On Update, a template made from that
+  run before this that still holds the run's narrative word for word loses it (this one path
+  has no test). Not in `bodyFromModels`, which the AI's summary also reads.
 - **0.16.2: the AI reads the HFS 2270, not the website's reader** (the owner, 2026-12-09: "the
   whole point of using the smarter ai is that it should be able to read it well enough"; he
   had taken it that the AI was reading it). Measured before switching, on two made-up filled

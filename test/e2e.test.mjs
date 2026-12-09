@@ -2658,6 +2658,7 @@ test('Make a Template: a run\'s chart becomes a template of one\'s own with a de
     window.app.add('vitals', `vitals.vitalSigns.['${v}']`, { vitalSignDateTime: '09/15/2026 14:12:35' });
     window.app.edit('vitals', `vitals.vitalSigns.['${v}'].pulse.pulseRate`, '88');
     window.app.edit('narrative', 'narrative.narrative.chiefNarrative', 'Found sitting upright.');
+    window.app.edit('narrative', 'narrative.patientComplaint.secondaryComplaint', 'Dizziness');
     window.app.edit('narrative', 'narrative.narrativeTimes.lastKnownWell', '09/15/2026 13:00:00', 'datetime');
   }, [vk, hk]);
   await waitFor(async () => (await T.record(id)).tree.narrative?.narrative?.chiefNarrative === 'Found sitting upright.', { label: 'charted' });
@@ -2670,24 +2671,27 @@ test('Make a Template: a run\'s chart becomes a template of one\'s own with a de
   assert.match(await tw('[data-tplwarn]'), /in as much detail as you can/);
   assert.ok(await twHas(rowSel('incident.response.runTypeId') + '.on'), 'a pick on the run is ticked');
   await twClick('[data-page=narrative]');
-  assert.ok(await twHas(rowSel('narrative.narrative.chiefNarrative') + '.on'), 'the narrative text');
+  assert.ok(!(await twHas(rowSel('narrative.narrative.chiefNarrative') + '.on')), 'the run\'s narrative is that patient\'s: never taken into a template made from a run');
+  assert.match(await tw('[data-tplnote]'), /Left out: the narrative \(that patient's\); 1 typed-in entry/, 'and said so');
+  assert.ok(await twHas(rowSel('narrative.patientComplaint.secondaryComplaint') + '.on'), 'another typed box of that tab is');
   assert.ok(!(await twHas(rowSel('narrative.narrativeTimes.lastKnownWell') + '.on')), 'a time is the call\'s own');
   await twClick('[data-page=patient]');
   assert.ok(!(await twHas(rowSel('patient.demographics.weight') + '.on')), 'the weight is not ticked');
   assert.match(await tw('.item .ih'), /Hypertension/, 'the history entry');
   await twClick('[data-page=vitals]');
   assert.equal(await shEval((s) => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + s + ' [data-in]').value, rowSel('0|pulse.pulseRate')), '88', 'the vital');
-  // the medic takes the narrative out, names and describes it, and saves
+  // the medic takes the secondary complaint out, names and describes it, and saves
   await twClick('[data-page=narrative]');
-  await twClick(rowSel('narrative.narrative.chiefNarrative') + ' [data-sel]');
+  await twClick(rowSel('narrative.patientComplaint.secondaryComplaint') + ' [data-sel]');
   await twType('[data-name]', 'Sitting upright');
   await twType('[data-desc]', 'Stable adult found sitting; not for trauma.');
   await twClick('[data-act=save]');
   const saved = await waitFor(async () => (await tplDb()).templates.find(t => t.name === 'Sitting upright'), { label: 'saved' });
   assert.equal(saved.body.desc, 'Stable adult found sitting; not for trauma.');
   assert.equal(saved.body.from.record, id);
-  assert.deepEqual(saved.body.from.xf, ['narrative.narrative.chiefNarrative'], 'what was taken out is remembered');
-  assert.ok(saved.body.fields['incident.response.runTypeId'] && !saved.body.fields['narrative.narrative.chiefNarrative']);
+  assert.deepEqual(saved.body.from.xf, ['narrative.patientComplaint.secondaryComplaint'], 'what was taken out is remembered');
+  assert.ok(saved.body.fields['incident.response.runTypeId'] && !saved.body.fields['narrative.patientComplaint.secondaryComplaint'] && !saved.body.fields['narrative.narrative.chiefNarrative']);
+  assert.ok(!JSON.stringify(saved.body).includes('Found sitting upright'), 'nowhere in it');
   assert.deepEqual(saved.body.items.map(i => i.kind).sort(), ['history', 'vital']);
   assert.ok(!JSON.stringify(saved.body).includes('Doe'), 'never the patient\'s name');
   await waitFor(async () => /Stable adult found sitting/.test((await tw('.tpl .desc')) || ''), { label: 'the description shows in the list' });
@@ -2704,7 +2708,7 @@ test('Make a Template: a run\'s chart becomes a template of one\'s own with a de
   await twClick('[data-act=save]');
   const again = await waitFor(async () => { const t = (await tplDb()).templates.find(x => x.name === 'Sitting upright'); return t && t.body.fields['incident.response.priorityId'] ? t : null; }, { label: 'updated' });
   assert.equal(again.id, saved.id, 'the same template');
-  assert.ok(!again.body.fields['narrative.narrative.chiefNarrative'], 'what was taken out stayed out');
+  assert.ok(!again.body.fields['narrative.patientComplaint.secondaryComplaint'] && !again.body.fields['narrative.narrative.chiefNarrative'], 'what was taken out stayed out, and the narrative is still not in it');
   assert.equal(again.body.items.length, 2, 'the entries were not added twice');
   assert.equal(again.body.desc, 'Stable adult found sitting; not for trauma.');
   await waitFor(() => twHas('[data-act=close]'), { label: 'the window, after the save' });
