@@ -772,7 +772,14 @@ from `currentModel`).
   fetched only `main` looks months stale: that is what made me call the repo stale on
   2026-12-07 and build the first waste form wrong. Fetch that branch by name before reading
   the site's code. The website's own AI works on that branch too, so nothing is pushed to it
-  without the owner's say-so. For the shape of live data, still check the live table's
+  without the owner's say-so. **The owner's say-so, 2026-12-09: the ESO Save parts of the
+  site are edited from here** (so he does not have to carry prompts to the other AI): that is
+  `src/components/billers/EsoSaveCheck.tsx` (the badge, the chips, the panel) and nothing
+  else of the site without asking. Fetch the branch first (the other AI pushes to it daily),
+  run the site's own gate (`npm run typecheck:fatal`, `npx vite build`), commit, push to that
+  branch; the push does not go live until the owner deploys. Its `CLAUDE.md` holds live keys:
+  never print or copy them. When the shape of `checks` changes here, change that component in
+  the same piece of work. For the shape of live data, still check the live table's
   structure with the Management API, names and types only, never
   the values (`jsonb_each` / `jsonb_typeof` over recent rows, `information_schema`,
   `pg_policies`, `pg_constraint`). The first waste form (0.15.75) was built from the repo and
