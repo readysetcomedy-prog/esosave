@@ -3433,8 +3433,44 @@
   // with the AI on, what each kind of paperwork really fills (the owner's instruction, 2026-12-06: keep this in step with what is read)
   const attachTip = () => ATTACH_TIP + (featureOn('aiPaper') ? ' As soon as it is attached it is read and put on the form for you: a facesheet fills the patient; a PCS fills the reasons for the ambulance (the Justification for Transfer) and tells you what is wrong with it; a monitor printout fills its vitals, and what the monitor printed of the ECG, at their printed times. Each one says what it put in and what it could not.' : '');
   // the camera or the file chooser, opened in the tap itself: what is picked comes back onto the form
-  function attCapture(type, docId, replace) {
+  // ---- a photo from a webcam (0.16.1; the owner testing in Chrome on a desk, 2026-12-09). A phone or a tablet opens its own
+  // camera for a file input marked `capture`; a desktop browser ignores that and opens the file picker, so "Take a photo" only
+  // ever attached a file there. Where the device is not a phone or a tablet and has a camera, the picture is taken here, from
+  // the camera's own video; from there on it is a photo like any other (the page found and straightened, Keep it, Take it again).
+  // Where there is no camera, or the browser will not give it, it says so and a file can be chosen instead.
+  const camNative = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Mac/i.test(navigator.platform || '') && navigator.maxTouchPoints > 1);
+  let camFake = null, camStream = null, camWatch = null; // camFake: the tests' stand-in ('on' a camera, 'denied' one the browser will not give)
+  if (!ON_ESO) addEventListener('message', (e) => { const d = e.data; if (e.source === window && d && typeof d === 'object' && '__esosaveCam' in d) camFake = d.__esosaveCam || null; });
+  async function camHas() { if (camFake) return true; try { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && (await navigator.mediaDevices.enumerateDevices()).some(d => d.kind === 'videoinput'); } catch (e) { return false; } }
+  function camStop() { clearInterval(camWatch); camWatch = null; if (camStream) { try { camStream.getTracks().forEach(t => t.stop()); } catch (e) { /* gone already */ } camStream = null; } }
+  async function camOpen() {
+    if (camFake === 'denied') throw Object.assign(new Error('denied'), { name: 'NotAllowedError' });
+    if (camFake) { const c = document.createElement('canvas'); c.width = 1280; c.height = 720; const g = c.getContext('2d'); g.fillStyle = '#334155'; g.fillRect(0, 0, 1280, 720); g.fillStyle = '#fff'; g.fillRect(380, 40, 520, 640); return c.captureStream(5); }
+    return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } } });
+  }
+  async function attWebcam(type, docId, replace) {
+    const qk = ed.quick; camStop();
+    qk.shot = null; qk.attAsk = null; qk.attView = true; qk.cam = { type, docId: docId || null, replace: replace || null, error: '' }; renderEditor();
+    try { const s = await camOpen(); if (!ed || ed.quick !== qk || !qk.cam) { s.getTracks().forEach(t => t.stop()); return; } camStream = s; }
+    catch (e) { if (!ed || ed.quick !== qk || !qk.cam) return;
+      const blocked = (() => { try { return document.featurePolicy && !document.featurePolicy.allowsFeature('camera'); } catch (x) { return false; } })();
+      qk.cam.error = blocked ? 'This page does not let a camera be used in it.' : e && e.name === 'NotAllowedError' ? 'The browser did not let ESO Save use the camera. Allow the camera for this site (the camera or lock icon in the address bar), then try again.' : e && e.name === 'NotReadableError' ? 'The camera is in use by another program. Close it there, then try again.' : `The camera could not be opened${e && e.name ? ` (${e.name})` : ''}.`; }
+    renderEditor();
+    // whatever way this page is left, the camera goes off with it
+    clearInterval(camWatch); camWatch = setInterval(() => { if (!shadow.querySelector('[data-camview]') || !ed || ed.quick !== qk || !qk.cam) { camStop(); if (qk.cam && (!ed || ed.quick !== qk)) qk.cam = null; } }, 700);
+  }
+  function camSnap() {
+    const qk = ed.quick, cam = qk.cam, v = shadow.querySelector('video[data-camview]'); if (!cam || !v || !v.videoWidth) return;
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+    camStop(); qk.cam = null;
+    const quad = findPage(c); qk.shot = { type: cam.type, docId: cam.docId, replace: cam.replace, src: c, quad, found: !!quad, out: quad ? warpPage(c, quad) : c };
+    renderEditor();
+  }
+  function attCapture(type, docId, replace, noCam) {
     const qk = ed.quick, file = attFrom() === 'file', single = (DOC_TYPES.find(t => t[0] === type) || [])[1];
+    // not a phone or a tablet: the picture is taken from the webcam where there is one (asked without waiting on a tablet, whose
+    // own camera opens only straight from the tap)
+    if (!file && !noCam && (camFake || !camNative())) { camHas().then(has => { if (!ed || ed.quick !== qk) return; if (has) attWebcam(type, docId, replace); else attCapture(type, docId, replace, true); }); return; }
     shadow.querySelectorAll('input[data-attinput]').forEach(x => x.remove());
     const inp = document.createElement('input'); inp.type = 'file'; inp.dataset.attinput = '1'; inp.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
     if (file) { inp.accept = docId ? 'image/*' : 'image/*,application/pdf,.pdf'; if (!single) inp.multiple = true; }
@@ -3657,6 +3693,12 @@
   // the Attachments page of the Quick PCR: what is this paperwork, the camera, and what is here already
   function quickAttView() {
     const qk = ed.quick, run = currentRun(), docs = attOf(qk.recordId), s = qk.shot;
+    if (qk.cam && !s) { const cam = qk.cam, doc = cam.docId ? docs.find(d => d.id === cam.docId) : null, title = `${esc(cam.type)}${doc ? ` · page ${doc.n + 1}` : ''}`;
+      return cam.error ? `<h2>${title}</h2><div data-camerr style="color:#b91c1c;font-weight:600;margin:6px 0">${esc(cam.error)}</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0"><button type="button" class="tb pri" data-cam="again">Try the camera again</button><button type="button" class="tb sec" data-cam="file">Choose a file instead</button><button type="button" class="tb sec" data-cam="cancel">Cancel</button></div>`
+        : `<h2>${title}: take the picture</h2><div class="muted">Hold the whole page up to the camera, flat and in focus (a darker surface behind the paper helps). The first time, the browser asks to use the camera: allow it.</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0"><button type="button" class="tb pri" data-cam="snap">📷 Take the picture</button><button type="button" class="tb sec" data-cam="file">Choose a file instead</button><button type="button" class="tb sec" data-cam="cancel">Cancel</button></div>
+        <video data-camview autoplay playsinline muted style="display:block;max-width:100%;max-height:62vh;border:1px solid #cbd5e1;border-radius:8px;background:#0f172a"></video>`; }
     if (s) {
       const doc = s.docId ? docs.find(d => d.id === s.docId) : null, title = `${esc(s.type)}${doc ? ` · page ${doc.n + 1}` : ''}`;
       if (s.adjust) return `<h2>${title}: put the four corners on the page</h2><div class="muted">Drag each blue dot onto a corner of the paper.</div>
@@ -3692,6 +3734,15 @@
   // what an image may load from)
   function quickAttWire(W) {
     const qk = ed.quick, s = qk.shot;
+    { const v = W.querySelector('video[data-camview]'); if (v && camStream) { try { v.srcObject = camStream; const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* the page was redrawn under it */ } } }
+    W.querySelectorAll('[data-cam]').forEach(b => b.addEventListener('click', () => {
+      const act = b.dataset.cam, cam = qk.cam; if (!cam) return;
+      if (act === 'snap') { camSnap(); return; }
+      camStop(); qk.cam = null;
+      if (act === 'again') attWebcam(cam.type, cam.docId, cam.replace);
+      else if (act === 'file') { qk.attFrom = 'file'; renderEditor(); attCapture(cam.type, cam.docId, cam.replace); }
+      else renderEditor();
+    }));
     const view = W.querySelector('[data-shotview]');
     if (view && s) { const c = fitCanvas(s.out, 900); c.style.cssText = 'max-width:100%;max-height:58vh;border:1px solid #cbd5e1;border-radius:8px;display:block'; view.appendChild(c); }
     const adj = W.querySelector('[data-shotadjust]');
@@ -6106,6 +6157,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.16.1: "Take a photo" on a desktop browser takes it from the webcam. See `attWebcam`.)
   // ---- (0.16.0: a Physician Certification is checked against the agency's own list of HFS 2270 checks (Management), read once,
   // and its result goes to the billers. See `PCS_CHECKS`, `pcsCheck`.)
   // ---- (0.15.99: how long, the onset and the last known well are checked against each other by arithmetic, here; the narrative
@@ -7025,7 +7077,7 @@
     if (!W._draft) { W._draft = true; for (const ev of ['change', 'click', 'input']) W.addEventListener(ev, () => { if (!ed || !ed.quick) return; clearTimeout(quickSaveTimer); quickSaveTimer = setTimeout(quickSave, 400); }, true); }
     quickSave();
     const qk = ed.quick;
-    const goto = (i) => { micStop(); qk.step = i; qk.pick = false; qk.attView = false; qk.shot = null; qk.attAsk = null; qk.modal = null; qk.more = null; renderEditor(); tplWin.querySelector('.body').scrollTop = 0; };
+    const goto = (i) => { micStop(); qk.step = i; qk.pick = false; qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; qk.modal = null; qk.more = null; renderEditor(); tplWin.querySelector('.body').scrollTop = 0; };
     W.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => goto(Number(b.dataset.step))));
     W.querySelectorAll('[data-qnav]').forEach(b => b.addEventListener('click', () => { if (b.dataset.qnav !== '') goto(Number(b.dataset.qnav)); }));
     const qOf = (el) => { const id = el.closest('[data-q]').dataset.q; return quickAll().find(x => x.q.id === id).q; };
@@ -7287,7 +7339,7 @@
       else if (act === 'untest') { qk.testPick = false; renderEditor(); }
       else if (act === 'att') { quickCloseItem(true); await attLoad(); qk.attView = true; qk.pick = false; qk.testPick = false; renderEditor(); }
       else if (act === 'tip') { qk.tip = !qk.tip; renderEditor(); }
-      else if (act === 'unatt') { qk.attView = false; qk.shot = null; qk.attAsk = null; renderEditor(); }
+      else if (act === 'unatt') { qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; renderEditor(); }
       else if (act === 'send') { quickCloseItem(true); quickSend(); }
       else if (act === 'astpl') {
         quickCloseItem(true);

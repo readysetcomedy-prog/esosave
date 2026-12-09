@@ -137,6 +137,9 @@ to bad signal or a hung page.
     when better documentation could change an audit score under 80%; NO otherwise, whether the
     audit score is good or bad. Under a NO it says that incorrect data still has to go back to
     the crew to be corrected; what the AI doubts is in the checklist for a biller to look at.
+  - **A webcam for "Take a photo" (0.16.1).** On a desktop or laptop browser, "Take a photo"
+    opens the computer's camera in the Attachments page (the browser asks once to allow it).
+    The picture is then handled like one from a tablet. Without a camera, a file is chosen.
   - **Physician Certification checks (0.16.0).** A PCS (HFS 2270) is checked as soon as it is
     attached, against the agency's own list of checks. The crew is told either "Good enough"
     or exactly what has to be changed, each line starting "Per HFS 2270 rules, ...". It is

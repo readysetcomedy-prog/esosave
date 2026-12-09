@@ -3490,6 +3490,29 @@ test('Quick PCR: the camera is in the form. A page is photographed, straightened
   assert.equal(d.type, 'Med List'); assert.equal(d.n, 1); assert.ok(!d.sent && !d.queued);
   { const [w, h, type] = await pageSize(`qpcrAttP:${id}:${d.id}`, 0); assert.ok(w > 770 && w < 850 && h > 1140 && h < 1220 && type === 'image/jpeg', `stored as a JPEG of the page: ${w}x${h} ${type}`); }
   assert.match(await tw('[data-attdoc] [data-attstate]'), /1 page · goes with Send to ESO/);
+  // ---- a computer with a webcam (a desktop browser opens no camera for a file input): the picture is taken from the camera's
+  // own video, and from there it is a photo like any other. Here a stand-in camera shows a white page on a dark desk.
+  const cam = (v) => T.page.evaluate((x) => window.postMessage({ __esosaveCam: x }, '*'), v);
+  await cam('on'); await sleep(150);
+  await twClick('[data-atttype="Other"]');
+  await waitFor(() => sh(() => { const v = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin video[data-camview]'); return !!v && v.videoWidth > 0; }), { label: 'the webcam, showing' });
+  assert.match(await tw('.body'), /Other: take the picture/);
+  await twClick('[data-cam=snap]');
+  await waitFor(() => twHas('[data-shotview] canvas'), { label: 'the picture, taken' });
+  assert.ok(await twHas('[data-att=keep]') && await twHas('[data-att=retake]') && !(await twHas('video[data-camview]')), 'a photo like any other; the camera is off');
+  await twClick('[data-att=retake]');
+  await waitFor(() => twHas('video[data-camview]'), { label: 'Take it again: the webcam again' });
+  await twClick('[data-cam=cancel]');
+  await waitFor(async () => (await twHas('[data-atttypes]')) && !(await twHas('video[data-camview]')), { label: 'cancelled' });
+  assert.equal((await docs()).length, 1, 'nothing kept');
+  // the browser will not give the camera: said, and a file can be chosen instead
+  await cam('denied'); await sleep(150);
+  await twClick('[data-atttype="Other"]');
+  await waitFor(async () => /The browser did not let ESO Save use the camera\. Allow the camera for this site/.test((await tw('[data-camerr]')) || ''), { label: 'said' });
+  { const [chooser] = await Promise.all([T.page.waitForEvent('filechooser'), twClick('[data-cam=file]')]); await chooser.setFiles([]); }
+  await waitFor(() => twHas('.bub.on[data-attfrom=file]'), { label: 'a file instead' });
+  await cam(null); await sleep(150);
+  await twClick('[data-attfrom=camera]'); await waitFor(() => twHas('.bub.on[data-attfrom=camera]'), { label: 'the camera chosen again' });
   await waitFor(() => twHas('[data-attthumb] canvas'), { label: 'its small picture' });
   assert.equal((await list()).length, 1, 'nothing goes to ESO before Send');
   // a second page: the paper fills the picture, so the whole photo is kept as it is; the corners can be set by hand

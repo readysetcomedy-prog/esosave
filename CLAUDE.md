@@ -495,6 +495,19 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.16.1: "Take a photo" on a desktop browser takes it from the webcam** (the owner testing
+  in Chrome at a desk, 2026-12-09: it only ever opened the file picker). A file input marked
+  `capture` opens the camera on a phone or tablet and is ignored on a desktop. So where the
+  device is not a phone or tablet (`camNative`) and has a camera (`camHas`, by
+  `enumerateDevices`, which asks nothing), `attCapture` goes to `attWebcam`: the camera's video
+  in the Attachments page, "Take the picture" (`camSnap`) makes the same `qk.shot` a photo
+  makes. With no camera it falls to the file input as before; when the browser refuses, it
+  says why and offers a file. **On a tablet nothing changed, and must not wait on anything
+  before the input is clicked**: its camera opens only straight from the tap. The camera is
+  stopped by `camStop` on every way out (a watchdog looks for the video every 0.7 s). The
+  tests use a stand-in camera (`postMessage({ __esosaveCam: 'on' | 'denied' | null })`, only
+  off ESO). ESO's page sent no Permissions-Policy when looked at, so the camera is allowed
+  there; not yet tried with a real webcam on real ESO.
 - **0.16.0: a Physician Certification is checked against the agency's own list of HFS 2270
   checks, ticked in Management (the owner, 2026-12-09, with the form R-08-24 and the State's
   2019 rules deck).** `PCS_CHECKS` in `content.js` is the list: `[id, group, on by default,
