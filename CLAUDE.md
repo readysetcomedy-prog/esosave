@@ -485,6 +485,16 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **ESO's "Confirmation of review" for AI narratives is left alone (the owner's decision,
+  2026-12-09).** ESO shows a provider pick and a signature, and adds "This narrative was
+  generated with the assistance of AI", only when ITS OWN generator ran in the narrative box
+  (`ranAutoGenerateNarrative` in its page; the data has `narrative.narrative.aiNarrativeProviderId`,
+  `aiNarrativeProviderSignature` and `aiGeneratedNarrativeStatus`). Ours is typed into the box,
+  so none of it appears. The owner does not want the disclosure sentence (crews erase it, and
+  it sours a reviewer), and chose to add no confirmation step and to write none of those
+  fields. Do not add either, and do not raise it again unless he does. Whether any rule
+  requires an attestation was not established here: he was told that is a question for his
+  compliance contact.
 - **0.15.99: the complaint's times are checked by arithmetic, here, and the narrative never
   carries both sides of a conflict (the owner's run, 2026-12-09: "how long" 30 hours beside an
   onset 20 minutes before the call; the review did not raise it, and the narrative wrote both
