@@ -6157,6 +6157,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.16.2: the AI reads the HFS 2270, not the website's reader. See `pcsRead`.)
   // ---- (0.16.1: "Take a photo" on a desktop browser takes it from the webcam. See `attWebcam`.)
   // ---- (0.16.0: a Physician Certification is checked against the agency's own list of HFS 2270 checks (Management), read once,
   // and its result goes to the billers. See `PCS_CHECKS`, `pcsCheck`.)
@@ -6466,7 +6467,7 @@
   const PCS_GROUPS = [['form', 'The right form'], ['patient', 'Patient information'], ['transport', 'Transport information'], ['necessity', 'Medical necessity'], ['cert', 'Certification and signature'], ['run', 'Against the run']];
   const PCS_CHECKS = [
     ['ambulancePage', 'form', true, 'It is the Ambulance page, not the Medicar/Service Car page'],
-    ['readable', 'form', true, 'The page could be read: its headings and its boxes were found'],
+    ['readable', 'form', true, 'The page could be read: the whole form is in the picture, and nothing on it was left unsure'],
     ['revision', 'form', false, 'It is the current revision of the form (R-08-24)'],
     ['name', 'patient', true, 'Patient name, first and last'],
     ['dob', 'patient', true, 'Date of birth, and not in the future'],
@@ -6530,7 +6531,15 @@
     const out = [], B = (k) => { const v = R[k]; return v && v !== 'BLANK' ? norm(String(v)) : ''; }, C = (k) => R[k] === 'CHECKED';
     const add = (id, msg) => { if (pcsOn(id)) out.push({ id, text: `Per HFS 2270 rules, ${msg}` }); };
     if (R._form_page === 'medicar') { add('ambulancePage', 'the Ambulance side of the form (page 1) is the one to be completed for an ambulance: this is the Medicar/Service Car side.'); if (pcsOn('ambulancePage')) return out; }
-    // readable: not an opinion of the picture, but whether the form was found on it: its headings, and its boxes (62 on this side)
+    // readable: not an opinion of the picture. As the AI reads it: the form has to be the HFS 2270 and whole in the picture (else
+    // nothing read off it can be trusted, and that is all that is said), and whatever the reader was not sure of is named, so the
+    // crew can take it again or look at those themselves. (A paper read before 0.16.2 has the older reader's counts, below.)
+    if (R._reader === 'ai') {
+      if (R._form_page !== 'ambulance' && R._form_page !== 'medicar') { add('readable', 'every field must be legible: this picture could not be read as the HFS 2270 (its title was not found). Take it again with the whole page in it, flat and in focus.'); if (pcsOn('readable')) return out; }
+      if (R._whole_page === 'NO') { add('readable', 'every field must be legible: part of the form is cut off in this picture. Take it again with the whole page in it, from its title to the row of titles at the bottom.'); if (pcsOn('readable')) return out; }
+      const un = B('_unsure').split(';').filter(k => PCS_NAMES[k]).map(k => PCS_NAMES[k]);
+      if (un.length) add('readable', `every field must be legible: ${un.length === 1 ? 'this' : 'these'} could not be read for certain: ${un.slice(0, 12).join(', ')}${un.length > 12 ? `, and ${un.length - 12} more` : ''}. If ${un.length === 1 ? 'it is' : 'they are'} clear on the paper, take the picture again, closer and in focus.`);
+    }
     if (R._checkbox_count != null) { const miss = B('_anchors_missing').split(';').map(x => x.trim()).filter(Boolean), boxes = Number(R._checkbox_count);
       if (miss.length >= 2 || (isFinite(boxes) && boxes < 45)) { add('readable', `every field must be legible: this picture could not be read as the form (${miss.length >= 2 ? `not found on it: ${miss.join(', ')}` : `only ${boxes} of its 62 boxes were found`}). Take it again with the whole page in it, flat and in focus.`); if (pcsOn('readable')) return out; } }
     { const rev = B('_form_revision'); if (rev && !/^R-0?8-24$/i.test(rev)) add('revision', `the current form is to be used, HFS 2270 (R-08-24): this one is (${rev}).`); }
@@ -6608,12 +6617,44 @@
   }
   // the newest Physician Certification of a run that has been read, or null
   const pcsDocOf = (recordId) => (attIndex[recordId] || []).filter(d => d.type === 'Physician Certification' && d.pcs && d.pcs.reading).sort((a, b) => (b.pcs.at || 0) - (a.pcs.at || 0))[0] || null;
-  // read once: the website's reader, then the AI for the checks that are its judgment (only when one of them is on). Kept with the paper.
+  // ---- who reads the form (0.16.2; the owner, 2026-12-09: "the whole point of using the smarter ai is that it should be able to
+  // read it well enough"). Until then the page went to the website's reader (Google's form parser, its boxes told apart by their
+  // place on the page). Tried on two made-up filled forms, each as a scan, a tablet photo and a webcam picture: that reader had 44
+  // to 62 of the 62 boxes right, the AI 62 of 62 every time, and every blank. So the AI reads it (`esosave-ai`, read, kind pcs):
+  // every blank and every box by its own label, and a list of what it was not sure of. It judges nothing; the checks are above.
+  const PCS_MN = [['mn_1_bed_confined', 'Bed confined'], ['mn_2_isolation', 'Isolation precautions'], ['mn_3_oxygen', 'Oxygen'], ['mn_4_ventilation', 'Ventilation/Advanced Airway'], ['mn_5_suctioning', 'Suctioning'], ['mn_6_iv_fluids', 'Intravenous Fluids'], ['mn_7_chemical_restraints', 'Chemical Restraints'], ['mn_7_physical_restraints', 'Physical Restraints'],
+    ['mn_8_supervision', 'One-on-One Supervision'], ['mn_8_elopement', 'Elopement Risk'], ['mn_8_danger', 'Danger to Self or Others'], ['mn_8_dementia', 'Dementia/Alzheimers'], ['mn_9_monitoring', 'Specialized Monitoring'], ['mn_10_handling', 'Special Handling/Positioning']];
+  // what a key of the reading is called on the form, for telling the crew what could not be read for certain
+  const PCS_NAMES = { patient_name: 'the patient\'s name', date_of_birth: 'the date of birth', mbi_number: 'the MBI number', medicaid_rin: 'the Medicaid RIN', commercial_carrier: 'the commercial carrier', policy_number: 'the policy number', insured_id: 'the insured ID', medical_condition: 'the medical condition', closest_facility_why_not: 'why not the closest facility', service_unavailable_what: 'the service that is unavailable',
+    originating_facility_name: 'the originating facility\'s name', originating_address: 'the originating facility\'s address', originating_city: 'the originating facility\'s city', originating_state: 'the originating facility\'s state', originating_zip: 'the originating facility\'s zip', destination_name: 'the destination\'s name', destination_address: 'the destination\'s address', destination_city: 'the destination\'s city', destination_state: 'the destination\'s state', destination_zip: 'the destination\'s zip',
+    mn_11_clinical_observation: 'item 11\'s "due to"', mn_12_unable_to_sit: 'item 12\'s "due to"', mn_13_stairs: 'item 13\'s "due to"', single_trip_date: 'the single trip\'s date', ongoing_start_date: 'the ongoing start date', ongoing_expiration_date: 'the ongoing expiration date', date_signed: 'the date signed', ordering_physician_name: 'the ordering physician\'s printed name', completing_individual_name: 'the signer\'s printed name', phone_number: 'the phone number', has_physician_signature: 'the signature',
+    transport_type_bls: 'the BLS box', transport_type_als: 'the ALS box', transport_type_sct: 'the SCT box', reason_appointment: 'the Appointment box', reason_direct_admit: 'the Direct Admit box', reason_initial_snf: 'the Initial Admit to SNF box', reason_return_home: 'the Return to Home box', reason_return_snf: 'the Return to SNF box', reason_return_er: 'the Return after ER Visit box', closest_facility_yes: 'closest facility: Yes', closest_facility_no: 'closest facility: No',
+    _drg_yes: 'DRG: Yes', _drg_no: 'DRG: No', _pps_yes: 'PPS: Yes', _pps_no: 'PPS: No', _transfer_yes: 'services unavailable: Yes', _transfer_no: 'services unavailable: No', _services: 'the "services are available" box', _inter_patient: 'the Patient Request box', _inter_insurance: 'the Insurance Requirement box',
+    mn_1_bed_confined: 'item 1', mn_2_isolation: 'item 2', mn_3_oxygen: 'item 3', mn_4_ventilation: 'item 4', mn_5_suctioning: 'item 5', mn_6_iv_fluids: 'item 6', _mn_7_header: 'item 7', mn_7_chemical_restraints: 'item 7, Chemical Restraints', mn_7_physical_restraints: 'item 7, Physical Restraint', mn_8_supervision: 'item 8', mn_8_elopement: 'item 8, Elopement Risk', mn_8_danger: 'item 8, Danger to Self or Others', mn_8_dementia: 'item 8, Dementia/Alzheimer\'s', mn_9_monitoring: 'item 9', mn_10_handling: 'item 10',
+    _mn10_decubitus: 'item 10, Decubitus Ulcers', _mn10_buttocks: 'item 10, Buttocks', _mn10_coccyx: 'item 10, Coccyx', _mn10_hip: 'item 10, Hip', _mn10_s2: 'item 10, Stage 2', _mn10_s3: 'item 10, Stage 3', _mn10_s4: 'item 10, Stage 4', _mn10_contractures: 'item 10, Contractures', _mn10_upper: 'item 10, Upper Body', _mn10_lower: 'item 10, Lower Body', _mn10_hands: 'item 10, Hands', _mn_11_cb: 'item 11', _mn_12_cb: 'item 12', _mn_13_cb: 'item 13',
+    trip_type_single: 'the Single trip box', trip_type_ongoing: 'the Ongoing transport box', _ct_md: 'the title Physician', _ct_pa: 'the title Physician Assistant', _ct_cns: 'the title Clinical Nurse Specialist', _ct_rn: 'the title Registered Nurse', _ct_np: 'the title Nurse Practitioner', _ct_dp: 'the title Discharge Planner', _ct_ltc: 'the title LTC Medical Director', _ct_lpn: 'the title LPN', _ct_lvn: 'the title LVN', _ct_sw: 'the title Social Worker', _ct_cw: 'the title Caseworker' };
+  // the reading as the checks take it, from what the AI read: the same keys the website's reader gave, so a paper read by either is checked alike
+  function pcsReading(raw) {
+    const R = pcsKeep(raw), has = (k) => R[k] && R[k] !== 'BLANK';
+    for (const [p, n] of [['_orig', 'originating'], ['_dest', 'destination']]) { R[`${p}_street`] = has(`${n}_address`) ? R[`${n}_address`] : 'BLANK'; R[`${p}_city`] = has(`${n}_city`) ? R[`${n}_city`] : 'BLANK'; R[`${p}_has_address`] = [`${n}_address`, `${n}_city`, `${n}_zip`].some(has) ? 'YES' : 'NO'; }
+    R.completer_type_any_checked = Object.keys(R).some(k => /^_ct_/.test(k) && R[k] === 'CHECKED') ? 'CHECKED' : 'UNCHECKED';
+    R._unsure = (Array.isArray(raw && raw.unsure) ? raw.unsure : []).map(x => String(x)).filter(k => k in PCS_NAMES).slice(0, 40).join(';');
+    R._reader = 'ai';
+    return R;
+  }
+  // what the paper says, in the words the form's reasons are picked from (the labels the website's reader used)
+  function pcsAnswer(R) {
+    const C = (k) => R[k] === 'CHECKED', B = (k) => R[k] && R[k] !== 'BLANK' ? norm(R[k]) : '', reasons = PCS_MN.filter(([k]) => C(k)).map(x => x[1]);
+    for (const [cb, t, name] of [['_mn_11_cb', 'mn_11_clinical_observation', 'Clinical observation'], ['_mn_12_cb', 'mn_12_unable_to_sit', 'Unable to sit'], ['_mn_13_cb', 'mn_13_stairs', 'Stairs/lifting']]) if (C(cb) || B(t)) reasons.push(`${name}${B(t) ? `: ${B(t)}` : ''}`);
+    return { patient_name: B('patient_name'), transport_type: ['bls', 'als', 'sct'].filter(t => C('transport_type_' + t)).map(t => t.toUpperCase()).join('/'), medical_necessity_reasons: reasons, medical_necessity_summary: reasons.length ? `Patient ${reasons.join(', ').toLowerCase()}.` : '',
+      has_physician_signature: R.has_physician_signature === 'YES', ordering_physician_name: B('ordering_physician_name'), originating_facility: B('originating_facility_name'), destination_facility: B('destination_name') };
+  }
+  // read once: the AI reads the page, then is asked for the checks that are its judgment (only when one of them is on). Kept with the paper.
   async function pcsRead(doc, page) {
-    const r = await fnCall(`${SITE_FN}/validate-pcs`, { imageUrl: page }), x = r.data || {}, reading = pcsKeep(x._raw_reading);
+    const r = await aiCall('read', { kind: 'pcs', pages: [page], lists: {} }), reading = pcsReading(r.data || {}), x = pcsAnswer(reading);
     const says = [norm(x.medical_necessity_summary || ''), (x.medical_necessity_reasons || []).length ? `Reasons ticked: ${x.medical_necessity_reasons.join(', ')}.` : '', x.transport_type ? `Ordered as ${x.transport_type}.` : '', x.originating_facility || x.destination_facility ? `From ${x.originating_facility || '(not given)'} to ${x.destination_facility || '(not given)'}.` : '', x.has_physician_signature ? 'Signed by the certifier.' : 'Not signed by the certifier.'].filter(Boolean).join(' ');
     let judge = {}; const want = PCS_JUDGED.filter(pcsOn);
-    if (want.length && featureOn('ai')) { try { const j = await aiCall('pcs', { want, facts: { condition: reading.medical_condition && reading.medical_condition !== 'BLANK' ? reading.medical_condition : '', reasons: Array.isArray(x.medical_necessity_reasons) ? x.medical_necessity_reasons : [], origin: reading.originating_facility_name || '', destination: reading.destination_name || '' } }); judge = (j && j.judge) || {}; } catch (e) { judge = {}; } }
+    if (want.length && featureOn('ai')) { try { const j = await aiCall('pcs', { want, facts: { condition: reading.medical_condition && reading.medical_condition !== 'BLANK' ? reading.medical_condition : '', reasons: x.medical_necessity_reasons, origin: x.originating_facility, destination: x.destination_facility } }); judge = (j && j.judge) || {}; } catch (e) { judge = {}; } }
     doc.pcs = { at: Date.now(), reading, judge, says }; await attStore();
     return x;
   }
@@ -6641,9 +6682,8 @@
     try {
       const key = attKey(qk.recordId, doc.id), pages = ((await sget(key))[key] || []).slice(0, 8);
       const lists = kind === 'strip' ? { rhythms: names((vm('cardiacMonitoring.ecgRhythm') || {}).l), ecgTypes: names((vm('cardiacMonitoring.ecgTypeId') || {}).l) } : {};
-      // A Physician Certification is read by the website's own reader (its function validate-pcs: the form's boxes and the
-      // website's rules for what is wrong with one), so the two never disagree; to change a rule, change it there. It reads
-      // the form's one page: the first picture (what follows it in the packet is another form).
+      // A Physician Certification is read by the AI too (`pcsRead`, since 0.16.2), by a prompt of its own: every blank and every box.
+      // It reads the form's one page: the first picture (what follows it in the packet is another form).
       const d = kind === 'pcs' ? await pcsRead(doc, pages[0]) : ((await aiCall('read', { kind, pages, lists })).data || {});
       if (!aiMine(qk)) return;
       const cant = (Array.isArray(d.unreadable) ? d.unreadable : []).map(x => String(x)).filter(Boolean);

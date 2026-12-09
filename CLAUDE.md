@@ -495,6 +495,24 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.16.2: the AI reads the HFS 2270, not the website's reader** (the owner, 2026-12-09: "the
+  whole point of using the smarter ai is that it should be able to read it well enough"; he
+  had taken it that the AI was reading it). Measured before switching, on two made-up filled
+  forms, each as a clean scan, a tablet-style photo and a webcam-size picture
+  (scratchpad `genpcs.cjs`, `cmp.cjs`): the website's reader (Google's form parser, boxes told
+  apart by their place on the page) had 54, 54, 53, 62, 44 and 52 of the 62 boxes right, put
+  names in the wrong blanks and missed the signature; the AI had 62 of 62 and every blank on
+  all six. So `pcsRead` now calls `esosave-ai` (`read`, kind `pcs`): a prompt that lists every
+  blank and every box by its printed label and asks only what is on the page, plus `unsure`
+  (keys it could not tell) and `_whole_page`. `pcsReading` turns that into the keys `pcsCheck`
+  already used (`_orig_*`, `_dest_*`, `completer_type_any_checked`, `_reader: 'ai'`), and
+  `pcsAnswer` makes the reasons' labels the form picks from. **The extension no longer calls
+  `validate-pcs` at all**; the additions made to it for 0.16.0 are unused (left in place, the
+  website's own page is as it was). "The page could be read" is now: the title was found, the
+  whole form is in the picture, and anything in `unsure` is named to the crew (a paper read
+  before this keeps the older counts rule). A read takes about 17 seconds. The made-up forms
+  were drawn by computer: real handwriting has not been tried. This supersedes the 0.15.80
+  rule that the website's reader is the one.
 - **0.16.1: "Take a photo" on a desktop browser takes it from the webcam** (the owner testing
   in Chrome at a desk, 2026-12-09: it only ever opened the file picker). A file input marked
   `capture` opens the camera on a phone or tablet and is ignored on a desktop. So where the
@@ -523,10 +541,9 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
     takes effect on a paper already read, with no second read; the paper is read again only
     when a new one is attached (Replace it). Never store the list of issues.
   - **"The page could be read" is a fact, not an opinion of the picture** (his words: not "a
-    dark corner is too dark"). It fails only when the reader could not find the form on it:
-    two or more of its headings missing (`_anchors_missing`) or under 45 of its 62 boxes
-    (`_checkbox_count`). When it fails, or when the page is the Medicar/Service Car side,
-    that is the only line given: nothing else read off such a page can be trusted.
+    dark corner is too dark"). See 0.16.2 for what it rests on now. When the form was not
+    found or is cut off, or when the page is the Medicar/Service Car side, that is the only
+    line given: nothing else read off such a page can be trusted.
   - **Three checks are the AI's judgment** (`PCS_JUDGED`: the condition is a real medical
     condition, facility names are not abbreviations, what is ticked fits the condition). They
     are off until he ticks them, and the AI is asked (`esosave-ai` phase `pcs`) only for the
@@ -545,9 +562,7 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
     `_checkbox_count`. Its `errors` and `warnings` are no longer shown to the crew: the list
     here replaced them, which reverses the 0.15.80 rule that the website's rules were the
     only ones (he asked for his own list, with tick boxes).
-  - Not proven on a real form: the reader maps boxes by position, and a missed box can shift
-    the ones after it. Only the blank form (both sides) has been read live. Watch the first
-    real ones for a check that fires on a box that is plainly ticked.
+  - (The reader this was first built on missed boxes; replaced in 0.16.2.)
 - **0.15.99: the complaint's times are checked by arithmetic, here, and the narrative never
   carries both sides of a conflict (the owner's run, 2026-12-09: "how long" 30 hours beside an
   onset 20 minutes before the call; the review did not raise it, and the narrative wrote both

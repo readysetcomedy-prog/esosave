@@ -22,16 +22,16 @@ import { randomUUID } from 'node:crypto';
 const here = dirname(fileURLToPath(import.meta.url));
 const publicDir = join(here, 'public');
 
-// A Physician Certification (HFS 2270, the ambulance side) as the website's reader gives it: filled in right but for the
-// date signed, made out to JOHN ROE, ordered BLS with item 9. An ongoing order, so that its dates hold whatever day the tests run.
+// A Physician Certification (HFS 2270, the ambulance side) as the AI reads it (esosave-ai, read, kind pcs): filled in right but for the
+// date signed, made out to JOHN ROE, ordered BLS. An ongoing order, so that its dates hold whatever day the tests run.
 function pcsPlain() {
   const day = (n) => { const d = new Date(Date.now() + n * 86400000); return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`; };
-  const R = { _form_page: 'ambulance', _form_revision: 'R-08-24', _anchors_missing: '', _checkbox_count: '62',
+  const R = { _form_page: 'ambulance', _form_revision: 'R-08-24', _whole_page: 'YES', unsure: [],
     patient_name: 'JOHN ROE', date_of_birth: '03/14/1952', mbi_number: '1EG4-TE5-MK73', medicaid_rin: 'BLANK', commercial_carrier: 'BLANK', policy_number: 'BLANK', insured_id: 'BLANK', medical_condition: 'CVA with left-sided weakness, bed confined, on 2 L oxygen',
-    closest_facility_why_not: 'BLANK', service_unavailable_what: 'BLANK', originating_facility_name: 'Mercy General', destination_name: 'Sunny Acres', _orig_has_address: 'YES', _orig_street: '100 Main St', _orig_city: 'Effingham', _dest_has_address: 'YES', _dest_street: '5 Oak Ln', _dest_city: 'Altamont',
+    closest_facility_why_not: 'BLANK', service_unavailable_what: 'BLANK', originating_facility_name: 'Mercy General', originating_address: '100 Main St', originating_city: 'Effingham', originating_state: 'IL', originating_zip: '62401', destination_name: 'Sunny Acres', destination_address: '5 Oak Ln', destination_city: 'Altamont', destination_state: 'IL', destination_zip: '62411',
     mn_11_clinical_observation: 'BLANK', mn_12_unable_to_sit: 'BLANK', mn_13_stairs: 'three steps at the door', single_trip_date: 'BLANK', ongoing_start_date: day(-10), ongoing_expiration_date: day(20), has_physician_signature: 'YES', date_signed: 'BLANK',
-    ordering_physician_name: 'Dr. Amy Lee', phone_number: '217-555-0100', completing_individual_name: 'Amy Lee', completer_type_any_checked: 'CHECKED' };
-  const on = ['transport_type_bls', 'reason_return_snf', 'closest_facility_yes', '_drg_no', '_pps_no', '_transfer_no', 'mn_1_bed_confined', 'mn_3_oxygen', 'mn_8_supervision', 'mn_8_dementia', 'mn_9_monitoring', '_mn_13_cb', 'trip_type_ongoing', '_ct_md'];
+    ordering_physician_name: 'Dr. Amy Lee', phone_number: '217-555-0100', completing_individual_name: 'Amy Lee' };
+  const on = ['transport_type_bls', 'reason_return_snf', 'closest_facility_yes', '_drg_no', '_pps_no', '_transfer_no', 'mn_1_bed_confined', 'mn_3_oxygen', 'mn_8_supervision', 'mn_8_dementia', '_mn_13_cb', 'trip_type_ongoing', '_ct_md'];
   for (const k of ['transport_type_bls', 'transport_type_als', 'transport_type_sct', 'reason_appointment', 'reason_direct_admit', 'reason_initial_snf', 'reason_return_home', 'reason_return_snf', 'reason_return_er', 'closest_facility_yes', 'closest_facility_no', '_drg_yes', '_drg_no', '_pps_yes', '_pps_no', '_transfer_yes', '_transfer_no', '_services', '_inter_patient', '_inter_insurance',
     'mn_1_bed_confined', 'mn_2_isolation', 'mn_3_oxygen', 'mn_4_ventilation', 'mn_5_suctioning', 'mn_6_iv_fluids', '_mn_7_header', 'mn_7_chemical_restraints', 'mn_7_physical_restraints', 'mn_8_supervision', 'mn_8_elopement', 'mn_8_danger', 'mn_8_dementia', 'mn_9_monitoring', 'mn_10_handling', '_mn10_decubitus', '_mn10_contractures', '_mn_11_cb', '_mn_12_cb', '_mn_13_cb',
     'trip_type_single', 'trip_type_ongoing', '_ct_md', '_ct_pa', '_ct_cns', '_ct_rn', '_ct_np', '_ct_dp', '_ct_ltc', '_ct_lpn', '_ct_lvn', '_ct_sw', '_ct_cw']) R[k] = on.includes(k) ? 'CHECKED' : 'UNCHECKED';
@@ -601,7 +601,7 @@ export function createMockEso() {
           const given = control.aiRead && control.aiRead[b.kind];
           const plain = { facesheet: { patient: { last: 'DOE', first: 'JANE', middle: 'Q', dob: '03/14/1952', sex: 'Female', address: '812 N 3rd St', city: 'Beecher City, IL 62414', ssn: 'XXX-XX-1234' }, guarantor: {}, primary: { company: 'Medicare' }, secondary: {}, unreadable: ['the work phone'] },
             strip: { vitals: [{ time: '14:22', hr: '88', sys: '142', dia: '90', spo2: '96' }, { time: '', hr: '90' }], ekg: [{ time: '14:22', type: '', rhythm: [], notes: 'Sinus rhythm, rate 88' }], unreadable: [] },
-            notes: { says: 'Discharge orders: return to the nursing home on 2 L oxygen.' } }[b.kind];
+            notes: { says: 'Discharge orders: return to the nursing home on 2 L oxygen.' }, pcs: { ...pcsPlain(), ...(control.pcsReading || {}) } }[b.kind];
           const ok = Array.isArray(b.pages) && b.pages.length && b.pages.every(p => /^data:(image\/jpeg|application\/pdf);base64,/.test(p));
           return ok && plain ? send(200, { ok: true, kind: b.kind, data: given || plain }) : send(400, { error: 'no pages' });
         }

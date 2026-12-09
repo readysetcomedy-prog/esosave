@@ -137,6 +137,9 @@ to bad signal or a hung page.
     when better documentation could change an audit score under 80%; NO otherwise, whether the
     audit score is good or bad. Under a NO it says that incorrect data still has to go back to
     the crew to be corrected; what the AI doubts is in the checklist for a biller to look at.
+  - **The AI reads the PCS (0.16.2).** The form's blanks and boxes are read by the AI itself
+    (before, by the website's form reader, which mixed up boxes on photos). What it was not
+    sure of is named to the crew. Reading one takes about 17 seconds.
   - **A webcam for "Take a photo" (0.16.1).** On a desktop or laptop browser, "Take a photo"
     opens the computer's camera in the Attachments page (the browser asks once to allow it).
     The picture is then handled like one from a tablet. Without a camera, a file is chosen.
@@ -258,10 +261,9 @@ to bad signal or a hung page.
     middle name, SSN and phones ride with the next send). A **Physician Certification** picks
     the reasons for the ambulance it ticks, which become ESO's Justification for Transfer, and
     says **what is wrong with it** (not signed, no printed name or credentials, no date, bed
-    confined without all three conditions, made out to someone else). Since 0.15.80 a PCS is
-    read by **the website's own PCS reader** (its `validate-pcs`: the form's boxes and the
-    website's rules), not by a prompt of ESO Save's, so the two always agree and a rule is
-    changed in one place; it reads the form's one page. Its reasons **wait for the call to be a
+    confined without all three conditions, made out to someone else). Since 0.16.2 a PCS is
+    read by the AI and checked against the agency's own list (see above); it reads the form's
+    one page. Its reasons **wait for the call to be a
     transfer**: with the kind of call not picked, or picked as something else, the report says
     so ("marked as 911 call, which is not a transfer...") and says exactly what will go in, and
     it goes in by itself as soon as the call is marked a transfer that was transported. A **monitor printout**

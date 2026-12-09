@@ -4318,7 +4318,7 @@ test('the AI narrative on a transport: a box of its own for where the patient wa
   await click(W + '[data-aiesoclose]');
 });
 
-test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts it on the form: a PCS, read by the website\'s own reader, gives the reasons for the ambulance (ESO\'s Justification for Transfer, held until the call is a transfer) and what is wrong with it, a facesheet the patient, a monitor printout its vitals at their printed times; each says what it put in and what it could not', async () => {
+test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts it on the form: a PCS gives the reasons for the ambulance (ESO\'s Justification for Transfer, held until the call is a transfer) and what is wrong with it, a facesheet the patient, a monitor printout its vitals at their printed times; each says what it put in and what it could not', async () => {
   await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0', aiCalls: [], pcsCalls: [], pcsRead: null, aiDown: false, aiRead: null });
   const calls = () => fetch(T.base + '/__fn_ai').then(r => r.json());
   const id = await freshRun();
@@ -4338,7 +4338,7 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   await waitFor(() => twHas('[data-attfrom=file]'), { label: 'the attachments' });
   await twClick('[data-attfrom=file]');
   await waitFor(() => twHas('.bub.on[data-attfrom=file]'), { label: 'from a file' });
-  // ---- the PCS is read by the website's own reader (validate-pcs): its rules say what is wrong with it. Its reasons wait for
+  // ---- the PCS is read by the AI (every blank and every box); the agency's checks say what is to change on it. Its reasons wait for
   // the call to be a transfer: marked as something else, the report says so and says what will go in once it is marked right
   const kindOfCall = async (v) => { await twClick('[data-qact=unatt]'); await waitFor(() => twHas('.pages [data-step="0"]'), { label: 'the form' }); await twClick('.pages [data-step="0"]');
     await waitFor(() => twHas(`.qq[data-q="type"] [data-qv="${v}"]`), { label: 'the kind of call' }); await twClick(`.qq[data-q="type"] [data-qv="${v}"]`);
@@ -4346,9 +4346,10 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   await kindOfCall('911');
   await attach('Physician Certification');
   const held = await waitFor(() => report('Physician Certification'), { label: 'the PCS, read' });
-  const asked = await fetch(T.base + '/__fn_pcs').then(r => r.json());
-  assert.ok(asked.length === 1 && /^data:image\/jpeg;base64,/.test(asked[0].imageUrl), 'the page went to the website\'s own PCS reader');
-  assert.ok(!(await calls()).some(c => c.kind === 'pcs'), 'and not to the AI');
+  const pcsReads = async () => (await calls()).filter(c => c.phase === 'read' && c.kind === 'pcs');
+  const asked = await pcsReads();
+  assert.ok(asked.length === 1 && asked[0].pages.length === 1 && /^data:image\/jpeg;base64,/.test(asked[0].pages[0]), 'the page went to the AI, which reads every blank and every box of it');
+  assert.equal((await fetch(T.base + '/__fn_pcs').then(r => r.json())).length, 0, 'and not to the website\'s reader');
   const goes = 'this goes in as the ambulance necessity, and to ESO as the Justification for Transfer: Bed confined, Oxygen, Stairs/lifting, One-on-one supervision: dementia/Alzheimer\'s; Stairs/lifting: three steps at the door';
   // what is to change on it comes from the agency's own list of HFS 2270 checks (Management), each said as the form's rule; a check
   // that is off by default (BLS with item 9) is not said
@@ -4372,7 +4373,7 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   const pcs = await waitFor(async () => { const r = await report('Physician Certification'); return r && r.put.length ? r : null; }, { label: 'the report, now put in' });
   assert.match(pcs.put[0], /^Ambulance necessity, from the PCS: Bed confined, Oxygen, Stairs\/lifting, /); assert.match(pcs.put[1], /^Justification for Transfer \(goes to ESO with Send\): /);
   assert.deepEqual([pcs.wrong.length, pcs.wrong[0], pcs.wrong[1], pcs.not], [3, SIGNED, WHO, []], 'what is to change on the form stays; the call is no longer marked wrong');
-  assert.equal((await fetch(T.base + '/__fn_pcs').then(r => r.json())).length, 1, 'read once: showing it again does not read it again');
+  assert.equal((await pcsReads()).length, 1, 'read once: showing it again does not read it again');
   // ---- the facesheet: the patient, put in (not asked)
   await attach('Facesheet');
   const fsr = await waitFor(() => report('Facesheet'), { label: 'the facesheet, read' });
@@ -4411,7 +4412,7 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   const good = await waitFor(async () => { const r = await report('Physician Certification'); return r && !r.wrong.length ? r : null; }, { label: 'nothing to change now' });
   assert.equal(await tw('[data-aidoc] [data-aigood]'), '✓ Good enough: nothing to change by the checks that are on.');
   assert.ok(good.put.length === 2 && !(await twHas('[data-aidoc] [data-aiagain]')), 'what it put in stays said');
-  assert.equal((await fetch(T.base + '/__fn_pcs').then(r => r.json())).length, 1, 'and the paper was not read again for it');
+  assert.equal((await pcsReads()).length, 1, 'and the paper was not read again for it');
   // a check that is the AI's judgment is asked of the AI only once it is ticked, when a PCS is read, and only that check: it is
   // given the condition, the items ticked and the two places as written, never who the patient is
   assert.ok(!(await calls()).some(c => c.phase === 'pcs'), 'not asked while its box was off');
@@ -4423,7 +4424,7 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   const FITS = 'Per HFS 2270 rules, what is checked under medical necessity has to be supported by the patient\'s medical condition: Bed confined is checked, and the condition written is an ankle sprain.';
   await waitFor(async () => { const r = await report('Physician Certification'); return r && r.wrong.length === 1 && r.wrong[0] === FITS; }, { label: 'the new PCS, read and checked' });
   assert.equal(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-aidoc] .qt')).filter(x => x.textContent.startsWith('Physician Certification:')).length), 1, 'one report: the replaced paper\'s is gone');
-  assert.equal((await fetch(T.base + '/__fn_pcs').then(r => r.json())).length, 2, 'a new paper is read; the one before it was read once');
+  assert.equal((await pcsReads()).length, 2, 'a new paper is read; the one before it was read once');
   { const asked = (await calls()).filter(c => c.phase === 'pcs');
     assert.deepEqual([asked.length, asked[0].want, Object.keys(asked[0].facts).sort()], [1, ['fits'], ['condition', 'destination', 'origin', 'reasons']], 'asked once, for the one check that is on');
     assert.ok(!/ROE|JOHN|1952/.test(JSON.stringify(asked[0])), 'nothing that names the patient'); }
