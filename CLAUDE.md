@@ -485,6 +485,22 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.99: the complaint's times are checked by arithmetic, here, and the narrative never
+  carries both sides of a conflict (the owner's run, 2026-12-09: "how long" 30 hours beside an
+  onset 20 minutes before the call; the review did not raise it, and the narrative wrote both
+  and remarked on it).** Why: `REVIEW` (asks) and `GENERATE` (writes) are separate calls; the
+  writer cannot ask and was told to use the whole run; and a model does not do sums reliably.
+  Now: `aiTimeFacts(r, recordId)` works out how long (minutes), the onset against the dispatch
+  (`run.dates.dispatchedDate` + `run.times.dispatchedTime`) and the last known well against
+  the onset. The summary carries the result ("THE COMPLAINT'S TIMES, WORKED OUT FOR YOU", with
+  "THESE DO NOT FIT: …" where they do not), and each misfit is a card of its own, put AHEAD of
+  the AI's in `aiPre` (`src.localFixes()`), whatever the AI says: how long against the onset
+  (`spansOff`: more than half an hour and half the longer one apart), and a last known well
+  after the onset. Its bubbles say which is right, or that both are. `GENERATE` has a rule of
+  its own: never two statements that contradict, never commentary on the chart; go by the
+  crew's answer, and where nothing settles it claim neither. The Quick PCR's box does the same
+  sum (`quickOnsetLkw().clash`): red, and not done, while an onset punched in does not fit
+  "how long". **A check that is arithmetic belongs in code, not in the prompt.**
 - **0.15.98: the Quick PCR's onset and last known well are one box (the owner, 2026-12-09:
   "just in case the onset isn't the same as last known well").** Question `onsetLkw`
   (`times2`), right under "How long has it been going on?". With nothing punched in it is as

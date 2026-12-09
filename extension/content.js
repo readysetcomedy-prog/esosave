@@ -5003,7 +5003,12 @@
     const A = (tq && quickShown(tq.ph, tq.q) && qk.ans.onsetLkw) || {};
     const at = (x) => { const c = (x && x.t) || ''; if (c.length !== 4) return null; const d = callDay(); d.setDate(d.getDate() - (x.d || 0)); d.setHours(Number(c.slice(0, 2)), Number(c.slice(2)), 0, 0); return d.getTime(); };
     const punched = at(A.o), onset = punched != null ? punched : base, same = A.same !== false;
-    return { base, onset, lkw: same ? onset : at(A.l), same, punched: punched != null, A };
+    const lkw = same ? onset : at(A.l), call = quickCallTime();
+    // what does not fit: a last known well after the onset; an onset punched in that is far from what "how long" says (the two are
+    // the same fact, so one of them is wrong). The box is not done while either stands.
+    const late = onset != null && lkw != null && lkw > onset;
+    const clash = punched != null && base != null && onset <= call && spansOff((call - base) / 60000, (call - onset) / 60000) ? `How long says ${spanSay((call - base) / 60000)}, but this onset is ${spanSay((call - onset) / 60000)} before the call: correct one of them.` : '';
+    return { base, onset, lkw, same, punched: punched != null, A, late, clash };
   }
   // a question the path no longer reaches loses its answer and what it filled; what is known without asking is answered
   function quickPrune() {
@@ -5035,7 +5040,7 @@
     if (q.under) { const f = quickField(q.field), u = quickField(q.under), c = f && ed.fields[f.a], cu = u && ed.fields[u.a]; return c && c.v !== '' && c.v !== null && c.v !== undefined && (!u || cu) ? `${c.v}${u ? ' ' + String(nameOf(u.l, cu.v)).trim() : ''}` : ''; }
     if (q.when) { const v = ed.quick.ans[q.id]; if (v === undefined || v === null) return ''; const rows = whenRows(true), ms = whenMs(v, rows), r = v.k ? rows.find(x => x.k === v.k) : null; return ms ? hhmm(ms) : r ? `${v.m} min after ${r.from}` : ''; }
     if (q.clock) { const v = ed.quick.ans[q.id] || {}, t = v.t || ''; return t.length === 4 ? `${t.slice(0, 2)}:${t.slice(2)}${v.d ? ' the day before' : ''}` : ''; }
-    if (q.times2) { const t2 = quickOnsetLkw(); return t2.onset != null && t2.lkw != null ? `Onset ${hhmm(t2.onset)}, last known well ${t2.same ? 'the same' : hhmm(t2.lkw)}` : ''; }
+    if (q.times2) { const t2 = quickOnsetLkw(); return t2.onset != null && t2.lkw != null && !t2.late && !t2.clash ? `Onset ${hhmm(t2.onset)}, last known well ${t2.same ? 'the same' : hhmm(t2.lkw)}` : ''; }
     if (q.line) return String(ed.quick.ans[q.id] || '');
     if (q.weight) { const v = ed.quick.ans[q.id]; return v ? `${v} ${ed.quick.ans.weightUnit === 'kg' ? 'kg' : 'lb'}` : ''; }
     if (q.height) { const h = ed.quick.ans[q.id]; return h && h.ft && h.in !== undefined && h.in !== null ? `${h.ft} ft ${h.in} in` : ''; } // feet and inches both tapped: a height half tapped is not one
@@ -5995,14 +6000,14 @@
         // what each shows: the digits being punched in, else the time it has (with its day when that is not the day of the call), else blanks
         const show = (k) => { const x = k === 'o' ? A.o : A.l, ms = k === 'o' ? t2.onset : t2.lkw; if (x && x.t && x.t.length < 4) return part(x); if (ms == null) return '__:__'; return `${hhmm(ms)}${ymd(new Date(ms)) === ymd(d0) ? '' : ' · ' + md(ms)}`; };
         const cur = on === 'o' ? A.o : A.l, box = 'margin-left:8px;font-variant-numeric:tabular-nums;letter-spacing:1px;background:#fff;color:#111;border:1px solid #cbd5e1;border-radius:8px;padding:3px 9px';
-        const late = t2.onset != null && t2.lkw != null && t2.lkw > t2.onset;
-        html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))} <span class="muted" style="font-weight:400;font-size:14px">both marked estimated in ESO</span></div>
+        const late = t2.late, clash = t2.clash;
+        html += `<div class="${cls}${clash || late ? ' need' : ''}" data-q="${esc(q.id)}"${clash ? ' data-t2clash="1"' : ''}><div class="qt">${esc(qText(q))} <span class="muted" style="font-weight:400;font-size:14px">both marked estimated in ESO</span></div>
           <div class="qa" style="align-items:center">
             <button type="button" class="bub ${on === 'o' ? 'on' : ''}" data-t2pick="o" title="Punch the onset time in on the pad">Onset <span data-t2show="o" style="${box}">${esc(show('o'))}</span></button>
             <button type="button" class="bub ${on === 'l' ? 'on' : ''}" data-t2pick="l" title="A last known well time of its own: punch it in on the pad">Last known well <span data-t2show="l" style="${box}">${esc(show('l'))}</span></button>
             <button type="button" class="bub ${t2.same ? 'on' : ''}" data-t2same title="The last known well is the same time as the onset">Same as onset</button></div>
           <div class="qa" style="align-items:center;margin-top:10px"><span class="muted" style="font-weight:700">${on === 'o' ? 'Onset' : 'Last known well'}:</span>${[0, 1].map(n => { const x = new Date(d0); x.setDate(x.getDate() - n); return `<button type="button" class="bub ${((cur && cur.d) || 0) === n && cur && cur.t ? 'on' : ''}" data-t2day="${n}" style="padding:8px 14px;min-height:40px">${n ? (isToday(d0) ? 'Yesterday' : 'Day before') : (isToday(d0) ? 'Today' : 'Day of call')} ${two(x.getMonth() + 1)}/${two(x.getDate())}</button>`; }).join('')}<div class="npad" data-t2pad>${'1234567890'.split('').map(x => `<button type="button" data-t2k="${x}">${x}</button>`).join('')}<button type="button" class="fn" data-t2k="back" title="Delete the last digit">←</button><button type="button" class="fn" data-t2k="clear" title="Clear">C</button></div></div>
-          <div class="muted" data-t2note style="margin-top:8px${late ? ';color:#b91c1c;font-weight:700' : ''}">${late ? 'The last known well is after the onset: check the two times.' : !t2.punched && t2.base != null ? 'The onset is worked out from how long it has been going on. Punch in the time (24-hour) when it is known.' : t2.onset == null ? 'Answer how long it has been going on, or punch in the onset time (24-hour).' : !t2.same && t2.lkw == null ? 'Punch in the last known well time (24-hour), or tap Same as onset.' : 'Times are 24-hour.'}</div></div>`;
+          <div class="muted" data-t2note style="margin-top:8px${late || clash ? ';color:#b91c1c;font-weight:700' : ''}">${clash ? esc(clash) : late ? 'The last known well is after the onset: check the two times.' : !t2.punched && t2.base != null ? 'The onset is worked out from how long it has been going on. Punch in the time (24-hour) when it is known.' : t2.onset == null ? 'Answer how long it has been going on, or punch in the onset time (24-hour).' : !t2.same && t2.lkw == null ? 'Punch in the last known well time (24-hour), or tap Same as onset.' : 'Times are 24-hour.'}</div></div>`;
         continue;
       }
       if (q.mins) {
@@ -6094,6 +6099,8 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.15.99: how long, the onset and the last known well are checked against each other by arithmetic, here; the narrative
+  // never carries both sides of a conflict.)
   // ---- (0.15.98: the Quick PCR shows the onset and the last known well in one box, with Same as onset and the number pad.)
   // ---- (0.15.97: possible conflicts are a list of their own, not counted in the scores or in what is to fix.)
   // ---- (0.15.96: whether a report goes back is a rule on the two scores, not the AI's call. See `aiSendBack`.)
@@ -6123,9 +6130,10 @@
       // the run's number as it is NOW: it can be corrected between the check and the narrative (the check itself says to, when the
       // number is not in the call log), and the billers' row has to go under the corrected one (the owner, 2026-12-08)
       get run() { return st.run; }, // kept current by `validate` and `summary`, which ask the page for it each time (the list of runs here can lag behind ESO)
-      summary: async () => { const r = await pageAsk('runModels', { recordId: st.recordId }, 120000); if (!r || !r.ok) throw new Error((r && r.error) || 'the run could not be read'); if (r.incidentNumber) st.run = r.incidentNumber; const k = 'qpcr:' + st.recordId, d = (await sget(k))[k], nec = d && Array.isArray(d.facts) ? d.facts.find(f => f && f.q === 'Ambulance necessity' && f.a) : null; return aiRunSummary(r, st.recordId, aiNotesList(st), st.ai.docs, nec ? nec.a : ''); },
+      summary: async () => { const r = await pageAsk('runModels', { recordId: st.recordId }, 120000); if (!r || !r.ok) throw new Error((r && r.error) || 'the run could not be read'); if (r.incidentNumber) st.run = r.incidentNumber; st.timeFixes = aiTimeFacts(r, st.recordId).fixes; const k = 'qpcr:' + st.recordId, d = (await sget(k))[k], nec = d && Array.isArray(d.facts) ? d.facts.find(f => f && f.q === 'Ambulance necessity' && f.a) : null; return aiRunSummary(r, st.recordId, aiNotesList(st), st.ai.docs, nec ? nec.a : ''); },
       validate: async () => { const r = await pageAsk('valIssues', { recordId: st.recordId, fresh: true }, 20000); if (r && r.incidentNumber) st.run = r.incidentNumber; if (!r || !Array.isArray(r.issues)) return ['ESO\'s validation could not be read: open the run\'s tabs once, then check again']; return wantLines(r.issues.filter(i => i.err && i.ref !== 'CHIEFNARRATIVE')); },
       narrative: () => { const t = aiEsoBox(); return t ? t.value : ''; }, setNarrative: (t) => { const el = aiEsoBox(); if (!el) return false; const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(el, t); for (const ev of ['input', 'change']) el.dispatchEvent(new Event(ev, { bubbles: true })); return true; },
+      localFixes: () => st.timeFixes || [], // what the arithmetic found (see `aiTimeFacts`): cards of their own, ahead of the AI's
       left: () => (aiEsoVal && aiEsoVal.recordId === st.recordId ? aiEsoVal.left : null), sawLeft: (n) => { aiEsoVal = { recordId: st.recordId, left: n, at: Date.now() }; }, stamp: () => runStamp(st.recordId),
       transfer: () => null, sent: true, draw: () => aiEsoDraw() };
   }
@@ -6168,6 +6176,29 @@
     visit(model, []);
     return lines.slice(0, 40);
   }
+  // The complaint's times against each other, by arithmetic (the owner's run, 2026-12-09: "how long" charted as 30 hours beside an
+  // onset 20 minutes before the call; the AI did not raise it and the narrative carried both). A language model does not do sums
+  // reliably, so this is worked out here: the AI is given the result in words, and where two of them do not fit the crew gets a
+  // card for it whatever the AI says.
+  const spanSay = (mins) => { const m = Math.round(Math.abs(mins)); if (m < 90) return `${m} minute${m === 1 ? '' : 's'}`; if (m < 2880) { const h = Math.round(m / 6) / 10; return `${h} hour${h === 1 ? '' : 's'}`; } const d = Math.round(m / 144) / 10; return `${d} day${d === 1 ? '' : 's'}`; };
+  const spansOff = (a, b) => Math.abs(a - b) > Math.max(30, 0.5 * Math.max(a, b)); // half an hour and half of the longer one: 30 against 20 minutes is the same, 30 hours against 20 minutes is not
+  const DUR_MINS = { seconds: 1 / 60, minutes: 1, hours: 60, days: 1440, weeks: 10080, months: 43200, years: 525600 };
+  function aiTimeFacts(r, recordId) {
+    const run = (lastStatus && (lastStatus.runs || []).find(x => x.recordId === recordId)) || currentRun() || {}, pc = getAt(r.models || {}, 'narrative.patientComplaint') || {}, lines = [], fixes = [];
+    const stamp = (v) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})[ T](\d{1,2}):(\d{2})/.exec(String(v || '')); return m ? new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]), Number(m[4]), Number(m[5])).getTime() : null; };
+    const T = run.times || {}, D = run.dates || {}, disp = T.dispatchedTime && D.dispatchedDate ? stamp(`${D.dispatchedDate} ${T.dispatchedTime}`) : null;
+    const onset = stamp(pc.complaintOnsetTime), lkw = stamp(pc.complaintLastKnownWell);
+    const uf = (catalog && catalog.fields || []).find(f => f.a === 'narrative.patientComplaint.chiefTimeUnitsOfComplaintDuration'), unit = uf && pc.chiefTimeUnitsOfComplaintDuration != null ? String(nameOf(uf.l, pc.chiefTimeUnitsOfComplaintDuration)).trim() : '';
+    const n = Number(pc.chiefComplaintDuration), dur = n > 0 && DUR_MINS[unit.toLowerCase()] ? n * DUR_MINS[unit.toLowerCase()] : null, gap = onset != null && disp != null ? (disp - onset) / 60000 : null;
+    if (dur != null) lines.push(`How long it has been going on, as charted: ${n} ${unit}.`);
+    if (gap != null) lines.push(`The onset time is ${spanSay(gap)} ${gap >= 0 ? 'before' : 'AFTER'} the call was dispatched.`);
+    if (lkw != null && onset != null) lines.push(lkw === onset ? 'The last known well time is the same as the onset time.' : `The last known well time is ${spanSay((onset - lkw) / 60000)} ${lkw < onset ? 'before' : 'AFTER'} the onset time.`);
+    const both = 'Which is right? Correct the wrong one in ESO as well.';
+    if (dur != null && gap != null && gap >= 0 && spansOff(dur, gap)) fixes.push({ kind: 'conflict', area: 'history', issue: `How long it has been going on is charted as ${n} ${unit}, but the onset time is ${spanSay(gap)} before the call.`, question: both,
+      quickAnswers: [`It started about ${spanSay(gap)} before the call: how long is wrong`, `It has been going on about ${n} ${unit.toLowerCase()}: the onset time is wrong`, `Both are right: it has gone on ${n} ${unit.toLowerCase()} and got worse ${spanSay(gap)} before the call`], field: '', tab: '' });
+    if (lkw != null && onset != null && lkw > onset) fixes.push({ kind: 'conflict', area: 'history', issue: `The last known well time is ${spanSay((lkw - onset) / 60000)} after the onset time.`, question: both, quickAnswers: ['The onset time is right: the last known well is wrong', 'The last known well is right: the onset time is wrong'], field: '', tab: '' });
+    return { lines, fixes };
+  }
   function aiRunSummary(r, recordId, notes, docsSaid, necessity) {
     const built = bodyFromModels(r.models || {}, r.edited), run = (lastStatus && (lastStatus.runs || []).find(x => x.recordId === recordId)) || currentRun() || {}, L = [];
     const add = (k, v) => { if (v != null && String(v).trim() !== '') L.push(`${k}: ${String(v).trim()}`); };
@@ -6177,6 +6208,9 @@
     // told so: what ESO requires, the signatures among them, is there, and is not the AI's to ask for (the owner, 2026-12-08)
     L.push('--- ESO\'S OWN VALIDATION ---', 'Passed, with nothing outstanding but the narrative: every field and every signature ESO requires for this kind of call is in the run.', '');
     L.push('--- TIMES OF THE CALL ---'); for (const [k, v] of Object.entries(run.times || {})) if (v) add(human(k), v);
+    { const tf = aiTimeFacts(r, recordId);
+      if (tf.lines.length) { L.push('', '--- THE COMPLAINT\'S TIMES, WORKED OUT FOR YOU (arithmetic on what is charted) ---', ...tf.lines);
+        for (const f of tf.fixes) L.push(`THESE DO NOT FIT: ${f.issue} The crew is asked which is right: go by their answer, and do not raise it again.`); } }
     L.push('', '--- CREW ---'); for (const c of runCrew()) add(titleName(c.name), (c.roles || []).map(x => (CREW_ROLES.find(y => String(y[2]) === String(x)) || [0, String(x)])[1]).join(', ') || 'on the run');
     L.push('', '--- WHO THE CALL WAS FOR (no name, date of birth or address is given to you) ---');
     { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(getAt(r.models || {}, 'patient.demographics.dob') || '')); if (m) { const n = new Date(); let y = n.getFullYear() - Number(m[3]); if (n.getMonth() + 1 < Number(m[1]) || (n.getMonth() + 1 === Number(m[1]) && n.getDate() < Number(m[2]))) y--; if (y >= 0 && y < 130) add('Age', y >= 2 ? `${y} years` : `${Math.max(0, (n.getFullYear() - Number(m[3])) * 12 + n.getMonth() + 1 - Number(m[1]))} months`); } }
@@ -6479,7 +6513,7 @@
       const rv = await aiCall('review', { summary, answers: aiAnswers(ai) }).catch(e => ({ failed: e.message }));
       if (!src.alive()) return;
       const old = new Map((ai.qs || []).map(q => [q.question, ai.ans[q.id]])), ans = {};
-      const qs = (Array.isArray(rv.fixes) ? rv.fixes : []).filter(f => f && f.question).map((f, n) => ({ id: `f${n + 1}`, kind: f.kind === 'conflict' ? 'conflict' : 'missing', area: String(f.area || ''), issue: String(f.issue || ''), question: String(f.question), quickAnswers: (Array.isArray(f.quickAnswers) ? f.quickAnswers : []).map(String).filter(Boolean).slice(0, 8), field: String(f.field || ''), tab: String(f.tab || '') }));
+      const qs = (rv.failed ? [] : src.localFixes ? src.localFixes() : []).concat(Array.isArray(rv.fixes) ? rv.fixes : []).filter(f => f && f.question).map((f, n) => ({ id: `f${n + 1}`, kind: f.kind === 'conflict' ? 'conflict' : 'missing', area: String(f.area || ''), issue: String(f.issue || ''), question: String(f.question), quickAnswers: (Array.isArray(f.quickAnswers) ? f.quickAnswers : []).map(String).filter(Boolean).slice(0, 8), field: String(f.field || ''), tab: String(f.tab || '') }));
       for (const q of qs) if (old.get(q.question)) ans[q.id] = old.get(q.question); // an answer already given to the same question is kept
       if (!rv.failed || !ai.qs) { ai.qs = qs; ai.ans = ans; ai.passed = (Array.isArray(rv.passed) ? rv.passed : []).map(x => String((x && x.area) || '')).filter(Boolean); }
       const chk = { failed: rv.failed };

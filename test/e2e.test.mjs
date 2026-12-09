@@ -2937,7 +2937,12 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
     await punch(['1', '3', '4', '0']);
     await waitFor(async () => (await two()) === '09/15/2026 13:40:00 | 09/15/2026 13:40:00 | true', { label: 'the onset punched in: the last known well follows it' });
     await punch(['clear']);
-    await waitFor(async () => (await two()) === '09/15/2026 13:32:00 | 09/15/2026 13:32:00 | true', { label: 'cleared: the time worked out from how long, again' }); }
+    await waitFor(async () => (await two()) === '09/15/2026 13:32:00 | 09/15/2026 13:32:00 | true', { label: 'cleared: the time worked out from how long, again' });
+    // an onset punched in that does not fit "how long" (thirty minutes): the box is red and says so
+    await punch(['0', '9', '0', '0']);
+    await waitFor(async () => (await shEval(() => { const q = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="onsetLkw"]'); return [q.classList.contains('need'), q.querySelector('[data-t2note]').textContent].join(' | '); })) === 'true | How long says 30 minutes, but this onset is 5 hours before the call: correct one of them.', { label: 'the onset does not fit how long' });
+    await punch(['clear']);
+    await waitFor(async () => (await two()) === '09/15/2026 13:32:00 | 09/15/2026 13:32:00 | true' && !(await twHas('.qq[data-q="onsetLkw"].need')), { label: 'cleared again' }); }
   await bub('factors', 'No');
   // pregnancy, after the barriers: the likely answers, the rest behind More
   assert.deepEqual(await bubs('pregnant'), ['No', 'Yes, Weeks Unknown', 'Possible, Unconfirmed', 'More…']);
@@ -4243,6 +4248,10 @@ test('the AI narrative on a transport: a box of its own for where the patient wa
   await app(() => {
     for (const [k, t] of [['dispatchedTime', '14:02'], ['onSceneTime', '14:10'], ['atPatientTime', '14:12'], ['atDestinationTime', '14:40']]) window.app.edit('incident', 'incident.incidentTimes.' + k, `01/01/1890 ${t}:00`, 'datetime');
     window.app.edit('incident', 'incident.response.priorityId', 331, 'singleselect'); window.app.edit('narrative', 'narrative.clinicalImpression.primaryImpressionId', 500, 'singleselect');
+    // "how long" charted as 30 hours beside an onset 20 minutes before the call: the two do not fit
+    window.app.edit('incident', 'incident.incidentTimes.dispatchedDate', '09/15/2026 00:00:00', 'datetime');
+    window.app.edit('narrative', 'narrative.patientComplaint.chiefComplaintDuration', 30, 'integer'); window.app.edit('narrative', 'narrative.patientComplaint.chiefTimeUnitsOfComplaintDuration', 7082, 'singleselect');
+    window.app.edit('narrative', 'narrative.patientComplaint.complaintOnsetTime', '09/15/2026 13:42:00', 'datetime'); window.app.edit('narrative', 'narrative.patientComplaint.complaintLastKnownWell', '09/15/2026 13:42:00', 'datetime');
     return window.app.flush();
   });
   await waitFor(async () => (await T.record(id)).tree.incident?.incidentTimes?.atDestinationTime === '01/01/1890 14:40:00', { label: 'on ESO' });
@@ -4273,6 +4282,12 @@ test('the AI narrative on a transport: a box of its own for where the patient wa
   const asked = await waitFor(async () => (await calls()).find(c => c.phase === 'review') || null, { label: 'the check', timeout: 40000 });
   assert.match(asked.summary, /\nWhere the patient was left, and how: Left in: ICU\. On or in: Bed\. Moved over by: Draw sheet, Receiving staff helped\.\n/, 'the AI is told where the patient was left and how');
   await waitFor(async () => (await q(W + '[data-aiq="f1"]')) !== null, { label: 'the cards' });
+  // the complaint's times are worked out by arithmetic, not left to the AI: it is told the result, and what does not fit is a card
+  // of its own, ahead of the AI's, whatever the AI says
+  assert.match(asked.summary, /--- THE COMPLAINT'S TIMES, WORKED OUT FOR YOU[^\n]*\nHow long it has been going on, as charted: 30 Hours\.\nThe onset time is 20 minutes before the call was dispatched\.\nThe last known well time is the same as the onset time\.\nTHESE DO NOT FIT: How long it has been going on is charted as 30 Hours, but the onset time is 20 minutes before the call\. The crew is asked which is right/);
+  assert.deepEqual(await sh(() => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('[data-aiesowin] [data-aiq="f1"]'); return [c.dataset.kind, c.querySelector('[data-aiissue]').textContent, Array.from(c.querySelectorAll('[data-aipick]')).map(b => b.textContent)]; }),
+    ['conflict', 'Does not agree · History: How long it has been going on is charted as 30 Hours, but the onset time is 20 minutes before the call.', ['It started about 20 minutes before the call: how long is wrong', 'It has been going on about 30 hours: the onset time is wrong', 'Both are right: it has gone on 30 hours and got worse 20 minutes before the call']]);
+  assert.equal(await q(W + '[data-aiq="f4"] [data-aiissue]'), 'Missing · Transport and hand-over: To whom care was handed over is not documented.', 'the AI\'s own cards follow it');
   await click(W + '[data-aiesoclose]');
 });
 
