@@ -495,6 +495,46 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.16.0: a Physician Certification is checked against the agency's own list of HFS 2270
+  checks, ticked in Management (the owner, 2026-12-09, with the form R-08-24 and the State's
+  2019 rules deck).** `PCS_CHECKS` in `content.js` is the list: `[id, group, on by default,
+  the label of its tick box]`, in the groups of `PCS_GROUPS`. `pcsOn(id)` reads
+  `settings.pcsChecks` (agency-only, admin-only to change; `saveAgency(['pcsChecks'])`), else
+  the default. **To add a check: a line in `PCS_CHECKS` and its test in `pcsCheck`; nothing
+  else.** `pcsCheck(reading, ctx, judge)` is plain code over what the website's reader read
+  (`_raw_reading`), and every line it gives begins "Per HFS 2270 rules, " (his wording, so the
+  crew and the facility know it is the form's rule and not an opinion). The rules:
+  - **Read once, checked whenever it is shown.** `pcsRead` keeps the reading with the paper
+    (`doc.pcs = { at, reading, judge, says }` in `qpcrAtt`); `aiDocLines` and `aiGen` work the
+    list out from it with the checks as they are ticked now. So a tick changed in Management
+    takes effect on a paper already read, with no second read; the paper is read again only
+    when a new one is attached (Replace it). Never store the list of issues.
+  - **"The page could be read" is a fact, not an opinion of the picture** (his words: not "a
+    dark corner is too dark"). It fails only when the reader could not find the form on it:
+    two or more of its headings missing (`_anchors_missing`) or under 45 of its 62 boxes
+    (`_checkbox_count`). When it fails, or when the page is the Medicar/Service Car side,
+    that is the only line given: nothing else read off such a page can be trusted.
+  - **Three checks are the AI's judgment** (`PCS_JUDGED`: the condition is a real medical
+    condition, facility names are not abbreviations, what is ticked fits the condition). They
+    are off until he ticks them, and the AI is asked (`esosave-ai` phase `pcs`) only for the
+    ones that are on, when the paper is read, with the condition, the items ticked and the two
+    facility names as written: nothing that names the patient. Its prompt says ok when in
+    doubt, because a crew is sent back to the facility on its word.
+  - **Checks against the run** are made only where both sides are known (`pcsCtxQuick` on the
+    form, `pcsCtxRun` from ESO's models at narrative time), so the list can change by itself
+    as the form is filled in.
+  - **The billers get it with the check**: one entry `{ key: 'pcs', status: 'na', reason,
+    pcs: { ok, issues, checkedAt } }` in `esosave_run_checks.checks` when a read PCS is
+    attached; counted nowhere. The website's `EsoSaveCheck.tsx` shows it as a box of its own.
+  - **The website's `validate-pcs` was extended for this (additions to the reading only; its
+    own rules and answer are untouched, and its page still works as before):** every box it
+    mapped, `service_unavailable_what`, `_form_page`, `_form_revision`, `_anchors_missing`,
+    `_checkbox_count`. Its `errors` and `warnings` are no longer shown to the crew: the list
+    here replaced them, which reverses the 0.15.80 rule that the website's rules were the
+    only ones (he asked for his own list, with tick boxes).
+  - Not proven on a real form: the reader maps boxes by position, and a missed box can shift
+    the ones after it. Only the blank form (both sides) has been read live. Watch the first
+    real ones for a check that fires on a box that is plainly ticked.
 - **0.15.99: the complaint's times are checked by arithmetic, here, and the narrative never
   carries both sides of a conflict (the owner's run, 2026-12-09: "how long" 30 hours beside an
   onset 20 minutes before the call; the review did not raise it, and the narrative wrote both
@@ -744,7 +784,8 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   button on it) was never drawn: the owner could not find where to start the AI. The mock has
   the real name now. How ESO itself saves a narrative has never been recorded: the fill sends
   an EDIT of that address as a string; watch the first real one.
-- **A PCS is read by the website's own function `validate-pcs`** (0.15.80; Google Document AI
+- **A PCS is read by the website's own function `validate-pcs`** (0.15.80; since 0.16.0 only
+  its reading is used, and what is to change comes from `pcsCheck`, see above; Google Document AI
   over the HFS 2270's boxes, then the website's deterministic `validate`: its `errors` and
   `warnings` are "Wrong with this paperwork", its `medical_necessity_reasons` labels are
   mapped by `PCS_REASONS` to `NECESSITY.transfer` keys). It takes `{ imageUrl }` and a data

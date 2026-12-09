@@ -155,6 +155,16 @@ For each score give "says": ONE plain sentence telling a biller what the number 
 Return ONLY JSON, no markdown:
 {"checks":[{"key":"complaint","status":"pass","reason":"..."}],"conflicts":["..."],"scores":{"quality":{"score":0,"says":"...","raise":["..."]},"audit":{"score":0,"says":"...","raise":["..."],"limit":"documentation"},"overall":"..."}}`;
 
+// The three checks of a Physician Certification (HFS 2270) that are a judgment of its wording, not a reading of the form. The
+// agency turns each on or off in the extension's Management; only the ones that are on are asked for (`want`). Nothing that
+// names the patient is given: the condition as written, the items ticked, the two facility names.
+const PCS = `You are checking up to three things on an Illinois HFS 2270 Physician Certification Statement for an ambulance transport, from what was read off the form. You are given only: the "Patient's Medical Condition Supporting Transport" as it was written, the medical necessity items that are checked, and the names of the originating facility and the destination as written. Answer ONLY for the checks named in "want".
+- conditionReal: does what is written as the medical condition give a clinical reason this patient needs an ambulance (a condition, a diagnosis, what the patient cannot do or what the patient needs during the ride)? ok=false only when it does not: it is a word of convenience or of destination and nothing else ("transport", "appointment", "going home", "dialysis", "per family", "return to facility"), or it says nothing about the patient. A diagnosis or any plain clinical statement is ok. When the reading is garbled so that you cannot tell, ok=true.
+- abbrev: are the facility names spelled out? ok=false only when a name is an abbreviation or initials ("SBLHC", "HSHS", "NH", "SNF", "ER", "Res", "Hosp"). The ordinary parts of a proper name (St., Dr., Inc., Mt.) are not abbreviations. A blank name is not your concern: ok=true.
+- fits: is what is checked under medical necessity supported by the condition written? ok=false only when a checked item plainly has nothing to do with the condition written, or contradicts it (for example Ventilation checked, and the condition is "ankle sprain, ambulatory"). The condition does not have to repeat each item: when it is reasonable that a patient with that condition would have the items checked, ok=true. When no condition or no item was read, ok=true.
+When in doubt, ok=true: a crew is sent back to the facility on your word, so say ok=false only when it is plain. "why" is one short plain sentence, under 140 characters, naming what on the form; empty when ok.
+Return JSON: {"judge":{"<check>":{"ok":true,"why":""}}} with exactly the checks in want.`;
+
 const READ: Record<string, (lists: any) => string> = {
   facesheet: () => `You are reading a hospital or nursing-home FACESHEET (a patient registration sheet) for an ambulance crew. Read ONLY what is printed on it.
 
@@ -220,6 +230,17 @@ Deno.serve(async (req: Request) => {
       const got = parse(await ask(make(body.lists || {}), parts, true));
       if (!got || typeof got !== "object") return json({ error: "The paperwork could not be read. Try a clearer picture." }, 502);
       return json({ ok: true, kind: body.kind, data: got });
+    }
+    if (phase === "pcs") {
+      const want = (Array.isArray(body.want) ? body.want : []).map((k: unknown) => String(k)).filter((k: string) => ["conditionReal", "abbrev", "fits"].includes(k));
+      if (!want.length) return json({ ok: true, judge: {} });
+      const f = body.facts || {};
+      const reasons = (Array.isArray(f.reasons) ? f.reasons : []).slice(0, 20).map((x: unknown) => str(x, 160)).filter(Boolean).join("; ");
+      const text = `want: ${want.join(", ")}\nMedical condition as written: ${str(f.condition, 600) || "(nothing read)"}\nMedical necessity items checked: ${reasons || "(none read)"}\nOriginating facility as written: ${str(f.origin, 200) || "(blank)"}\nDestination as written: ${str(f.destination, 200) || "(blank)"}`;
+      const got = parse(await ask(PCS, text, true));
+      const judge: Record<string, unknown> = {};
+      for (const k of want) { const j = got && got.judge && got.judge[k]; if (j && typeof j.ok === "boolean") judge[k] = { ok: j.ok, why: j.ok ? "" : str(j.why, 200) }; }
+      return json({ ok: true, judge });
     }
     const summary = str(body && body.summary, MAX_SUMMARY + 1);
     if (!summary.trim()) return json({ error: "summary is required" }, 400);

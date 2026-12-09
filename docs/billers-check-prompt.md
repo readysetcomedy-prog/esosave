@@ -90,6 +90,15 @@ Row level security on, with the same kind of policy our other anon-written table
   there are any. Rows written from this version on have no `"key": "consistency"` line any
   more; for older rows that have one, keep showing it as before. No database change is
   needed.
+- **Added 2026-12-09: the Physician Certification (done on the site: `EsoSaveCheck.tsx`).**
+  When a PCS (HFS 2270) was attached and read, the list has one entry with `"key": "pcs"`,
+  `"label": "Physician Certification (PCS)"`, `"status": "na"` and
+  `"pcs": { "ok": true|false, "issues": ["Per HFS 2270 rules, ..."], "checkedAt": "<ISO time>" }`.
+  It is not a check of the report: leave it out of the pass/fix lists and the counts. Show it
+  as a box of its own after Passed: red with the issues, one per line, when there are any
+  ("N to change"); green with "nothing to change" when there are none. In the list of runs,
+  a small red chip "PCS ! N" when there are issues. A run with no such entry had no PCS read.
+  No database change is needed.
 - **Added 2026-12-08: acknowledged cards.** An entry may also carry `"ack": true` (its `key`
   is `ack1`, `ack2`…, its `label` "Acknowledged by the crew", its `status` `"na"`). It is a
   question the AI raised that the crew closed with the Acknowledge button; `reason` holds what

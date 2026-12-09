@@ -22,6 +22,22 @@ import { randomUUID } from 'node:crypto';
 const here = dirname(fileURLToPath(import.meta.url));
 const publicDir = join(here, 'public');
 
+// A Physician Certification (HFS 2270, the ambulance side) as the website's reader gives it: filled in right but for the
+// date signed, made out to JOHN ROE, ordered BLS with item 9. An ongoing order, so that its dates hold whatever day the tests run.
+function pcsPlain() {
+  const day = (n) => { const d = new Date(Date.now() + n * 86400000); return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`; };
+  const R = { _form_page: 'ambulance', _form_revision: 'R-08-24', _anchors_missing: '', _checkbox_count: '62',
+    patient_name: 'JOHN ROE', date_of_birth: '03/14/1952', mbi_number: '1EG4-TE5-MK73', medicaid_rin: 'BLANK', commercial_carrier: 'BLANK', policy_number: 'BLANK', insured_id: 'BLANK', medical_condition: 'CVA with left-sided weakness, bed confined, on 2 L oxygen',
+    closest_facility_why_not: 'BLANK', service_unavailable_what: 'BLANK', originating_facility_name: 'Mercy General', destination_name: 'Sunny Acres', _orig_has_address: 'YES', _orig_street: '100 Main St', _orig_city: 'Effingham', _dest_has_address: 'YES', _dest_street: '5 Oak Ln', _dest_city: 'Altamont',
+    mn_11_clinical_observation: 'BLANK', mn_12_unable_to_sit: 'BLANK', mn_13_stairs: 'three steps at the door', single_trip_date: 'BLANK', ongoing_start_date: day(-10), ongoing_expiration_date: day(20), has_physician_signature: 'YES', date_signed: 'BLANK',
+    ordering_physician_name: 'Dr. Amy Lee', phone_number: '217-555-0100', completing_individual_name: 'Amy Lee', completer_type_any_checked: 'CHECKED' };
+  const on = ['transport_type_bls', 'reason_return_snf', 'closest_facility_yes', '_drg_no', '_pps_no', '_transfer_no', 'mn_1_bed_confined', 'mn_3_oxygen', 'mn_8_supervision', 'mn_8_dementia', 'mn_9_monitoring', '_mn_13_cb', 'trip_type_ongoing', '_ct_md'];
+  for (const k of ['transport_type_bls', 'transport_type_als', 'transport_type_sct', 'reason_appointment', 'reason_direct_admit', 'reason_initial_snf', 'reason_return_home', 'reason_return_snf', 'reason_return_er', 'closest_facility_yes', 'closest_facility_no', '_drg_yes', '_drg_no', '_pps_yes', '_pps_no', '_transfer_yes', '_transfer_no', '_services', '_inter_patient', '_inter_insurance',
+    'mn_1_bed_confined', 'mn_2_isolation', 'mn_3_oxygen', 'mn_4_ventilation', 'mn_5_suctioning', 'mn_6_iv_fluids', '_mn_7_header', 'mn_7_chemical_restraints', 'mn_7_physical_restraints', 'mn_8_supervision', 'mn_8_elopement', 'mn_8_danger', 'mn_8_dementia', 'mn_9_monitoring', 'mn_10_handling', '_mn10_decubitus', '_mn10_contractures', '_mn_11_cb', '_mn_12_cb', '_mn_13_cb',
+    'trip_type_single', 'trip_type_ongoing', '_ct_md', '_ct_pa', '_ct_cns', '_ct_rn', '_ct_np', '_ct_dp', '_ct_ltc', '_ct_lpn', '_ct_lvn', '_ct_sw', '_ct_cw']) R[k] = on.includes(k) ? 'CHECKED' : 'UNCHECKED';
+  return R;
+}
+
 export function parseAddress(addr) {
   const out = [];
   const re = /\['([^']*)'\]|[^.[\]]+/g;
@@ -589,6 +605,7 @@ export function createMockEso() {
           const ok = Array.isArray(b.pages) && b.pages.length && b.pages.every(p => /^data:(image\/jpeg|application\/pdf);base64,/.test(p));
           return ok && plain ? send(200, { ok: true, kind: b.kind, data: given || plain }) : send(400, { error: 'no pages' });
         }
+        if (b.phase === 'pcs') return send(200, { ok: true, judge: Object.fromEntries((b.want || []).map(k => [k, (control.pcsJudge && control.pcsJudge[k]) || { ok: true, why: '' }])) }); // the checks of a PCS that are a judgment
         if (!b.summary) return send(400, { error: 'summary is required' });
         if (b.phase === 'analyze') return send(200, { ok: true, questions: control.aiQuestions || [{ id: 'q1', question: 'Where was the patient when you arrived?', quickAnswers: ['In bed', 'In a chair', 'On the floor'] }, { id: 'q2', question: 'Who signed, and if not the patient, why?', quickAnswers: ['Patient signed', 'Family signed', 'Unable to sign: altered'] }] });
         if (b.phase === 'review') return send(200, { ok: true, fixes: control.aiFixes || [
@@ -610,7 +627,7 @@ export function createMockEso() {
         if (control.aiDown) return send(500, { error: 'Google Cloud Document AI credentials not configured' });
         if (!/^data:(image\/jpeg|application\/pdf);base64,/.test(b.imageUrl || '')) return send(400, { error: 'imageUrl or storagePath required' });
         return send(200, { success: true, data: control.pcsRead || { is_complete: false, errors: ['Date Signed is blank.'], warnings: ['BLS transport with #9 Specialized Monitoring — verify this type of monitoring is within BLS protocol for your region.'], patient_name: 'JOHN ROE', transport_type: 'BLS',
-          medical_necessity_reasons: ['Bed confined', 'Oxygen', 'Dementia/Alzheimers', 'Stairs/lifting: three steps at the door'], medical_necessity_summary: 'Patient bed confined, oxygen.', has_physician_signature: true, ordering_physician_name: 'Dr. Lee', originating_facility: 'Mercy General', destination_facility: 'Sunny Acres', _raw_reading: {} } });
+          medical_necessity_reasons: ['Bed confined', 'Oxygen', 'Dementia/Alzheimers', 'Stairs/lifting: three steps at the door'], medical_necessity_summary: 'Patient bed confined, oxygen.', has_physician_signature: true, ordering_physician_name: 'Dr. Lee', originating_facility: 'Mercy General', destination_facility: 'Sunny Acres', _raw_reading: { ...pcsPlain(), ...(control.pcsReading || {}) } } });
       }
       if (path === '/__fn_pcs') return send(200, control.pcsCalls || []);
       if (path === '/__db_seed' && req.method === 'POST') { const b = JSON.parse(body || '{}'); dbTables[b.table] = b.rows || []; return send(200, { ok: true }); }

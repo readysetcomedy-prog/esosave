@@ -137,6 +137,15 @@ to bad signal or a hung page.
     when better documentation could change an audit score under 80%; NO otherwise, whether the
     audit score is good or bad. Under a NO it says that incorrect data still has to go back to
     the crew to be corrected; what the AI doubts is in the checklist for a biller to look at.
+  - **Physician Certification checks (0.16.0).** A PCS (HFS 2270) is checked as soon as it is
+    attached, against the agency's own list of checks. The crew is told either "Good enough"
+    or exactly what has to be changed, each line starting "Per HFS 2270 rules, ...". It is
+    checked again only when a corrected one is attached in its place. **Management → PCS
+    checks (HFS 2270)** has a tick box for every check (the right form, patient information,
+    transport information, medical necessity, certification and signature, against the run);
+    untick one and it is no longer looked at, on every tablet. Three of them are the AI's
+    judgment of the wording and are off until ticked. The billers get the result with the
+    report's check: what was to change, or that nothing was.
   - **Times that do not fit (0.15.99).** "How long it has been going on", the onset time and
     the last known well time are checked against each other by arithmetic, not by the AI.
     Where they do not fit (30 hours beside an onset 20 minutes before the call), the crew

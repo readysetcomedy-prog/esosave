@@ -4186,6 +4186,8 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   await app((n) => { window.app.edit('incident', 'incident.response.incidentNumber', n, 'string'); return window.app.flush(); }, inc + '-B');
   await waitFor(async () => (await T.record(id)).tree.incident?.response?.incidentNumber === inc + '-B', { label: 'the number, corrected on ESO' });
   assert.deepEqual((await calls()).map(c => c.phase), ['review'], 'none of that asked the AI anything');
+  // a Physician Certification read when it was attached (here the wrong side of the form): how it was last checked goes to the billers
+  await T.setStorage({ qpcrAtt: { ...((await T.storage()).qpcrAtt || {}), [id]: [{ id: 'pcs-1', type: 'Physician Certification', n: 1, at: Date.now(), sent: true, pcs: { at: Date.now(), reading: { _form_page: 'medicar', _checkbox_count: '47', _anchors_missing: '' }, judge: {}, says: '' } }] } });
   await click(W + '[data-ai=gen]');
   const box = () => app(() => document.querySelector('narrative-entry-shelf35ai textarea.input').value);
   await waitFor(async () => /^D: Stand-in sentence\.\n\nA: In bed \/ Corrected on the PCR: Priority is now Emergent \/ ACKNOWLEDGED BY THE CREW: Report given to the nurse in room four\.\n\nC: /.test(await box()), { label: 'typed into ESO\'s narrative box', timeout: 40000 });
@@ -4193,7 +4195,9 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   assert.match(wrote.summary, /On the way to the scene: Response delayed by a train\./, 'the note changed after the check is in what the narrative is written from');
   assert.ok(!wrote.summary.includes('ZZTOPSON'));
   const row = await waitFor(async () => (await table('esosave_run_checks'))[0] || null, { label: 'the billers\' copy' });
-  assert.deepEqual([row.run_number, row.call_log_entry_id, row.checks.length, row.sent_to_eso, row.checked_by], [inc + '-B', 'cl-new', 15, true, 'GASTON, MICHAEL'], 'the run is in ESO already, and the row is under the number the run has now');
+  assert.deepEqual([row.run_number, row.call_log_entry_id, row.checks.length, row.sent_to_eso, row.checked_by], [inc + '-B', 'cl-new', 16, true, 'GASTON, MICHAEL'], 'the run is in ESO already, and the row is under the number the run has now');
+  { const p = row.checks.find(c => c.key === 'pcs');
+    assert.deepEqual([p.status, p.label, p.reason, p.pcs.ok, p.pcs.issues], ['na', 'Physician Certification (PCS)', '1 thing to change, as it was last checked', false, ['Per HFS 2270 rules, the Ambulance side of the form (page 1) is the one to be completed for an ambulance: this is the Medicar/Service Car side.']], 'the PCS as it was last checked, with the list'); }
   { const sc = row.checks.find(c => c.key === 'scores');
     assert.deepEqual([sc.status, sc.scores.quality.score, sc.scores.audit.score, sc.scores.audit.limit, sc.reason], ['na', 86, 58, 'call', 'Well documented for what it was, but the transport itself may not meet the necessity criteria.'], 'the two scores go to the billers with the list');
     assert.deepEqual([row.fix_count, row.pass_count], [1, 9], 'and are not counted as something passed or to fix'); }
@@ -4323,7 +4327,14 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   assert.ok(asked.length === 1 && /^data:image\/jpeg;base64,/.test(asked[0].imageUrl), 'the page went to the website\'s own PCS reader');
   assert.ok(!(await calls()).some(c => c.kind === 'pcs'), 'and not to the AI');
   const goes = 'this goes in as the ambulance necessity, and to ESO as the Justification for Transfer: Bed confined, Oxygen, Stairs/lifting, One-on-one supervision: dementia/Alzheimer\'s; Stairs/lifting: three steps at the door';
-  assert.deepEqual(held.wrong, ['This call is marked as "911 call", which is not a transfer, and a PCS goes with a transfer. If the kind of call is marked wrong, change it on the first tab.', 'It is made out to JOHN ROE, not the patient on this form.', 'Date Signed is blank.', 'Check: BLS transport with #9 Specialized Monitoring — verify this type of monitoring is within BLS protocol for your region.'], 'marked wrong is said first, then what the website\'s rules find wrong with the form');
+  // what is to change on it comes from the agency's own list of HFS 2270 checks (Management), each said as the form's rule; a check
+  // that is off by default (BLS with item 9) is not said
+  const SIGNED = 'Per HFS 2270 rules, the date signed is mandatory: it is blank.', WHO = 'Per HFS 2270 rules, the PCS has to be for the patient transported: it is made out to JOHN ROE, not the patient on this run.';
+  assert.deepEqual(held.wrong.slice(0, 3), ['This call is marked as "911 call", which is not a transfer, and a PCS goes with a transfer. If the kind of call is marked wrong, change it on the first tab.', SIGNED, WHO], 'marked wrong is said first, then what the checks that are on find to change');
+  assert.ok(held.wrong.length === 4 && /^Per HFS 2270 rules, the date of birth has to be the patient's: it has 03\/14\/1952, and the run has \d\d\/\d\d\/\d{4}\.$/.test(held.wrong[3]), 'against the run: ' + held.wrong[3]);
+  assert.match(await tw('[data-aidoc] [data-aiagain]'), /^Have it corrected, then tap Physician Certification again and choose Replace it: the new one is checked\. This one is not checked again\.$/);
+  assert.ok(!(await twHas('[data-aidoc] [data-aigood]')), 'not said to be good enough');
+  { const kept = ((await T.storage()).qpcrAtt[id] || [])[0].pcs; assert.deepEqual([kept.reading.date_signed, kept.reading._form_page, kept.reading.patient_name], ['BLANK', 'ambulance', 'JOHN ROE'], 'what was read is kept with the paper'); }
   assert.deepEqual([held.put, held.not], [[], ['Once the call is marked as a transfer, ' + goes]], 'nothing put in yet, and what will be');
   assert.match(await tw('[data-aidoc] [data-ainot]'), /^Not put in yet/);
   // a paper is tapped to see it large
@@ -4337,7 +4348,8 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   assert.deepEqual(had.filter(k => !d1.ans.necessity.p.includes(k)), [], 'what the medic had picked stays');
   const pcs = await waitFor(async () => { const r = await report('Physician Certification'); return r && r.put.length ? r : null; }, { label: 'the report, now put in' });
   assert.match(pcs.put[0], /^Ambulance necessity, from the PCS: Bed confined, Oxygen, Stairs\/lifting, /); assert.match(pcs.put[1], /^Justification for Transfer \(goes to ESO with Send\): /);
-  assert.deepEqual([pcs.wrong.length, pcs.wrong[0], pcs.not], [3, 'It is made out to JOHN ROE, not the patient on this form.', []], 'what is wrong with the form stays; the call is no longer marked wrong');
+  assert.deepEqual([pcs.wrong.length, pcs.wrong[0], pcs.wrong[1], pcs.not], [3, SIGNED, WHO, []], 'what is to change on the form stays; the call is no longer marked wrong');
+  assert.equal((await fetch(T.base + '/__fn_pcs').then(r => r.json())).length, 1, 'read once: showing it again does not read it again');
   // ---- the facesheet: the patient, put in (not asked)
   await attach('Facesheet');
   const fsr = await waitFor(() => report('Facesheet'), { label: 'the facesheet, read' });
@@ -4358,6 +4370,53 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   assert.ok(st.not.includes('a set of vitals with no printed time'), 'said, not guessed');
   // the reports stay with the draft, and what the paperwork says is in what the narrative is written from
   assert.deepEqual(d3.ai.docs.map(x => [x.type, x.busy]), [['Physician Certification', false], ['Facesheet', false], ['Monitor Printout', false]]);
+  // ---- Management (the owner): a tick box for each check. Unticked, that check is no longer made, on a paper already read too,
+  // and without reading it again; with nothing left to change the crew is told it is good enough
+  await twClick('[data-qact=unatt]'); await waitFor(() => twHas('[data-qact=close]'), { label: 'the form' }); await twClick('[data-qact=close]');
+  const sh = (fn, arg) => shEval(fn, arg), box = (k) => sh((x) => { const c = document.getElementById('esosave-host').shadowRoot.querySelector(`.mgmt [data-pcscheck="${x}"]`); return c ? c.checked : null; }, k);
+  const tick = (k, on) => sh(([x, v]) => { const c = document.getElementById('esosave-host').shadowRoot.querySelector(`.mgmt [data-pcscheck="${x}"]`); c.checked = v; c.dispatchEvent(new Event('change', { bubbles: true })); }, [k, on]);
+  await sh(() => { const r = document.getElementById('esosave-host').shadowRoot; if (!r.querySelector('.mgmt [data-pcschecks]')) r.querySelector('.panel [data-act=management]').click(); });
+  await waitFor(async () => (await box('dateSigned')) != null, { label: 'the PCS checks in Management' });
+  assert.deepEqual([await box('dateSigned'), await box('runName'), await box('readable'), await box('revision'), await box('blsMonitor'), await box('fits')], [true, true, true, false, false, false], 'each check has its box: most are on, the ones that are a matter of opinion are off until the owner ticks them');
+  assert.ok((await sh(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.mgmt [data-pcscheck]').length)) >= 40, 'the whole list');
+  for (const k of ['dateSigned', 'runName', 'runDob']) { await tick(k, false); await waitFor(async () => (((await T.storage()).settings || {}).pcsChecks || {})[k] === false, { label: k + ' off' }); }
+  await tick('fits', true); await waitFor(async () => (((await T.storage()).settings || {}).pcsChecks || {}).fits === true, { label: 'one of the AI\'s own checks, on' });
+  await waitFor(async () => { const a = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__'); return a && a.settings.pcsChecks && a.settings.pcsChecks.runDob === false && a.settings.pcsChecks.dateSigned === false; }, { label: 'the agency\'s list, for every tablet' });
+  await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-act=runs]').click());
+  await openRunCard(id); await runClick(id, 'quick');
+  await waitFor(() => twHas('.qhead [data-qact=att]'), { label: 'the form again' }); await twClick('.qhead [data-qact=att]');
+  const good = await waitFor(async () => { const r = await report('Physician Certification'); return r && !r.wrong.length ? r : null; }, { label: 'nothing to change now' });
+  assert.equal(await tw('[data-aidoc] [data-aigood]'), '✓ Good enough: nothing to change by the checks that are on.');
+  assert.ok(good.put.length === 2 && !(await twHas('[data-aidoc] [data-aiagain]')), 'what it put in stays said');
+  assert.equal((await fetch(T.base + '/__fn_pcs').then(r => r.json())).length, 1, 'and the paper was not read again for it');
+  // a check that is the AI's judgment is asked of the AI only once it is ticked, when a PCS is read, and only that check: it is
+  // given the condition, the items ticked and the two places as written, never who the patient is
+  assert.ok(!(await calls()).some(c => c.phase === 'pcs'), 'not asked while its box was off');
+  await T.control({ pcsJudge: { fits: { ok: false, why: 'Bed confined is checked, and the condition written is an ankle sprain.' } } });
+  if (!(await twHas('.bub.on[data-attfrom=file]'))) { await twClick('[data-attfrom=file]'); await waitFor(() => twHas('.bub.on[data-attfrom=file]'), { label: 'from a file' }); }
+  // the corrected paper goes in its place (Replace it): the new one is read and checked, and the old one's report goes with it
+  await twClick('[data-atttype="Physician Certification"]'); await waitFor(() => twHas('[data-attask=replace]'), { label: 'replace it, or keep both' });
+  { const [chooser] = await Promise.all([T.page.waitForEvent('filechooser'), twClick('[data-attask=replace]')]); await chooser.setFiles([{ name: 'page.png', mimeType: 'image/png', buffer: png }]); }
+  const FITS = 'Per HFS 2270 rules, what is checked under medical necessity has to be supported by the patient\'s medical condition: Bed confined is checked, and the condition written is an ankle sprain.';
+  await waitFor(async () => { const r = await report('Physician Certification'); return r && r.wrong.length === 1 && r.wrong[0] === FITS; }, { label: 'the new PCS, read and checked' });
+  assert.equal(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-aidoc] .qt')).filter(x => x.textContent.startsWith('Physician Certification:')).length), 1, 'one report: the replaced paper\'s is gone');
+  assert.equal((await fetch(T.base + '/__fn_pcs').then(r => r.json())).length, 2, 'a new paper is read; the one before it was read once');
+  { const asked = (await calls()).filter(c => c.phase === 'pcs');
+    assert.deepEqual([asked.length, asked[0].want, Object.keys(asked[0].facts).sort()], [1, ['fits'], ['condition', 'destination', 'origin', 'reasons']], 'asked once, for the one check that is on');
+    assert.ok(!/ROE|JOHN|1952/.test(JSON.stringify(asked[0])), 'nothing that names the patient'); }
+  await T.control({ pcsJudge: null });
+  // ticked again: the check is made again
+  await twClick('[data-qact=unatt]'); await waitFor(() => twHas('[data-qact=close]'), { label: 'the form' }); await twClick('[data-qact=close]');
+  await sh(() => { const r = document.getElementById('esosave-host').shadowRoot; if (!r.querySelector('.mgmt [data-pcschecks]')) r.querySelector('.panel [data-act=management]').click(); });
+  await waitFor(async () => (await box('dateSigned')) === false, { label: 'Management again' });
+  for (const k of ['dateSigned', 'runName', 'runDob']) { await tick(k, true); await waitFor(async () => (((await T.storage()).settings || {}).pcsChecks || {})[k] === true, { label: k + ' on' }); }
+  await tick('fits', false); await waitFor(async () => (((await T.storage()).settings || {}).pcsChecks || {}).fits === false, { label: 'the AI\'s check, off again' });
+  await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-act=runs]').click());
+  await openRunCard(id); await runClick(id, 'quick');
+  await waitFor(() => twHas('.qhead [data-qact=att]'), { label: 'the form again' }); await twClick('.qhead [data-qact=att]');
+  // (the facesheet has since put its own date of birth on the form, the one the PCS has: that line is gone by itself)
+  await waitFor(async () => { const r = await report('Physician Certification'); return r && r.wrong.length === 2 && r.wrong[0] === SIGNED && r.wrong[1] === WHO; }, { label: 'checked for again' });
+  if (!(await twHas('.bub.on[data-attfrom=file]'))) { await twClick('[data-attfrom=file]'); await waitFor(() => twHas('.bub.on[data-attfrom=file]'), { label: 'from a file' }); }
   // ---- it could not be read: said, the paper is still attached
   await T.control({ aiDown: true });
   await attach('Other'); await attach('Monitor Printout');

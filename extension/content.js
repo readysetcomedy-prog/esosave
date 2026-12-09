@@ -77,7 +77,7 @@
   // ones, the lock list, the template locks and the managers.
   const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'wasteForm', 'quickVitals', 'vitalCopySkip', 'facilitySending', 'facilityDestination', 'signature'];
   const DEFAULT_LOCKS = ['purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff'];
-  const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features']; // always the agency's: never a person's, never a Settings switch
+  const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features', 'pcsChecks']; // always the agency's: never a person's, never a Settings switch
   const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k) && k !== 'signature') : DEFAULT_LOCKS.slice();
   const isLocked = (k) => locksIn(settings).includes(k);
   // The open settings follow the ESO login: one row per login in the agency's table, written when
@@ -719,7 +719,7 @@
     const tlIn = panel.querySelector('.mgmt [data-tlq]');
     if (tlIn) tlIn.addEventListener('input', () => { tlq = tlIn.value; const box = panel.querySelector('.mgmt .tlbody'); if (box) { box.innerHTML = templateLocksBody(); wireTl(); } });
     panel.querySelectorAll('.mgmt [data-act], .mgmt [data-slock], .mgmt [data-feature]').forEach(el => el.addEventListener('click', onManagement));
-    panel.querySelectorAll('.mgmt [data-perm]').forEach(el => el.addEventListener('change', onManagement));
+    panel.querySelectorAll('.mgmt [data-perm], .mgmt [data-pcscheck]').forEach(el => el.addEventListener('change', onManagement));
     panel.querySelectorAll('[data-act]').forEach(el => { if (!el.closest('.mgmt')) el.addEventListener('click', onPanelAction); });
   }
   // ---- the waste form (the owner's design, 2026-12-07): ESO's Controlled Substances form (Signatures tab) gets a "Send to
@@ -1168,7 +1168,7 @@
   let agencyQueue = Promise.resolve();
   function pushAgency(keys) { const run = () => pushAgencyNow(keys); agencyQueue = agencyQueue.then(run, run); return agencyQueue; }
   async function pushAgencyNow(keys) {
-    const allowed = (k) => isAdmin() || (k === 'managers' || k === 'features' ? false : k === 'tplLocks' ? can('lockTemplates') : can('lockSettings'));
+    const allowed = (k) => isAdmin() || (k === 'managers' || k === 'features' || k === 'pcsChecks' ? false : k === 'tplLocks' ? can('lockTemplates') : can('lockSettings'));
     const want = (keys || AGENCY_ONLY.concat(locksIn(settings))).filter(allowed);
     if (!want.length) return;
     try {
@@ -1244,6 +1244,9 @@
           return `<div class="slk"><span><b>${esc(name)}</b> <span class="muted">· ${esc(what)}</span></span><button class="a ${F[k] === true ? '' : 'sec'}" data-feature="${k}">${F[k] === true ? 'On for everyone' : 'Off for the crews'}</button></div>
             <div class="featppl" data-fk="${k}" style="margin:2px 0 12px 12px">${ppl.map(([pid, x]) => `<div class="slk" data-fpid="${esc(pid)}"><span>${esc(x.name || pid)} <span class="muted">· ${x.on ? 'on for them' : 'off for them'}, whatever it is for everyone</span></span><button class="a sec" data-act="feat-clear">Remove</button></div>`).join('')}
             ${all.length ? `<div class="mgradd"><select data-featsel><option value="">A person by name…</option>${all.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button class="a" data-act="feat-on">On for them</button><button class="a sec" data-act="feat-off">Off for them</button></div>` : ''}</div>`; }).join('') + '</div>');
+      // which checks a Physician Certification is put through: the agency's own list, changed here for every tablet at once
+      parts.push(`<div class="msec" data-pcschecks><div class="mh">PCS checks (HFS 2270)</div><div class="muted">What a Physician Certification is checked for when it is attached. Ticked, the crew is told to have it changed ("Per HFS 2270 rules, …") and the billers see it; unticked, it is not looked at. A change here reaches every tablet. The three marked as the AI's judgment are its opinion of the wording, not a reading of the form.</div>` +
+        PCS_GROUPS.map(([g, title]) => { const cs = PCS_CHECKS.filter(c => c[1] === g); return fold('m:pcs:' + g, `${esc(title)}<span class="cnt">${cs.filter(c => pcsOn(c[0])).length} of ${cs.length} checked</span>`, cs.map(c => `<label class="s"><input type="checkbox" data-pcscheck="${c[0]}" ${pcsOn(c[0]) ? 'checked' : ''}> ${esc(c[3])}</label>`).join(''), true); }).join('') + '</div>');
     } else parts.push(locked('New features'));
     if (can('lockSettings')) {
       parts.push(`<div class="msec"><div class="mh">Settings locks</div><div class="muted">A locked setting is the agency's: its value goes to every tablet and nobody else can change it. An open one is each person's own. Locking takes the value this tablet has now; set it in Settings first.</div>` +
@@ -1305,6 +1308,10 @@
         if (!isAdmin()) return;
         const id = el.closest('[data-mgr]').dataset.mgr; const m = { ...managers() }; const x = { ...(m[id] || { name: id }) }; x.perms = { ...(x.perms || {}), [el.dataset.perm]: !!el.checked }; m[id] = x; settings.managers = m;
         await saveAgency(['managers']);
+      } else if (el.dataset.pcscheck) {
+        if (!isAdmin()) return;
+        settings.pcsChecks = { ...(settings.pcsChecks && typeof settings.pcsChecks === 'object' ? settings.pcsChecks : {}), [el.dataset.pcscheck]: !!el.checked };
+        await saveAgency(['pcsChecks']);
       } else if (act === 'feat-on' || act === 'feat-off' || act === 'feat-clear') {
         if (!isAdmin()) return;
         const box = el.closest('[data-fk]'), k = box.dataset.fk, cur = (settings.features && typeof settings.features === 'object') ? settings.features : {};
@@ -6099,6 +6106,8 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.16.0: a Physician Certification is checked against the agency's own list of HFS 2270 checks (Management), read once,
+  // and its result goes to the billers. See `PCS_CHECKS`, `pcsCheck`.)
   // ---- (0.15.99: how long, the onset and the last known well are checked against each other by arithmetic, here; the narrative
   // never carries both sides of a conflict.)
   // ---- (0.15.98: the Quick PCR shows the onset and the last known well in one box, with Same as onset and the number pad.)
@@ -6130,9 +6139,10 @@
       // the run's number as it is NOW: it can be corrected between the check and the narrative (the check itself says to, when the
       // number is not in the call log), and the billers' row has to go under the corrected one (the owner, 2026-12-08)
       get run() { return st.run; }, // kept current by `validate` and `summary`, which ask the page for it each time (the list of runs here can lag behind ESO)
-      summary: async () => { const r = await pageAsk('runModels', { recordId: st.recordId }, 120000); if (!r || !r.ok) throw new Error((r && r.error) || 'the run could not be read'); if (r.incidentNumber) st.run = r.incidentNumber; st.timeFixes = aiTimeFacts(r, st.recordId).fixes; const k = 'qpcr:' + st.recordId, d = (await sget(k))[k], nec = d && Array.isArray(d.facts) ? d.facts.find(f => f && f.q === 'Ambulance necessity' && f.a) : null; return aiRunSummary(r, st.recordId, aiNotesList(st), st.ai.docs, nec ? nec.a : ''); },
+      summary: async () => { const r = await pageAsk('runModels', { recordId: st.recordId }, 120000); if (!r || !r.ok) throw new Error((r && r.error) || 'the run could not be read'); if (r.incidentNumber) st.run = r.incidentNumber; st.timeFixes = aiTimeFacts(r, st.recordId).fixes; st.pcsCtx = pcsCtxRun(r, st.recordId); const k = 'qpcr:' + st.recordId, d = (await sget(k))[k], nec = d && Array.isArray(d.facts) ? d.facts.find(f => f && f.q === 'Ambulance necessity' && f.a) : null; return aiRunSummary(r, st.recordId, aiNotesList(st), st.ai.docs, nec ? nec.a : ''); },
       validate: async () => { const r = await pageAsk('valIssues', { recordId: st.recordId, fresh: true }, 20000); if (r && r.incidentNumber) st.run = r.incidentNumber; if (!r || !Array.isArray(r.issues)) return ['ESO\'s validation could not be read: open the run\'s tabs once, then check again']; return wantLines(r.issues.filter(i => i.err && i.ref !== 'CHIEFNARRATIVE')); },
       narrative: () => { const t = aiEsoBox(); return t ? t.value : ''; }, setNarrative: (t) => { const el = aiEsoBox(); if (!el) return false; const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(el, t); for (const ev of ['input', 'change']) el.dispatchEvent(new Event(ev, { bubbles: true })); return true; },
+      pcsCtx: () => st.pcsCtx || {}, // what the run says, for the PCS checks that are against the run
       localFixes: () => st.timeFixes || [], // what the arithmetic found (see `aiTimeFacts`): cards of their own, ahead of the AI's
       left: () => (aiEsoVal && aiEsoVal.recordId === st.recordId ? aiEsoVal.left : null), sawLeft: (n) => { aiEsoVal = { recordId: st.recordId, left: n, at: Date.now() }; }, stamp: () => runStamp(st.recordId),
       transfer: () => null, sent: true, draw: () => aiEsoDraw() };
@@ -6316,7 +6326,7 @@
         ${link ? `<div class="muted" data-ailink style="margin-top:6px">Picking one changes <b>${esc(link.f.n)}</b> on the PCR in ESO, and is used in the narrative.</div>` : ''}
         <textarea data-aitext placeholder="Or in your own words…" style="width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;margin-top:8px;min-height:52px;display:block">${esc(x.t || '')}</textarea>${aiMicHtml('q:' + q.id)}
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px"><button type="button" class="tb ${x.ack ? 'pri' : 'sec'}" data-aiack>${x.ack ? '✓ Acknowledged' : 'Acknowledge'}</button>${x.ack ? `<span class="muted" data-aiacknote style="${aiDone(q, x) ? '' : 'color:#b91c1c;font-weight:700'}">${!aiDone(q, x) ? 'Two things in the run do not agree: say in a few words why it is right as it is.' : norm(x.t || '') || (x.p || []).length ? 'What you answered goes in the narrative.' : 'With nothing written, the narrative says nothing of this.'}</span>` : ''}</div></div>`; }).join('');
-    const list = cs.length ? `${ai.final ? aiScoresHtml(ai.scores) : ''}<div data-aicheck style="border:2px solid ${fix ? '#dc2626' : '#16a34a'};border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fff"><div style="font-weight:700;margin-bottom:6px">${ai.final ? 'The check, with the narrative' : 'The check'} <span class="muted" style="font-weight:400">${fix ? `${fix} to fix` : 'nothing to fix'} · ${hhmm(ai.checkedAt)}${ai.final ? ' · this is what the billers see' : ''}</span></div>${cs.filter(c => c.key !== 'scores' && c.key !== 'conflicts').map(c => `<div class="fact" data-aic="${esc(c.key)}" data-status="${esc(c.status)}"><span><b style="color:${mark[c.status][1]}">${mark[c.status][0]} ${esc(c.label)}</b>${c.reason ? `: ${esc(c.reason)}` : ''}</span></div>`).join('')}</div>` : '';
+    const list = cs.length ? `${ai.final ? aiScoresHtml(ai.scores) : ''}<div data-aicheck style="border:2px solid ${fix ? '#dc2626' : '#16a34a'};border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fff"><div style="font-weight:700;margin-bottom:6px">${ai.final ? 'The check, with the narrative' : 'The check'} <span class="muted" style="font-weight:400">${fix ? `${fix} to fix` : 'nothing to fix'} · ${hhmm(ai.checkedAt)}${ai.final ? ' · this is what the billers see' : ''}</span></div>${cs.filter(c => c.key !== 'scores' && c.key !== 'conflicts' && c.key !== 'pcs').map(c => `<div class="fact" data-aic="${esc(c.key)}" data-status="${esc(c.status)}"><span><b style="color:${mark[c.status][1]}">${mark[c.status][0]} ${esc(c.label)}</b>${c.reason ? `: ${esc(c.reason)}` : ''}</span></div>`).join('')}</div>` : '';
     // Possible conflicts, in a box of their own under the list (the owner, 2026-12-09: "separate the possible conflicts from the
     // score altogether", so a biller sees whether each is a true conflict before judging the report, and tells him of the ones
     // that are not, so the AI can be kept from naming them). They are not in the scores and not in what is to fix.
@@ -6395,10 +6405,172 @@
     }
   }
   // what a paper's report says now: a PCS's lines follow the kind of call as it is changed
+  // ---- The Physician Certification (HFS 2270, R-08-24) checked against the agency's own list (the owner, 2026-12-09). The website's
+  // reader (validate-pcs) reads the page; what is wrong with it is decided HERE, by the checks ticked under Management, so a check
+  // is turned on or off for every tablet without a new version. Each thing to change is said as "Per HFS 2270 rules, …", so the
+  // crew knows it is the form's own requirement. The reading is kept with the attachment (`doc.pcs`): it is read once, when the
+  // paper is attached, and again only when another is attached in its place; the checks themselves cost nothing and are worked
+  // out afresh whenever they are shown (so one against the run follows the run). [id, group, on to start with, what it checks]
+  const PCS_GROUPS = [['form', 'The right form'], ['patient', 'Patient information'], ['transport', 'Transport information'], ['necessity', 'Medical necessity'], ['cert', 'Certification and signature'], ['run', 'Against the run']];
+  const PCS_CHECKS = [
+    ['ambulancePage', 'form', true, 'It is the Ambulance page, not the Medicar/Service Car page'],
+    ['readable', 'form', true, 'The page could be read: its headings and its boxes were found'],
+    ['revision', 'form', false, 'It is the current revision of the form (R-08-24)'],
+    ['name', 'patient', true, 'Patient name, first and last'],
+    ['dob', 'patient', true, 'Date of birth, and not in the future'],
+    ['insurance', 'patient', true, 'At least one insurance identifier: MBI, Medicaid RIN, or a commercial carrier with its policy number'],
+    ['condition', 'patient', true, '"Patient\'s medical condition supporting transport" is filled in'],
+    ['conditionReal', 'patient', false, 'That condition is an actual medical condition, not "discharge" or "transport" (the AI\'s judgment)'],
+    ['type', 'transport', true, 'Type is checked: BLS, ALS or SCT'],
+    ['typeOne', 'transport', true, 'Only one type is checked'],
+    ['reason', 'transport', true, 'A reason is checked (Appointment, Direct Admit, Initial Admit to SNF, Return to Home, Return to SNF, Return after ER Visit)'],
+    ['closest', 'transport', true, '"Closest appropriate facility" is answered Yes or No'],
+    ['closestWhy', 'transport', true, 'If No, the reason is written in'],
+    ['unavailable', 'transport', true, '"Transport for services unavailable at the originating facility" is answered Yes or No'],
+    ['unavailableWhat', 'transport', true, 'If Yes, the service is named'],
+    ['partA', 'transport', false, 'Medicare Part A: DRG and PPS are each answered'],
+    ['available', 'transport', false, 'If "services are available, but requested due to" is checked, Patient Request or Insurance Requirement is checked'],
+    ['origin', 'transport', true, 'Originating facility: name and full address'],
+    ['destination', 'transport', true, 'Destination: name and full address'],
+    ['abbrev', 'transport', false, 'Facility names are spelled out, no abbreviations (the AI\'s judgment)'],
+    ['any', 'necessity', true, 'At least one of the 13 items is checked'],
+    ['seven', 'necessity', true, 'Item 7: a sub-box and the main box are both checked'],
+    ['eight', 'necessity', true, 'Item 8: a sub-box and the main box are both checked'],
+    ['ten', 'necessity', true, 'Item 10, when checked, says where or what (ulcer location and stage, or contractures)'],
+    ['dueTo', 'necessity', true, 'Items 11, 12 and 13, when checked, have their "due to" written in'],
+    ['blsAls', 'necessity', true, 'BLS is not checked together with an item that needs ALS (advanced airway, suctioning, IV fluids, chemical restraint)'],
+    ['blsMonitor', 'necessity', false, 'BLS with item 9, specialized monitoring: ask the crew to verify'],
+    ['fits', 'necessity', false, 'What is checked fits the written medical condition (the AI\'s judgment)'],
+    ['trip', 'cert', true, 'Single trip or Ongoing transport is checked'],
+    ['tripDate', 'cert', true, 'Single trip has its date'],
+    ['ongoingDates', 'cert', true, 'Ongoing has a start date and an expiration date'],
+    ['ongoing60', 'cert', true, 'Ongoing runs no more than 60 days'],
+    ['ongoingPhysician', 'cert', true, 'Ongoing (repetitive) is signed by a physician'],
+    ['signature', 'cert', true, 'Signature of the licensed medical professional'],
+    ['dateSigned', 'cert', true, 'Date signed'],
+    ['orderingName', 'cert', true, 'Printed name of the ordering physician'],
+    ['signerName', 'cert', true, 'Printed name of the person who signed'],
+    ['title', 'cert', true, 'A title box is checked for the signer'],
+    ['phone', 'cert', false, 'Phone number of the person completing the form'],
+    ['legible', 'cert', false, 'The printed names could be read as names'],
+    ['runName', 'run', true, 'The patient\'s name matches the run'],
+    ['runDob', 'run', true, 'The date of birth matches the run'],
+    ['runDate', 'run', true, 'The trip date, or the ongoing dates, cover the date of the call'],
+    ['runType', 'run', true, 'The type (BLS, ALS, SCT) matches the level of service on the run'],
+    ['runPlaces', 'run', true, 'The originating facility and destination match the run\'s scene and destination'],
+    ['signedAfter', 'run', false, 'The date signed is not after the date of the call'],
+  ];
+  const PCS_JUDGED = ['conditionReal', 'abbrev', 'fits']; // the three that are the AI's opinion and not a reading of the form
+  const pcsOn = (id) => { const s = settings.pcsChecks && typeof settings.pcsChecks === 'object' ? settings.pcsChecks : {}, c = PCS_CHECKS.find(x => x[0] === id); return id in s ? s[id] === true : !!(c && c[2]); };
+  // a date as it is written on a form (9/15/26, 09-15-2026): midnight of that day, or null when it cannot be read as one
+  const pcsDate = (t, birth) => { const m = /(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{4}|\d{2})\b/.exec(String(t || '')); if (!m) return null; let y = Number(m[3]); const now = new Date().getFullYear();
+    if (y < 100) y += birth && 2000 + y > now ? 1900 : 2000; const d = new Date(y, Number(m[1]) - 1, Number(m[2])); return isNaN(d.getTime()) || d.getMonth() !== Number(m[1]) - 1 || d.getDate() !== Number(m[2]) ? null : d.getTime(); };
+  const pcsDay = (ms) => { const d = new Date(ms); return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`; };
+  // the words of a place's name that tell it from another (not "hospital", "center" and the like)
+  const pcsPlaceWords = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length >= 4 && !/^(hospital|hospitals|medical|center|centre|health|healthcare|care|nursing|home|rehab|rehabilitation|memorial|community|regional|clinic|facility|saint|living|senior|skilled|unit|department|emergency)$/.test(w));
+  // what is left of a reading worth keeping with the attachment (the reader's own debugging is not)
+  const pcsKeep = (r) => { const o = {}; for (const [k, v] of Object.entries(r || {})) if (!/^_(fulltext|orig_address_debug|dest_address_debug|docai)/.test(k) && typeof v === 'string' && v.length <= 300) o[k] = v; return o; };
+  // every thing to change, for the checks that are on: [{ id, text }]. `ctx` is what is known of the run (any of: last, first, dob,
+  // callDate, level, scene, dest); a check against the run is made only where both sides are known. `judge` is the AI's opinion
+  // for the three checks that need one ({ id: { ok, why } }), had when the paper was read.
+  function pcsCheck(R, ctx, judge) {
+    R = R || {}; ctx = ctx || {}; judge = Object.fromEntries(Object.entries(judge || {}).map(([k, j]) => [k, j && typeof j === 'object' ? { ...j, why: norm(j.why || '').replace(/[.\s]+$/, '') } : j])); // the reason, without its own full stop
+    const out = [], B = (k) => { const v = R[k]; return v && v !== 'BLANK' ? norm(String(v)) : ''; }, C = (k) => R[k] === 'CHECKED';
+    const add = (id, msg) => { if (pcsOn(id)) out.push({ id, text: `Per HFS 2270 rules, ${msg}` }); };
+    if (R._form_page === 'medicar') { add('ambulancePage', 'the Ambulance side of the form (page 1) is the one to be completed for an ambulance: this is the Medicar/Service Car side.'); if (pcsOn('ambulancePage')) return out; }
+    // readable: not an opinion of the picture, but whether the form was found on it: its headings, and its boxes (62 on this side)
+    if (R._checkbox_count != null) { const miss = B('_anchors_missing').split(';').map(x => x.trim()).filter(Boolean), boxes = Number(R._checkbox_count);
+      if (miss.length >= 2 || (isFinite(boxes) && boxes < 45)) { add('readable', `every field must be legible: this picture could not be read as the form (${miss.length >= 2 ? `not found on it: ${miss.join(', ')}` : `only ${boxes} of its 62 boxes were found`}). Take it again with the whole page in it, flat and in focus.`); if (pcsOn('readable')) return out; } }
+    { const rev = B('_form_revision'); if (rev && !/^R-0?8-24$/i.test(rev)) add('revision', `the current form is to be used, HFS 2270 (R-08-24): this one is (${rev}).`); }
+    // patient information
+    { const n = B('patient_name'); if (!n) add('name', 'the patient\'s name is mandatory: it is blank.'); else if (!/[\s,]/.test(n)) add('name', `the patient's first and last name are both needed: it has "${n}".`); }
+    { const d = B('date_of_birth'), ms = pcsDate(d, true); if (!d) add('dob', 'the date of birth is mandatory: it is blank.'); else if (ms != null && ms > Date.now()) add('dob', `the date of birth cannot be in the future: it has ${d}.`); }
+    if (!B('mbi_number') && !B('medicaid_rin') && !(B('commercial_carrier') && B('policy_number'))) add('insurance', 'an insurance identifier is needed (the MBI, the Medicaid RIN, or the commercial carrier with its policy number): none is filled in.');
+    if (!B('medical_condition')) add('condition', 'the patient\'s medical condition supporting transport must be completed for an ambulance: it is blank.');
+    else if (judge.conditionReal && judge.conditionReal.ok === false) add('conditionReal', `the patient's medical condition must give the reason an ambulance is needed: "${B('medical_condition')}" does not${judge.conditionReal.why ? ` (${judge.conditionReal.why})` : ''}.`);
+    // transport information
+    const types = ['bls', 'als', 'sct'].filter(t => C('transport_type_' + t)).map(t => t.toUpperCase());
+    if (!types.length) add('type', 'the type of transport must be checked (BLS, ALS or SCT): none is.');
+    if (types.length > 1) add('typeOne', `one type of transport is checked, not several: ${types.join(' and ')} are both checked.`);
+    if (!['appointment', 'direct_admit', 'initial_snf', 'return_home', 'return_snf', 'return_er'].some(r => C('reason_' + r))) add('reason', 'a reason for the transport must be checked (Appointment, Direct Admit to Hospital, Initial Admit to SNF, Return to Home, Return to SNF or Return after ER Visit): none is.');
+    if (!C('closest_facility_yes') && !C('closest_facility_no')) add('closest', '"Is this destination the closest appropriate provider/facility?" must be answered Yes or No: neither is checked.');
+    if (C('closest_facility_no') && !B('closest_facility_why_not')) add('closestWhy', 'when the destination is not the closest appropriate facility, the reason must be written in: it is blank.');
+    if ('_transfer_yes' in R || '_transfer_no' in R) {
+      if (!C('_transfer_yes') && !C('_transfer_no')) add('unavailable', '"Is this a transport to another facility for services unavailable at the originating facility?" must be answered Yes or No: neither is checked.');
+      if (C('_transfer_yes') && !B('service_unavailable_what')) add('unavailableWhat', 'when the transport is for a service unavailable at the originating facility, the service must be named: it is blank.');
+      if ((!C('_drg_yes') && !C('_drg_no')) || (!C('_pps_yes') && !C('_pps_no'))) add('partA', '"Is this patient\'s stay covered under Medicare Part A?" must be answered for both DRG and PPS.');
+      if (C('_services') && !C('_inter_patient') && !C('_inter_insurance')) add('available', 'when services are available at the originating hospital, Patient Request or Insurance Requirement must be checked: neither is.');
+    }
+    for (const [id, who, nk, has, st] of [['origin', 'originating facility', 'originating_facility_name', '_orig_has_address', '_orig_street'], ['destination', 'destination', 'destination_name', '_dest_has_address', '_dest_street']]) {
+      const name = B(nk), addr = R[has] === 'YES', street = B(st);
+      if (!name && !addr) add(id, `the ${who}'s name and address are mandatory: both are blank.`); else if (!name) add(id, `the ${who}'s name is mandatory: it is blank.`);
+      else if (!addr) add(id, `the ${who}'s address is mandatory: it is blank.`); else if (!street) add(id, `the ${who}'s street address is mandatory: only the city, state or zip is there.`);
+    }
+    if (judge.abbrev && judge.abbrev.ok === false) add('abbrev', `the facilities are to be spelled out, with no abbreviations${judge.abbrev.why ? `: ${judge.abbrev.why}` : ''}.`);
+    // medical necessity
+    const sub7 = C('mn_7_chemical_restraints') || C('mn_7_physical_restraints'), sub8 = C('mn_8_elopement') || C('mn_8_danger') || C('mn_8_dementia');
+    const due = [[11, 'Clinical Observation', '_mn_11_cb', 'mn_11_clinical_observation'], [12, 'Unable to maintain a safe sitting position', '_mn_12_cb', 'mn_12_unable_to_sit'], [13, 'Stairs / lifting', '_mn_13_cb', 'mn_13_stairs']];
+    const anyMn = ['mn_1_bed_confined', 'mn_2_isolation', 'mn_3_oxygen', 'mn_4_ventilation', 'mn_5_suctioning', 'mn_6_iv_fluids', '_mn_7_header', 'mn_8_supervision', 'mn_9_monitoring', 'mn_10_handling'].some(C) || sub7 || sub8 || due.some(d => C(d[2]) || B(d[3]));
+    if (!anyMn) add('any', 'at least one medical necessity item must be checked: none is.');
+    if (sub7 && !C('_mn_7_header')) add('seven', 'item 7: Chemical or Physical Restraints is checked, but the main box of item 7 is not.'); else if (C('_mn_7_header') && !sub7) add('seven', 'item 7 is checked, but neither Chemical Restraints nor Physical Restraint is.');
+    if (sub8 && !C('mn_8_supervision')) add('eight', 'item 8: a reason for one-on-one supervision is checked, but the main box of item 8 is not.'); else if (C('mn_8_supervision') && !sub8) add('eight', 'item 8 is checked, but none of Elopement Risk, Danger to Self or Others, or Dementia/Alzheimer\'s is.');
+    if (C('mn_10_handling') && '_mn10_decubitus' in R && !['_mn10_decubitus', '_mn10_buttocks', '_mn10_coccyx', '_mn10_hip', '_mn10_s2', '_mn10_s3', '_mn10_s4', '_mn10_contractures', '_mn10_upper', '_mn10_lower', '_mn10_hands'].some(C)) add('ten', 'item 10 (Special Handling/Positioning) is checked, but it does not say for what: the decubitus ulcer\'s location and stage, or the contractures.');
+    for (const [n, name, cb, text] of due) if (C(cb) && !B(text)) add('dueTo', `item ${n} (${name}) is checked, but its "due to" is blank.`);
+    if (C('transport_type_bls')) { for (const [k, name] of [['mn_4_ventilation', 'item 4, Ventilation/Advanced Airway Management'], ['mn_5_suctioning', 'item 5, Suctioning'], ['mn_6_iv_fluids', 'item 6, Intravenous Fluids'], ['mn_7_chemical_restraints', 'item 7, Chemical Restraints']]) if (C(k)) add('blsAls', `the type of transport has to fit what the patient needs: BLS is checked together with ${name}, which needs ALS or SCT.`);
+      if (C('mn_9_monitoring')) add('blsMonitor', 'BLS is checked together with item 9, Specialized Monitoring: verify that this monitoring is within BLS.'); }
+    if (judge.fits && judge.fits.ok === false) add('fits', `what is checked under medical necessity has to be supported by the patient's medical condition${judge.fits.why ? `: ${judge.fits.why}` : ''}.`);
+    // certification and signature
+    const single = C('trip_type_single'), ongoing = C('trip_type_ongoing'), s0 = pcsDate(B('ongoing_start_date')), s1 = pcsDate(B('ongoing_expiration_date'));
+    if (!single && !ongoing) add('trip', 'Single trip or Ongoing transport must be checked: neither is.');
+    if (single && !B('single_trip_date')) add('tripDate', 'a single trip must have its date: it is blank.');
+    if (ongoing && (!B('ongoing_start_date') || !B('ongoing_expiration_date'))) add('ongoingDates', `an ongoing transport must have its start date and its expiration date: ${!B('ongoing_start_date') && !B('ongoing_expiration_date') ? 'both are' : !B('ongoing_start_date') ? 'the start date is' : 'the expiration date is'} blank.`);
+    if (ongoing && s0 != null && s1 != null && (s1 - s0) / 86400000 > 60) add('ongoing60', `an ambulance PCS for ongoing transport is valid for no more than 60 days: this one runs ${Math.round((s1 - s0) / 86400000)} days.`);
+    if (ongoing && Object.keys(R).some(k => /^_ct_/.test(k) && R[k] === 'CHECKED') && !C('_ct_md') && !C('_ct_ltc')) add('ongoingPhysician', 'an ongoing (repetitive) transport must be signed by the patient\'s physician: the title checked for the signer is not a physician\'s.');
+    if (R.has_physician_signature !== 'YES') add('signature', 'the licensed medical professional must sign the form: the signature is missing.');
+    if (!B('date_signed')) add('dateSigned', 'the date signed is mandatory: it is blank.');
+    if (!B('ordering_physician_name')) add('orderingName', 'the printed name of the ordering physician is mandatory: it is blank.');
+    if (R.has_physician_signature === 'YES' && !B('completing_individual_name')) add('signerName', 'the person who signed must also print their name: it is blank.');
+    if (R.completer_type_any_checked !== 'CHECKED') add('title', 'the box for the title of the person completing the form must be checked: none is.');
+    if (!B('phone_number')) add('phone', 'the phone number of the person completing the form must be given: it is blank.');
+    for (const [k, who] of [['ordering_physician_name', 'ordering physician'], ['completing_individual_name', 'person who signed']]) { const v = B(k); if (v && !/[A-Za-z]{2,}[^A-Za-z]+[A-Za-z]{2,}/.test(v)) add('legible', `names are to be printed legibly: the printed name of the ${who} was read as "${v}".`); }
+    // against the run
+    { const who = B('patient_name'), mine = [ctx.last, ctx.first].map(nameKey).filter(x => x.length > 1); if (who && mine.length && !mine.every(x => nameKey(who).includes(x))) add('runName', `the PCS has to be for the patient transported: it is made out to ${who}, not the patient on this run.`); }
+    { const a = pcsDate(B('date_of_birth'), true), b = pcsDate(ctx.dob, true); if (a != null && b != null && a !== b) add('runDob', `the date of birth has to be the patient's: it has ${B('date_of_birth')}, and the run has ${pcsDay(b)}.`); }
+    if (ctx.callDate != null) { const day = pcsDate(pcsDay(ctx.callDate)), t = pcsDate(B('single_trip_date'));
+      if (single && t != null && t !== day) add('runDate', `the date of the single trip has to be the date of the transport: it has ${B('single_trip_date')}, and the call is ${pcsDay(day)}.`);
+      if (ongoing && s0 != null && s1 != null && (day < s0 || day > s1)) add('runDate', `the date of the transport has to fall within the ongoing dates: they run ${pcsDay(s0)} to ${pcsDay(s1)}, and the call is ${pcsDay(day)}.`);
+      const sg = pcsDate(B('date_signed')); if (sg != null && sg > day) add('signedAfter', `the certification is made at or just before the time of transport: it is signed ${B('date_signed')}, after the call of ${pcsDay(day)}.`); }
+    if (ctx.level && types.length === 1 && types[0] !== ctx.level) add('runType', `the type of transport checked has to be the one provided: ${types[0]} is checked, and the run's level of service is ${ctx.level}.`);
+    for (const [k, mine, who] of [['originating_facility_name', ctx.scene, 'originating facility'], ['destination_name', ctx.dest, 'destination']]) { const a = pcsPlaceWords(B(k)), b = pcsPlaceWords(mine); if (a.length && b.length && !a.some(w => b.includes(w))) add('runPlaces', `the ${who} has to be where the patient was ${who === 'destination' ? 'taken' : 'picked up'}: it has ${B(k)}, and the run has ${norm(mine)}.`); }
+    return out;
+  }
+  const pcsLevel = (name) => { const n = String(name || ''); return /advanced|\bals\b/i.test(n) ? 'ALS' : /specialty|critical|\bsct\b|\bcct\b/i.test(n) ? 'SCT' : /basic|\bbls\b/i.test(n) ? 'BLS' : ''; };
+  // what the Quick PCR knows of the run so far
+  function pcsCtxQuick() { const a = (ed && ed.quick && ed.quick.ans) || {}, lf = quickField('LEVELOFSERVICEID'), lv = lf && ed.fields[lf.a]; return { last: a.pLast, first: a.pFirst, dob: dobDone(a.dob), callDate: callDay().getTime(), level: lv ? pcsLevel(nameOf(lf.l, lv.v)) : '' }; }
+  // what the run in ESO says (`r` as `runModels` gives it)
+  function pcsCtxRun(r, recordId) {
+    const M = (r && r.models) || {}, run = (lastStatus && (lastStatus.runs || []).find(x => x.recordId === recordId)) || {}, demo = getAt(M, 'patient.demographics') || {}, fac = (facilities && facilities.items) || [];
+    const lf = (catalog && catalog.fields || []).find(f => f.a === 'incident.disposition.levelOfServiceId'), lv = getAt(M, 'incident.disposition.levelOfServiceId');
+    const place = (o) => { for (const [x, saved] of [[o && o.predefinedAddress, true], [o && o.manualAddress, false]]) { if (!x) continue; const f = saved && x.predefinedLocationID != null ? fac.find(y => String(y.id) === String(x.predefinedLocationID)) : null, n = norm((f && f.name) || x.locationName || ''); if (n) return n; } return ''; };
+    return { last: demo.lastName, first: demo.firstName, dob: demo.dob, callDate: pcsDate((run.dates || {}).dispatchedDate), level: lf && lv != null ? pcsLevel(nameOf(lf.l, lv)) : '', scene: place(getAt(M, 'incident.scene')), dest: place(getAt(M, 'incident.destination')) };
+  }
+  // the newest Physician Certification of a run that has been read, or null
+  const pcsDocOf = (recordId) => (attIndex[recordId] || []).filter(d => d.type === 'Physician Certification' && d.pcs && d.pcs.reading).sort((a, b) => (b.pcs.at || 0) - (a.pcs.at || 0))[0] || null;
+  // read once: the website's reader, then the AI for the checks that are its judgment (only when one of them is on). Kept with the paper.
+  async function pcsRead(doc, page) {
+    const r = await fnCall(`${SITE_FN}/validate-pcs`, { imageUrl: page }), x = r.data || {}, reading = pcsKeep(x._raw_reading);
+    const says = [norm(x.medical_necessity_summary || ''), (x.medical_necessity_reasons || []).length ? `Reasons ticked: ${x.medical_necessity_reasons.join(', ')}.` : '', x.transport_type ? `Ordered as ${x.transport_type}.` : '', x.originating_facility || x.destination_facility ? `From ${x.originating_facility || '(not given)'} to ${x.destination_facility || '(not given)'}.` : '', x.has_physician_signature ? 'Signed by the certifier.' : 'Not signed by the certifier.'].filter(Boolean).join(' ');
+    let judge = {}; const want = PCS_JUDGED.filter(pcsOn);
+    if (want.length && featureOn('ai')) { try { const j = await aiCall('pcs', { want, facts: { condition: reading.medical_condition && reading.medical_condition !== 'BLANK' ? reading.medical_condition : '', reasons: Array.isArray(x.medical_necessity_reasons) ? x.medical_necessity_reasons : [], origin: reading.originating_facility_name || '', destination: reading.destination_name || '' } }); judge = (j && j.judge) || {}; } catch (e) { judge = {}; } }
+    doc.pcs = { at: Date.now(), reading, judge, says }; await attStore();
+    return x;
+  }
   function aiDocLines(d) {
-    if (!d.hold) return { put: d.put, wrong: d.wrong, not: d.not };
+    // a Physician Certification: what is to change is worked out now, from the reading kept with the paper and the checks that are on
+    if (d.type === 'Physician Certification') { const att = (attIndex[ed.quick.recordId] || []).find(x => x.id === d.id); if (att && att.pcs) d = { ...d, wrong: pcsCheck(att.pcs.reading, pcsCtxQuick(), att.pcs.judge).map(x => x.text), checked: true }; }
+    if (!d.hold) return { put: d.put, wrong: d.wrong, not: d.not, checked: d.checked };
     const a = ed.quick.ans, list = NECESSITY.transfer.filter(([k]) => d.hold.keys.includes(k)).map(x => x[2]).concat(d.hold.other ? [d.hold.other] : []).join(', ');
-    const put = [], wrong = d.wrong.slice(), not = d.not.slice(), goes = `this goes in as the ambulance necessity, and to ESO as the Justification for Transfer: ${list}`;
+    const put = [], wrong = d.wrong.slice(), not = d.not.slice(), goes = `this goes in as the ambulance necessity, and to ESO as the Justification for Transfer: ${list}`, checked = d.checked;
     if (d.applied) { put.push(`Ambulance necessity, from the PCS: ${list}`); if (quickJustification()) put.push(`Justification for Transfer (goes to ESO with Send): ${quickJustification()}`); }
     else if (!list) not.push('No reason for the ambulance could be read off it');
     else if (!a.type) not.push(`The kind of call is not picked yet (first tab). Once it is marked as a transfer, ${goes}`);
@@ -6406,7 +6578,7 @@
       wrong.unshift(`This call is marked as "${t ? t[1] : a.type}", which is not a transfer, and a PCS goes with a transfer. If the kind of call is marked wrong, change it on the first tab.`);
       not.push(`Once the call is marked as a transfer, ${goes}`); }
     else not.push(`Once how the call ended is answered as transported, ${goes}`);
-    return { put, wrong, not };
+    return { put, wrong, not, checked };
   }
   async function aiReadDoc(doc) {
     const qk = ed.quick, kind = doc && AI_DOC_KIND[doc.type]; if (!kind || !featureOn('aiPaper')) return;
@@ -6420,7 +6592,7 @@
       // A Physician Certification is read by the website's own reader (its function validate-pcs: the form's boxes and the
       // website's rules for what is wrong with one), so the two never disagree; to change a rule, change it there. It reads
       // the form's one page: the first picture (what follows it in the packet is another form).
-      const r = kind === 'pcs' ? await fnCall(`${SITE_FN}/validate-pcs`, { imageUrl: pages[0] }) : await aiCall('read', { kind, pages, lists }), d = r.data || {};
+      const d = kind === 'pcs' ? await pcsRead(doc, pages[0]) : ((await aiCall('read', { kind, pages, lists })).data || {});
       if (!aiMine(qk)) return;
       const cant = (Array.isArray(d.unreadable) ? d.unreadable : []).map(x => String(x)).filter(Boolean);
       if (kind === 'facesheet') {
@@ -6438,10 +6610,7 @@
           else if (label) other.push(label.replace(/^Special Handling\/Positioning$/i, 'Special handling/positioning'));
         }
         if (keys.some(k => k === 'elope' || k === 'danger') || other.some(x => /dementia/i.test(x))) { const n = other.indexOf('One-on-one supervision'); if (n >= 0) other.splice(n, 1); }
-        const who = norm(d.patient_name || ''), mine = [a.pLast, a.pFirst].map(x => nameKey(x)).filter(Boolean);
-        if (who && mine.length && !mine.every(x => nameKey(who).includes(x))) rep.wrong.push(`It is made out to ${who}, not the patient on this form.`);
-        for (const p of (Array.isArray(d.errors) ? d.errors : [])) if (norm(p)) rep.wrong.push(norm(p));
-        for (const p of (Array.isArray(d.warnings) ? d.warnings : [])) if (norm(p)) rep.wrong.push(`Check: ${norm(p)}`);
+        // what is to change on it is not kept here: it is worked out from the reading each time it is shown (`aiDocLines`, `pcsCheck`)
         rep.hold = { keys, other: other.join('; ') };
         rep.says = [norm(d.medical_necessity_summary || ''), d.transport_type ? `Ordered as ${d.transport_type}.` : '', d.originating_facility || d.destination_facility ? `From ${d.originating_facility || '(not given)'} to ${d.destination_facility || '(not given)'}.` : '', d.has_physician_signature ? 'Signed by the certifier.' : 'Not signed by the certifier.'].filter(Boolean).join(' ');
         rep.busy = false; aiDocsSettle();
@@ -6476,12 +6645,13 @@
     quickSettle(); quickSave(); if (tplWin) renderEditor();
   }
   function aiDocsUi() {
-    const qk = ed.quick, docs = ((qk.ai && qk.ai.docs) || []).filter(d => !d.quiet); if (!docs.length) return '';
+    const qk = ed.quick, docs = ((qk.ai && qk.ai.docs) || []).filter(d => !d.quiet && !(d.type === 'Physician Certification' && !d.busy && !(attIndex[qk.recordId] || []).some(x => x.id === d.id))); if (!docs.length) return ''; // a PCS that was replaced: its report went with it
     const ul = (xs) => `<ul style="margin:4px 0 8px 18px;padding:0;line-height:1.5">${xs.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
-    return docs.map(doc => { const L = doc.busy ? { put: [], wrong: [], not: [] } : aiDocLines(doc), d = { ...doc, ...L }; return `<div class="qq" data-aidoc="${esc(d.id)}" style="border-color:${d.busy ? '#cbd5e1' : d.error || d.wrong.length ? '#dc2626' : d.not.length ? '#eab308' : '#16a34a'}"><div class="qt">${esc(d.type)}: ${d.busy ? 'reading it…' : d.error ? 'not read' : 'read'}</div>
+    return docs.map(doc => { const L = doc.busy ? { put: [], wrong: [], not: [], checked: false } : aiDocLines(doc), d = { ...doc, ...L }; return `<div class="qq" data-aidoc="${esc(d.id)}" style="border-color:${d.busy ? '#cbd5e1' : d.error || d.wrong.length ? '#dc2626' : d.not.length ? '#eab308' : '#16a34a'}"><div class="qt">${esc(d.type)}: ${d.busy ? 'reading it…' : d.error ? 'not read' : 'read'}</div>
       ${d.busy ? '<div class="muted">What it says is put on the form for you. This can take up to a minute; the form can be used meanwhile.</div>' : ''}${d.error ? `<div data-aierr style="color:#b91c1c;font-weight:700">${esc(d.error)}</div>` : ''}
       ${d.put.length ? `<div data-aiput><b style="color:#15803d">Put on the form</b> <span class="muted">(check it there; it is yours to change)</span>${ul(d.put)}</div>` : ''}
-      ${d.wrong.length ? `<div data-aiwrong><b style="color:#b91c1c">Wrong with this paperwork</b>${ul(d.wrong)}</div>` : ''}
+      ${d.checked && !d.wrong.length && !d.error ? '<div data-aigood style="color:#15803d;font-weight:700;margin:2px 0 8px">✓ Good enough: nothing to change by the checks that are on.</div>' : ''}
+      ${d.wrong.length ? `<div data-aiwrong><b style="color:#b91c1c">${d.checked ? `To be changed on it (${d.wrong.length})` : 'Wrong with this paperwork'}</b>${ul(d.wrong)}${d.checked ? '<div class="muted" data-aiagain style="margin:-2px 0 8px">Have it corrected, then tap Physician Certification again and choose Replace it: the new one is checked. This one is not checked again.</div>' : ''}</div>` : ''}
       ${d.not.length ? `<div data-ainot><b style="color:#a16207">${d.hold && !d.applied ? 'Not put in yet' : 'Could not be put in'}</b>${ul(d.not)}</div>` : ''}</div>`; }).join('');
   }
   // what is known here without the AI: the call log, ESO's own validation, the paperwork
@@ -6566,6 +6736,9 @@
       for (const c of (chk.checks || [])) if (AI_CHECKS[c.key] && ['pass', 'fix', 'na'].includes(c.status)) out.push({ key: c.key, label: AI_CHECKS[c.key], status: c.status, reason: String(c.reason || '') });
       (ai.qs || []).forEach((q, n) => { const x = ai.ans[q.id] || {}; if (!x.ack) return; const said = (x.p || []).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
         out.push({ key: 'ack' + (n + 1), label: 'Acknowledged by the crew', status: 'na', ack: true, reason: `The AI raised: ${q.issue || q.question} The crew ${said ? `answered: ${said}` : 'acknowledged it and wrote nothing.'}`.slice(0, 600) }); });
+      // the Physician Certification as it was last checked (the owner, 2026-12-09): what was to change on it, or that nothing was
+      { await attLoad(); const pd = pcsDocOf(src.recordId); if (pd) { const iss = pcsCheck(pd.pcs.reading, src.pcsCtx ? src.pcsCtx() : {}, pd.pcs.judge).map(x => x.text);
+        out.push({ key: 'pcs', label: 'Physician Certification (PCS)', status: 'na', reason: iss.length ? `${iss.length} thing${iss.length === 1 ? '' : 's'} to change, as it was last checked` : 'Attached, and nothing to change by the checks that are on.', pcs: { ok: !iss.length, issues: iss, checkedAt: new Date(pd.pcs.at || Date.now()).toISOString() } }); } }
       // possible conflicts: apart from the list and from the scores, for a biller to look at before judging the report
       ai.conflicts = chk.failed ? null : (Array.isArray(chk.conflicts) ? chk.conflicts : []).map(x => norm(String(x || ''))).filter(Boolean).slice(0, 8);
       if (ai.conflicts) out.push({ key: 'conflicts', label: 'Possible conflicts', status: 'na', reason: ai.conflicts.length ? `${ai.conflicts.length} for a biller to check` : 'None found.', conflicts: ai.conflicts });
@@ -6591,8 +6764,7 @@
       const key = attKey(src.recordId, d.id), pages = ((await sget(key))[key] || []).slice(0, 8); if (!pages.length) continue;
       const kind = AI_DOC_KIND[d.type] || 'notes', rep = { id: d.id, type: d.type, quiet: true, busy: false, put: [], not: [], wrong: [], says: '' };
       try {
-        if (kind === 'pcs') { const r = await fnCall(`${SITE_FN}/validate-pcs`, { imageUrl: pages[0] }), x = r.data || {};
-          rep.says = [norm(x.medical_necessity_summary || ''), (x.medical_necessity_reasons || []).length ? `Reasons ticked: ${x.medical_necessity_reasons.join(', ')}.` : '', x.transport_type ? `Ordered as ${x.transport_type}.` : '', x.originating_facility || x.destination_facility ? `From ${x.originating_facility || '(not given)'} to ${x.destination_facility || '(not given)'}.` : '', x.has_physician_signature ? 'Signed by the certifier.' : 'Not signed by the certifier.'].filter(Boolean).join(' '); }
+        if (kind === 'pcs') { if (!d.pcs || !d.pcs.reading) await pcsRead(d, pages[0]); rep.says = (d.pcs && d.pcs.says) || ''; } // read when it was attached: not again
         else if (kind === 'strip') { const r = await aiCall('read', { kind, pages, lists: {} }), x = r.data || {};
           rep.says = (x.vitals || []).map(v => [v.time, v.hr && `HR ${v.hr}`, (v.sys || v.dia) && `BP ${v.sys || '?'}/${v.dia || '?'}`, v.spo2 && `SpO₂ ${v.spo2}`, v.rr && `RR ${v.rr}`, v.etco2 && `EtCO₂ ${v.etco2}`].filter(Boolean).join(' ')).concat((x.ekg || []).map(k => `${k.time || ''} ECG: ${norm(k.notes || '')}`)).filter(Boolean).join('; '); }
         else if (kind !== 'facesheet') { const r = await aiCall('read', { kind: 'notes', pages, lists: {} }); rep.says = norm((r.data || {}).says || ''); }
