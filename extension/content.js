@@ -3495,7 +3495,7 @@
     let doc = docId ? list.find(d => d.id === docId && !d.sent && !d.queued && !d.pdf) : null, pages = [];
     if (doc) { const key = attKey(qk.recordId, doc.id); pages = (await sget(key))[key] || []; }
     else {
-      if (replace) { const gone = list.filter(d => d.type === type && !d.sent && !d.queued); for (const d of gone) { list.splice(list.indexOf(d), 1); attThumbs.delete(d.id); } if (gone.length) await sremove(gone.map(d => attKey(qk.recordId, d.id))); }
+      if (replace) { const gone = list.filter(d => d.type === type && !d.sent && !d.queued); for (const d of gone) { list.splice(list.indexOf(d), 1); attThumbs.delete(d.id); } aiDocsDrop(gone.map(d => d.id)); if (gone.length) await sremove(gone.map(d => attKey(qk.recordId, d.id))); }
       doc = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, type, n: 0, at: Date.now(), replace: !!replace, ...(more || {}) };
       list.push(doc);
     }
@@ -3548,10 +3548,14 @@
     for (const p of pages) { try { const c = await photoCanvas(dataBlob(p), 2600); if (!ov.isConnected) return; c.dataset.attpage = '1'; c.style.cssText = 'display:block;margin:0 auto 12px;max-width:100%;height:auto;background:#fff;border-radius:6px;cursor:zoom-in';
       c.addEventListener('click', () => { const big = c.style.maxWidth === 'none'; c.style.maxWidth = big ? '100%' : 'none'; c.style.cursor = big ? 'zoom-in' : 'zoom-out'; }); ov.appendChild(c); } catch (e) { /* a page that will not draw is left out */ } }
   }
+  // a paper that is removed or replaced takes what was read off it with it (the owner, 2026-12-09: no reason to stack those up):
+  // its report goes from the Attachments page and from what the narrative is written from. What it put on the form stays, as
+  // the report itself said ("it is yours to change").
+  function aiDocsDrop(ids) { const ai = ed && ed.quick && ed.quick.ai; if (!ai || !Array.isArray(ai.docs) || !ids.length) return; ai.docs = ai.docs.filter(d => !ids.includes(d.id)); clearTimeout(quickSaveTimer); quickSaveTimer = setTimeout(quickSave, 400); }
   async function attRemove(id) {
     const qk = ed.quick; await attLoad();
     const list = attIndex[qk.recordId] || [], d = list.find(x => x.id === id); if (!d || d.sent || d.queued) return;
-    list.splice(list.indexOf(d), 1); attThumbs.delete(id);
+    list.splice(list.indexOf(d), 1); attThumbs.delete(id); aiDocsDrop([id]);
     await sremove([attKey(qk.recordId, id)]); await attStore();
     renderEditor();
   }
@@ -6163,6 +6167,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.16.5: a paper removed or replaced takes its report with it. See `aiDocsDrop`.)
   // ---- (0.16.4: a template made from a run never takes the run's narrative. See `makeTemplateFromRun`.)
   // ---- (0.16.2: the AI reads the HFS 2270, not the website's reader. See `pcsRead`.)
   // ---- (0.16.1: "Take a photo" on a desktop browser takes it from the webcam. See `attWebcam`.)
@@ -6744,7 +6749,7 @@
     quickSettle(); quickSave(); if (tplWin) renderEditor();
   }
   function aiDocsUi() {
-    const qk = ed.quick, docs = ((qk.ai && qk.ai.docs) || []).filter(d => !d.quiet && !(d.type === 'Physician Certification' && !d.busy && !(attIndex[qk.recordId] || []).some(x => x.id === d.id))); if (!docs.length) return ''; // a PCS that was replaced: its report went with it
+    const qk = ed.quick, docs = ((qk.ai && qk.ai.docs) || []).filter(d => !d.quiet && (d.busy || (attIndex[qk.recordId] || []).some(x => x.id === d.id))); if (!docs.length) return ''; // a paper that is gone (a draft from before 0.16.5): its report is not shown
     const ul = (xs) => `<ul style="margin:4px 0 8px 18px;padding:0;line-height:1.5">${xs.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
     return docs.map(doc => { const L = doc.busy ? { put: [], wrong: [], not: [], checked: false } : aiDocLines(doc), d = { ...doc, ...L }; return `<div class="qq" data-aidoc="${esc(d.id)}" style="border-color:${d.busy ? '#cbd5e1' : d.error || d.wrong.length ? '#dc2626' : d.not.length ? '#eab308' : '#16a34a'}"><div class="qt">${esc(d.type)}: ${d.busy ? 'reading it…' : d.error ? 'not read' : 'read'}</div>
       ${d.busy ? '<div class="muted">What it says is put on the form for you. This can take up to a minute; the form can be used meanwhile.</div>' : ''}${d.error ? `<div data-aierr style="color:#b91c1c;font-weight:700">${esc(d.error)}</div>` : ''}

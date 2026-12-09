@@ -495,6 +495,14 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.16.5: a paper that is removed or replaced takes its report with it** (the owner,
+  2026-12-09: "no reason to stack those up"). `aiDocsDrop(ids)`, from `attRemove` and from
+  the replace path of `attPut`, takes the report out of `qk.ai.docs`: it goes from the
+  Attachments page and from "what the paperwork says" that the narrative is written from.
+  `aiDocsUi` also shows no report whose paper is not in `attIndex` (drafts from before). What
+  the paper put on the form stays (the patient, the reasons, the vitals): it was the medic's
+  to change from the moment it went in. That includes a replaced PCS's reasons for the
+  ambulance, which stay picked beside the new one's.
 - **0.16.4: a template made from a run never takes the run's narrative** (the owner,
   2026-12-09: it is that patient's, and must not land on another patient's report; the
   narrative is not a locked field, so nothing else stopped it). `makeTemplateFromRun` drops

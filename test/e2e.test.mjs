@@ -4451,6 +4451,16 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   await waitFor(async () => (await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-aidoc] [data-aierr]').length)) === 1, { label: 'said' });
   assert.equal((((await T.storage()).qpcrAtt || {})[id] || []).length, 5, 'every paper is still attached; a kind that is not read is not sent to the AI');
   await T.control({ aiDown: false });
+  // ---- a paper that is removed or replaced takes its report with it: from the page, and from what the narrative is written from
+  const kinds = async () => ((await draft()).ai.docs || []).map(x => x.type).sort();
+  assert.equal((await kinds()).filter(t => t === 'Physician Certification').length, 1, 'the replaced PCS left no report behind in the draft');
+  const titles = () => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-aidoc] .qt')).map(x => x.textContent.split(':')[0]).sort());
+  assert.ok((await titles()).includes('Facesheet') && (await kinds()).includes('Facesheet'));
+  const fsId = (((await T.storage()).qpcrAtt || {})[id] || []).find(x => x.type === 'Facesheet').id;
+  await twClick(`[data-attdel="${fsId}"]`);
+  await waitFor(async () => !(await titles()).includes('Facesheet') && !(await kinds()).includes('Facesheet'), { label: 'the facesheet\'s report went with it' });
+  assert.ok((await titles()).includes('Physician Certification') && (await titles()).includes('Monitor Printout'), 'the others stay');
+  assert.equal((await draft()).ans.pLast, 'DOE', 'what it put on the form stays: it is the medic\'s to change');
 });
 
 test('the paperwork reader has a switch of its own: with it off (and the AI check and narrative on) nothing is read when it is attached and nothing is put on the form; the papers are read only when a narrative is being made, for what they say', async () => {
