@@ -4410,7 +4410,7 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('.qhead [data-qact=att]'), { label: 'the form again' }); await twClick('.qhead [data-qact=att]');
   const good = await waitFor(async () => { const r = await report('Physician Certification'); return r && !r.wrong.length ? r : null; }, { label: 'nothing to change now' });
-  assert.equal(await tw('[data-aidoc] [data-aigood]'), '✓ Good enough: nothing to change by the checks that are on.');
+  assert.equal(await tw('[data-aidoc] [data-aigood]'), '✓ Good enough');
   assert.ok(good.put.length === 2 && !(await twHas('[data-aidoc] [data-aiagain]')), 'what it put in stays said');
   assert.equal((await pcsReads()).length, 1, 'and the paper was not read again for it');
   // a check that is the AI's judgment is asked of the AI only once it is ticked, when a PCS is read, and only that check: it is
