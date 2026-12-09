@@ -766,9 +766,14 @@ from `currentModel`).
   The note is a plain element put in as the first child of the form's `main .content` (marked
   `data-esosave-waste-note`), so it scrolls with the form and covers nothing; it is taken out
   with the button. It is the one place ESO Save puts an element inside ESO's own markup.
-- **The website's GitHub repo is stale** (`rmedwebsite` `main` stops at 2026-04-22; the live
-  site is built elsewhere and is months ahead). Never take the shape of anything from that repo
-  alone: read the live table's structure with the Management API, names and types only, never
+- **The website's current code is NOT on `main` of `rmedwebsite`.** `main` stops at
+  2026-04-22; the live site's work is on the branch `claude/fix-pcr-permissions-PHg16`
+  (1,800 commits ahead, pushed daily, seen 2026-12-09; it has `netlify.toml`). A clone that
+  fetched only `main` looks months stale: that is what made me call the repo stale on
+  2026-12-07 and build the first waste form wrong. Fetch that branch by name before reading
+  the site's code. The website's own AI works on that branch too, so nothing is pushed to it
+  without the owner's say-so. For the shape of live data, still check the live table's
+  structure with the Management API, names and types only, never
   the values (`jsonb_each` / `jsonb_typeof` over recent rows, `information_schema`,
   `pg_policies`, `pg_constraint`). The first waste form (0.15.75) was built from the repo and
   lacked the tag numbers; the owner caught it.
