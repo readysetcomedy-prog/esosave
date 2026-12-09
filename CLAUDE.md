@@ -485,6 +485,18 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.97: possible conflicts are a list of their own (the owner, 2026-12-09: "separate
+  the possible conflicts from the score altogether", so a biller sees whether each is a true
+  conflict before judging the report, and tells him of the false ones so the AI can be
+  corrected).** `CHECK` returns `conflicts` (up to 8 sentences, each naming both sides and
+  where they are) and is told they count for nothing else: never a reason for "fix", never
+  lower a score, never in a "raise" list; the items and scores are judged as if each turns
+  out not to be one. The `consistency` item is gone from the nine (now eight). The extension
+  keeps them in `ai.conflicts`, shows them in a box under the final list (`[data-aiconflicts]`,
+  `[data-aiconflict]`) and stores ONE entry of `checks`, key `conflicts` (status `na`). When
+  the owner reports a false conflict, the fix is in what the AI is given (`aiRunSummary`,
+  `aiSignatures`) or in `CHECK`'s wording. The crew's cards before the narrative ("Does not
+  agree") are unchanged.
 - **0.15.96: whether a report goes back is a RULE, not the AI's call (the owner, 2026-12-08:
   "it's basically finding something to send back for everything ... the idea is to get the
   billers to stop sending bs back").** `aiSendBack(scores)` in the extension (the function no

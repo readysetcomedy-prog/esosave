@@ -137,6 +137,10 @@ to bad signal or a hung page.
     when better documentation could change an audit score under 80%; NO otherwise, whether the
     audit score is good or bad. Under a NO it says that incorrect data still has to go back to
     the crew to be corrected; what the AI doubts is in the checklist for a biller to look at.
+  - **Possible conflicts (0.15.97).** What the AI thinks does not agree in the record is
+    listed in a box of its own under the final check. It is not counted in the scores or in
+    what is to fix, because the AI can be wrong about these: a biller looks at each one, and
+    the ones that are not real conflicts are reported so the AI can be corrected.
   - **Where the patient was left, and how (0.15.89).** On a call with a destination, the notes
     page has a box for it: where in the receiving place (ED, inpatient room, ICU…), what the
     patient was left on (bed, ED stretcher, chair…) and how the patient was moved over (draw

@@ -132,7 +132,8 @@ Return one entry for each of these keys, in this order:
 - "necessity": a specific statement of why an ambulance was medically necessary, supported by documented findings, in terms Medicare accepts ("na" when no one was transported). One accepted reason that the run documents (an emergency with acute symptoms, cardiac monitoring, an IV or medication, oxygen, an alert) is enough for "pass": never "fix" because the patient's ability to walk or sit is not stated when such a reason is there.
 - "signatures": "pass" (the charting system's validation has confirmed the required signatures), with two exceptions that are "fix", saying which: the run shows the patient could not have signed for themself (a minor, unresponsive, too altered) and neither the SIGNATURES section, the crew's answers nor the narrative says who signed in the patient's place and why; or the narrative says something of the signatures that neither that section nor the crew's answers support.
 - "transfer": for a transfer, the specific service at the receiving hospital and that it is not available at the sending one ("higher level of care" fails); for a discharge, return to facility or new admit ("na" for any other call).
-- "consistency": the narrative agrees with the rest of the run (times, treatments, findings); nothing in it contradicts the entries or is absent from them ("na" when there is no narrative yet).
+
+POSSIBLE CONFLICTS are kept apart from everything else. In "conflicts" list every place where two things in the record do not agree with each other, where the narrative says something the record does not support, or where a value plainly does not fit the rest of the run. Each is ONE sentence that names both sides and where each is (the tab, or the entry and its time), so a person can find them. They are POSSIBLE conflicts: you can be wrong about them (an entry may be the charting system's own default, or right for a reason you cannot see), and a biller will look at each one. So they count for NOTHING else: never mark an item above "fix" because of a possible conflict, never lower either score below because of one, and never put one in a "raise" list. Judge the items and give the scores as if every possible conflict turns out not to be one. At most 8; an empty list when there are none.
 
 An answer that begins "ACKNOWLEDGED BY THE CREW" is the crew closing that subject after seeing it raised. It is not the crew's to fix again: never return "fix" for an item only because of a subject the crew acknowledged (the billers are shown what was acknowledged, separately).
 
@@ -140,13 +141,13 @@ For each: "status" is "pass", "fix" or "na". "reason" is ONE short sentence a me
 
 THEN GIVE TWO SCORES, each a whole number from 0 to 100. They are the service's own internal measure for its billers, not a prediction of what any payer will do. Judge them independently of each other: they often differ.
 
-- "quality": DOCUMENTATION QUALITY. How complete, consistent and well written this report and its narrative are FOR THE CALL IT WAS. Judge only what this crew could have documented on this kind of call: a refusal, or a short BLS call, that documents everything it should scores as high as a complex one. An item the crew acknowledged with nothing to add is not counted against it. 95-100: nothing a reviewer would add. 80-94: complete, with minor gaps. 65-79: several things a reviewer would look for and not find. 50-64: significant gaps, or statements that do not agree. Below 50: whole parts of the call are missing or contradict each other.
-- "audit": AUDIT READINESS. How well the record as it stands would hold up if a Medicare contractor audited the claim for this ambulance transport: is there a reason Medicare accepts, stated specifically and supported by documented findings; on a transfer, the specific service and that the sending facility lacks it, and a Physician Certification when it is not an emergency; signatures; a record that agrees with itself. This depends on the call itself as much as on the writing: a very well written report of a transport that did not need an ambulance scores high on quality and low here. 90-100: clear accepted reasons, each tied to documented findings. 80-89: supported, with a minor weakness. 65-79: a reason is there but thinly supported or generic. 50-64: weak, a reviewer could reasonably deny it. Below 50: no accepted reason is documented, or the record contradicts it. When no one was transported there is no transport claim to audit: give "score": null.
+- "quality": DOCUMENTATION QUALITY. How complete and well written this report and its narrative are FOR THE CALL IT WAS (possible conflicts are listed apart and are not part of this). Judge only what this crew could have documented on this kind of call: a refusal, or a short BLS call, that documents everything it should scores as high as a complex one. An item the crew acknowledged with nothing to add is not counted against it. 95-100: nothing a reviewer would add. 80-94: complete, with minor gaps. 65-79: several things a reviewer would look for and not find. 50-64: significant gaps. Below 50: whole parts of the call are missing.
+- "audit": AUDIT READINESS. How well the record as it stands would hold up if a Medicare contractor audited the claim for this ambulance transport: is there a reason Medicare accepts, stated specifically and supported by documented findings; on a transfer, the specific service and that the sending facility lacks it, and a Physician Certification when it is not an emergency; signatures. This depends on the call itself as much as on the writing: a very well written report of a transport that did not need an ambulance scores high on quality and low here. 90-100: clear accepted reasons, each tied to documented findings. 80-89: supported, with a minor weakness. 65-79: a reason is there but thinly supported or generic. 50-64: weak, a reviewer could reasonably deny it. Below 50: no accepted reason is documented, or the record contradicts it. When no one was transported there is no transport claim to audit: give "score": null.
 
 For each score give "says": ONE plain sentence telling a biller what the number means for this run (not a restatement of the number), and "raise": up to three short things that would raise it, each something a person could actually add or correct; an empty list when it is as good as it is going to get for this call. For "audit" also give "limit": "documentation" ONLY when a fact the crew could still add would likely change whether the claim holds up; "call" when what holds it down is the nature of the call itself and no documentation would change it; "none" when nothing holds it down. A doubt about whether one entry is right is not a reason for "documentation": say it in the list above, where a biller can look into it. And give "overall": ONE sentence that reads the two together for a biller (for example: well documented for what it was, but the transport itself is unlikely to meet Medicare's necessity criteria). Never an identifier of the patient.
 
 Return ONLY JSON, no markdown:
-{"checks":[{"key":"complaint","status":"pass","reason":"..."}],"scores":{"quality":{"score":0,"says":"...","raise":["..."]},"audit":{"score":0,"says":"...","raise":["..."],"limit":"documentation"},"overall":"..."}}`;
+{"checks":[{"key":"complaint","status":"pass","reason":"..."}],"conflicts":["..."],"scores":{"quality":{"score":0,"says":"...","raise":["..."]},"audit":{"score":0,"says":"...","raise":["..."],"limit":"documentation"},"overall":"..."}}`;
 
 const READ: Record<string, (lists: any) => string> = {
   facesheet: () => `You are reading a hospital or nursing-home FACESHEET (a patient registration sheet) for an ambulance crew. Read ONLY what is printed on it.
@@ -244,7 +245,8 @@ Deno.serve(async (req: Request) => {
     if (phase === "check") {
       const narrative = str(body.narrative, 20000);
       const got = parse(await ask(CHECK, `${data}\n\n=== THE NARRATIVE ===\n${narrative || "(not written yet)"}`, true));
-      const keys = ["complaint", "history", "assessment", "treatment", "transport", "necessity", "signatures", "transfer", "consistency"];
+      const keys = ["complaint", "history", "assessment", "treatment", "transport", "necessity", "signatures", "transfer"];
+      const conflicts = (got && Array.isArray(got.conflicts) ? got.conflicts : []).slice(0, 8).map((x: unknown) => str(x, 320)).filter(Boolean);
       const list = got && Array.isArray(got.checks) ? got.checks : [];
       const checks = keys.map((k) => {
         const c = list.find((x: any) => x && x.key === k);
@@ -264,7 +266,7 @@ Deno.serve(async (req: Request) => {
         if (a.score !== null && checks.some((c) => c.key === "necessity" && c.status === "fix")) a.score = Math.min(a.score, 64);
         scores = { quality: q, audit: a, overall: str(sc.overall, 300) };
       }
-      return json({ ok: true, checks, scores });
+      return json({ ok: true, checks, conflicts, scores });
     }
     return json({ error: "unknown phase" }, 400);
   } catch (e) {

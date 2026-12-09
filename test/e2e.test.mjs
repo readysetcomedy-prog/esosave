@@ -4171,7 +4171,11 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   assert.deepEqual([row.run_number, row.call_log_entry_id, row.checks.length, row.sent_to_eso, row.checked_by], [inc + '-B', 'cl-new', 15, true, 'GASTON, MICHAEL'], 'the run is in ESO already, and the row is under the number the run has now');
   { const sc = row.checks.find(c => c.key === 'scores');
     assert.deepEqual([sc.status, sc.scores.quality.score, sc.scores.audit.score, sc.scores.audit.limit, sc.reason], ['na', 86, 58, 'call', 'Well documented for what it was, but the transport itself may not meet the necessity criteria.'], 'the two scores go to the billers with the list');
-    assert.deepEqual([row.fix_count, row.pass_count], [1, 10], 'and are not counted as something passed or to fix'); }
+    assert.deepEqual([row.fix_count, row.pass_count], [1, 9], 'and are not counted as something passed or to fix'); }
+  // possible conflicts: a list of their own, for a biller to look at; not a line of the check, and counted nowhere
+  { const cf = row.checks.find(c => c.key === 'conflicts');
+    assert.deepEqual([cf.status, cf.reason, cf.conflicts], ['na', '1 for a biller to check', ['The exam marks the legs normal (Assessment 14:13); the crew\'s note of the scene says contractures of both legs.']]);
+    assert.equal(row.checks.find(c => c.key === 'consistency'), undefined, 'no pass or fix for whether the record agrees with itself'); }
   assert.equal((await table('esosave_run_checks')).length, 1, 'one row for the run');
   assert.equal(row.checks.find(c => c.key === 'callLog').reason, `Run ${inc}-B is in the call log.`);
   assert.deepEqual(row.checks.filter(c => c.ack).map(c => [c.label, c.status, c.reason]), [['Acknowledged by the crew', 'na', 'The AI raised: To whom care was handed over is not documented. The crew answered: Report given to the nurse in room four.']], 'the billers see what the crew acknowledged');
@@ -4182,6 +4186,9 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
     [['quality', 'green', '86%', 'Would raise it: Say who took over care, and where'], ['audit', 'lightred', '58%', 'Held down by the call itself: documentation would not change it.']]);
   assert.equal(await q(W + '[data-aiscoreall]'), 'Well documented for what it was, but the transport itself may not meet the necessity criteria.');
   assert.equal(await q(W + '[data-aic="scores"]'), null, 'the scores are not a line of the list');
+  assert.equal(await q(W + '[data-aic="conflicts"]'), null); assert.equal(await q(W + '[data-aic="consistency"]'), null);
+  assert.deepEqual(await sh(() => { const e = document.getElementById('esosave-host').shadowRoot.querySelector('[data-aiesowin] [data-aiconflicts]'); return [e.dataset.n, e.querySelector('b').textContent, Array.from(e.querySelectorAll('[data-aiconflict]')).map(x => x.textContent)]; }),
+    ['1', 'not counted', ['The exam marks the legs normal (Assessment 14:13); the crew\'s note of the scene says contractures of both legs.']], 'in a box of their own under the list');
   // and at a glance: is it worth sending back to the crew? On a No, the line that incorrect data still goes back
   assert.deepEqual(await sh(() => { const e = document.getElementById('esosave-host').shadowRoot.querySelector('[data-aiesowin] [data-aisendback]'); return [e.dataset.aisendback, e.querySelector('b').textContent, e.querySelector('span').textContent, e.querySelector('[data-ynwhy]').textContent]; }), ['no', 'Worth sending back to the crew for corrections?', 'NO', 'Well documented: what holds it down is the call itself, not the documentation.']);
   assert.equal(await q(W + '[data-aisendrule]'), 'Not worth sending back for the score. If any data in the report is incorrect, it still needs to go back to the crew to be corrected.');

@@ -77,6 +77,19 @@ Row level security on, with the same kind of policy our other anon-written table
   corrected." In the list of runs, show a small amber "Send back" chip on a run whose
   `sendBack.answer` is true, and nothing otherwise. Ignore any `worthAudit` field in older
   rows: it is no longer used.
+- **Added 2026-12-09: possible conflicts, apart from everything else.** `checks` may hold ONE
+  entry with `"key": "conflicts"` (status `"na"`; not a line of the list, not counted). Its
+  `conflicts` is a list of sentences, each a place where the AI thinks two things in the
+  record do not agree. Show them in a box of their own UNDER the pass/fix list, amber border
+  (#d97706) on pale amber (#fffbeb) when there are any, titled "Possible conflicts" with the
+  count ("2 to look at"), then in small grey text: "Things the AI thinks do not agree. It can
+  be wrong about these, so they are **not counted** in the scores or in what is to fix: look
+  at each one before judging the report, and report the ones that are not real conflicts."
+  then one line for each sentence. With an empty list, show the box in grey with "none
+  found". In the list of runs, show a small amber chip with the count ("2 conflicts?") when
+  there are any. Rows written from this version on have no `"key": "consistency"` line any
+  more; for older rows that have one, keep showing it as before. No database change is
+  needed.
 - **Added 2026-12-08: acknowledged cards.** An entry may also carry `"ack": true` (its `key`
   is `ack1`, `ack2`…, its `label` "Acknowledged by the crew", its `status` `"na"`). It is a
   question the AI raised that the crew closed with the Acknowledge button; `reason` holds what
