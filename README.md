@@ -146,6 +146,10 @@ to bad signal or a hung page.
     patient was left on (bed, ED stretcher, chair…) and how the patient was moved over (draw
     sheet, slide board, with help…), with room for the room or bed number. The AI is told it
     and asks only when it does not fit the rest of the run.
+  - **Onset and last known well (0.15.98).** One box under "How long has it been going on?":
+    both times start as the one worked out from how long, the last known well the same as
+    the onset. Either can be punched in on the number pad (24-hour, day of call or the day
+    before); "Same as onset" puts the last known well back with the onset.
   - **Un-picking after a send (0.15.88).** On the Quick PCR, a history, allergy, medication,
     sign or protocol that already went to ESO can be tapped off like any other bubble: it
     comes off the form at once and off the run in ESO with the next Send to ESO (the review

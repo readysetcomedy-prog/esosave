@@ -4674,6 +4674,9 @@
       { id: 'complaint', q: 'Chief Complaint', field: 'CHIEFCOMPLAINT', more: ['secondary', 'Add Secondary Complaint'] },
       // ESO wants how long once there is a complaint: the number on the pad, its unit right under it
       { id: 'duration', q: 'How long has it been going on?', field: 'CHIEFCOMPLAINTDURATION', under: 'CHIEFTIMEUNITSOFCOMPLAINTDURATION', top: ['Minutes', 'Hours', 'Days'] },
+      // the onset and the last known well, in one box (the owner, 2026-12-09): both start as the time worked out from "how long",
+      // the last known well the same as the onset; either can be punched in on the pad when it is known, or when they differ
+      { id: 'onsetLkw', q: 'Onset and last known well', times2: true },
       { id: 'complaint2', q: 'Secondary complaint', field: 'SECONDARYCOMPLAINT', show: (a) => a.secondary === 'yes' },
       // where it is and the body system: filled from the main problem when that tells it, and only asked otherwise
       { id: 'location', q: 'Where on the body?', field: 'CHIEFCOMPLAINTANATOMICLOCATIONID' },
@@ -4985,15 +4988,22 @@
     quickProtocolAges();
     // a day tapped in (the day of an injury) is its ESO field
     for (const { ph, q } of quickAll()) { if (!q.dateField || !quickShown(ph, q)) continue; const t = quickField(q.dateField), day = dobDone(qk.ans[q.id]); if (t && day) { ed.fields[t.a] = { r: t.r, t: t.t, v: `${day} 00:00:00` }; qk.set[q.id] = [t.a]; } }
-    // The onset and the last known well are not asked: they follow how long it has been going on (the owner's rule: the same
-    // time), that long before the call was dispatched, both marked estimated
-    const dq = quickAll().find(x => x.q.id === 'duration'), df = quickField('CHIEFCOMPLAINTDURATION'), du = quickField('CHIEFTIMEUNITSOFCOMPLAINTDURATION');
+    // The onset and the last known well: with nothing punched in they follow how long it has been going on (the owner's rule: the
+    // same time), that long before the call was dispatched. Either can be punched in (`onsetLkw`); both are marked estimated.
+    { const t2 = quickOnsetLkw(), set = [];
+      for (const [ref, v] of [['COMPLAINTONSETTIME', t2.onset], ['ISCOMPLAINTONSETTIMEESTIMATED', t2.onset != null ? true : null], ['COMPLAINTLASTKNOWNWELL', t2.lkw], ['ISLASTKNOWNWELLESTIMATED', t2.lkw != null ? true : null]]) { if (v == null) continue; const t = quickField(ref); if (t) { ed.fields[t.a] = { r: t.r, t: t.t, v: v === true ? true : esoStamp(v) }; set.push(t.a); } }
+      if (set.length) qk.set.duration = set; }
+  }
+  // the two times as they stand: `base` is the one worked out from "how long", `onset` what is punched in or else that, `lkw` the
+  // onset unless it was punched in apart from it (`same: false`); null where there is none yet
+  function quickOnsetLkw() {
+    const qk = ed.quick, dq = quickAll().find(x => x.q.id === 'duration'), tq = quickAll().find(x => x.q.id === 'onsetLkw'), df = quickField('CHIEFCOMPLAINTDURATION'), du = quickField('CHIEFTIMEUNITSOFCOMPLAINTDURATION');
     const n = df && ed.fields[df.a] ? Number(ed.fields[df.a].v) : NaN, per = du && ed.fields[du.a] ? { seconds: 1 / 60, minutes: 1, hours: 60, days: 1440, weeks: 10080, months: 43200, years: 525600 }[String(nameOf(du.l, ed.fields[du.a].v)).trim().toLowerCase()] : null;
-    if (dq && quickShown(dq.ph, dq.q) && n > 0 && per) {
-      const at = esoStamp(quickCallTime() - Math.round(n * per) * 60000), set = [];
-      for (const [ref, v] of [['COMPLAINTONSETTIME', at], ['ISCOMPLAINTONSETTIMEESTIMATED', true], ['COMPLAINTLASTKNOWNWELL', at], ['ISLASTKNOWNWELLESTIMATED', true]]) { const t = quickField(ref); if (t) { ed.fields[t.a] = { r: t.r, t: t.t, v }; set.push(t.a); } }
-      if (set.length) qk.set.duration = set;
-    }
+    const base = dq && quickShown(dq.ph, dq.q) && n > 0 && per ? quickCallTime() - Math.round(n * per) * 60000 : null;
+    const A = (tq && quickShown(tq.ph, tq.q) && qk.ans.onsetLkw) || {};
+    const at = (x) => { const c = (x && x.t) || ''; if (c.length !== 4) return null; const d = callDay(); d.setDate(d.getDate() - (x.d || 0)); d.setHours(Number(c.slice(0, 2)), Number(c.slice(2)), 0, 0); return d.getTime(); };
+    const punched = at(A.o), onset = punched != null ? punched : base, same = A.same !== false;
+    return { base, onset, lkw: same ? onset : at(A.l), same, punched: punched != null, A };
   }
   // a question the path no longer reaches loses its answer and what it filled; what is known without asking is answered
   function quickPrune() {
@@ -5025,6 +5035,7 @@
     if (q.under) { const f = quickField(q.field), u = quickField(q.under), c = f && ed.fields[f.a], cu = u && ed.fields[u.a]; return c && c.v !== '' && c.v !== null && c.v !== undefined && (!u || cu) ? `${c.v}${u ? ' ' + String(nameOf(u.l, cu.v)).trim() : ''}` : ''; }
     if (q.when) { const v = ed.quick.ans[q.id]; if (v === undefined || v === null) return ''; const rows = whenRows(true), ms = whenMs(v, rows), r = v.k ? rows.find(x => x.k === v.k) : null; return ms ? hhmm(ms) : r ? `${v.m} min after ${r.from}` : ''; }
     if (q.clock) { const v = ed.quick.ans[q.id] || {}, t = v.t || ''; return t.length === 4 ? `${t.slice(0, 2)}:${t.slice(2)}${v.d ? ' the day before' : ''}` : ''; }
+    if (q.times2) { const t2 = quickOnsetLkw(); return t2.onset != null && t2.lkw != null ? `Onset ${hhmm(t2.onset)}, last known well ${t2.same ? 'the same' : hhmm(t2.lkw)}` : ''; }
     if (q.line) return String(ed.quick.ans[q.id] || '');
     if (q.weight) { const v = ed.quick.ans[q.id]; return v ? `${v} ${ed.quick.ans.weightUnit === 'kg' ? 'kg' : 'lb'}` : ''; }
     if (q.height) { const h = ed.quick.ans[q.id]; return h && h.ft && h.in !== undefined && h.in !== null ? `${h.ft} ft ${h.in} in` : ''; } // feet and inches both tapped: a height half tapped is not one
@@ -5914,7 +5925,7 @@
       const answered = !!quickAnswered(q);
       const ask = !q.text && !q.check && !q.flag && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need);
       // a question with two or three short answers takes half the width: two of them side by side, less to scroll
-      const few = q.line ? true : q.entry || q.crew || q.mins || q.dob || q.weight || q.height || q.when || q.pl || q.check || q.flag || q.under || q.clock || q.zip ? false : q.opts ? (!q.many && q.opts.length <= 3 && q.opts.reduce((n, o) => n + o[1].length, 0) <= 30) : (() => { const f = q.field && quickField(q.field); if (!f) return false; if (f.t === 'boolean') return true; const es = f.l ? listOf(f.l) : []; return es.length > 0 && es.length <= 3 && es.reduce((n, e) => n + String(e.n).trim().length, 0) <= 30; })();
+      const few = q.line ? true : q.entry || q.crew || q.mins || q.dob || q.weight || q.height || q.when || q.pl || q.check || q.flag || q.under || q.clock || q.times2 || q.zip ? false : q.opts ? (!q.many && q.opts.length <= 3 && q.opts.reduce((n, o) => n + o[1].length, 0) <= 30) : (() => { const f = q.field && quickField(q.field); if (!f) return false; if (f.t === 'boolean') return true; const es = f.l ? listOf(f.l) : []; return es.length > 0 && es.length <= 3 && es.reduce((n, e) => n + String(e.n).trim().length, 0) <= 30; })();
       const cls = `qq${few ? ' half' : ''}${!answered && next && ask ? ' next' : ''}${!answered && quickMust(qk.step, q, started) ? ' need' : ''}`; if (!answered && ask) next = false;
       if (q.flag) { html += `<div class="qflag" data-q="${esc(q.id)}"><button type="button" class="bub ${qk.ans[q.id] ? 'on' : ''}" data-qflag>${esc(qText(q))}</button>${qk.ans[q.id] ? '<span class="muted">No patient was reached: only how the call ended is asked here. Tap it again to take it back.</span>' : ''}</div>`; continue; }
       if (q.entry) { html += quickEntryCard(q, answered, !answered && cls.includes(' next')); continue; }
@@ -5976,6 +5987,22 @@
         const v = qk.ans[q.id] || {}, t = v.t || '', d0 = callDay(), dd = (n) => { const x = new Date(d0); x.setDate(x.getDate() - n); return `${two(x.getMonth() + 1)}/${two(x.getDate())}`; };
         html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))} <span data-clockshow style="margin-left:10px;font-variant-numeric:tabular-nums;letter-spacing:1px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:4px 10px">${esc(t.slice(0, 2).padEnd(2, '_'))}:${esc(t.slice(2).padEnd(2, '_'))}</span></div>
           <div class="qa" style="align-items:center">${[0, 1].map(n => `<button type="button" class="bub ${(v.d || 0) === n ? 'on' : ''}" data-clockday="${n}" style="padding:8px 14px;min-height:40px">${n ? (isToday(d0) ? 'Yesterday' : 'Day before') : (isToday(d0) ? 'Today' : 'Day of call')} ${dd(n)}</button>`).join('')}<div class="npad" data-clockpad>${'1234567890'.split('').map(x => `<button type="button" data-clockk="${x}">${x}</button>`).join('')}<button type="button" class="fn" data-clockk="back" title="Delete the last digit">←</button><button type="button" class="fn" data-clockk="clear" title="Clear">C</button></div></div></div>`;
+        continue;
+      }
+      if (q.times2) {
+        const t2 = quickOnsetLkw(), A = t2.A, on = A.on === 'l' && !t2.same ? 'l' : 'o', d0 = callDay();
+        const md = (ms) => { const x = new Date(ms); return `${two(x.getMonth() + 1)}/${two(x.getDate())}`; }, part = (x) => { const t = (x && x.t) || ''; return `${t.slice(0, 2).padEnd(2, '_')}:${t.slice(2).padEnd(2, '_')}`; };
+        // what each shows: the digits being punched in, else the time it has (with its day when that is not the day of the call), else blanks
+        const show = (k) => { const x = k === 'o' ? A.o : A.l, ms = k === 'o' ? t2.onset : t2.lkw; if (x && x.t && x.t.length < 4) return part(x); if (ms == null) return '__:__'; return `${hhmm(ms)}${ymd(new Date(ms)) === ymd(d0) ? '' : ' · ' + md(ms)}`; };
+        const cur = on === 'o' ? A.o : A.l, box = 'margin-left:8px;font-variant-numeric:tabular-nums;letter-spacing:1px;background:#fff;color:#111;border:1px solid #cbd5e1;border-radius:8px;padding:3px 9px';
+        const late = t2.onset != null && t2.lkw != null && t2.lkw > t2.onset;
+        html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))} <span class="muted" style="font-weight:400;font-size:14px">both marked estimated in ESO</span></div>
+          <div class="qa" style="align-items:center">
+            <button type="button" class="bub ${on === 'o' ? 'on' : ''}" data-t2pick="o" title="Punch the onset time in on the pad">Onset <span data-t2show="o" style="${box}">${esc(show('o'))}</span></button>
+            <button type="button" class="bub ${on === 'l' ? 'on' : ''}" data-t2pick="l" title="A last known well time of its own: punch it in on the pad">Last known well <span data-t2show="l" style="${box}">${esc(show('l'))}</span></button>
+            <button type="button" class="bub ${t2.same ? 'on' : ''}" data-t2same title="The last known well is the same time as the onset">Same as onset</button></div>
+          <div class="qa" style="align-items:center;margin-top:10px"><span class="muted" style="font-weight:700">${on === 'o' ? 'Onset' : 'Last known well'}:</span>${[0, 1].map(n => { const x = new Date(d0); x.setDate(x.getDate() - n); return `<button type="button" class="bub ${((cur && cur.d) || 0) === n && cur && cur.t ? 'on' : ''}" data-t2day="${n}" style="padding:8px 14px;min-height:40px">${n ? (isToday(d0) ? 'Yesterday' : 'Day before') : (isToday(d0) ? 'Today' : 'Day of call')} ${two(x.getMonth() + 1)}/${two(x.getDate())}</button>`; }).join('')}<div class="npad" data-t2pad>${'1234567890'.split('').map(x => `<button type="button" data-t2k="${x}">${x}</button>`).join('')}<button type="button" class="fn" data-t2k="back" title="Delete the last digit">←</button><button type="button" class="fn" data-t2k="clear" title="Clear">C</button></div></div>
+          <div class="muted" data-t2note style="margin-top:8px${late ? ';color:#b91c1c;font-weight:700' : ''}">${late ? 'The last known well is after the onset: check the two times.' : !t2.punched && t2.base != null ? 'The onset is worked out from how long it has been going on. Punch in the time (24-hour) when it is known.' : t2.onset == null ? 'Answer how long it has been going on, or punch in the onset time (24-hour).' : !t2.same && t2.lkw == null ? 'Punch in the last known well time (24-hour), or tap Same as onset.' : 'Times are 24-hour.'}</div></div>`;
         continue;
       }
       if (q.mins) {
@@ -6067,6 +6094,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.15.98: the Quick PCR shows the onset and the last known well in one box, with Same as onset and the number pad.)
   // ---- (0.15.97: possible conflicts are a list of their own, not counted in the scores or in what is to fix.)
   // ---- (0.15.96: whether a report goes back is a rule on the two scores, not the AI's call. See `aiSendBack`.)
   // ---- (0.15.95: two things of ESO's own that the AI took for the crew's are no longer passed on as such: the name of the first
@@ -6728,7 +6756,7 @@
     qk.modal = null; return true;
   }
   // the run-level fields ESO's validation names (ref -> its message), and the entry fields it has named on a row
-  const quickRefs = (q) => { if (q.own) return [OWN_PATIENT[q.own].r]; if (q.weight) return ['PATIENTWEIGHT']; if (q.dateField) return [q.dateField]; if (q.whenField) return [q.whenField]; if (q.clockField) return [q.clockField]; if (q.field) { const f = quickField(q.field), u = q.under && quickField(q.under); return (f ? [f.r] : []).concat(u ? [u.r] : []); } if (!q.set || !q.opts) return []; try { return (q.set(q.opts[0][0], ed.quick.ans) || []).map(([spec]) => quickField(spec)).filter(Boolean).map(f => f.r); } catch (e) { return []; } };
+  const quickRefs = (q) => { if (q.own) return [OWN_PATIENT[q.own].r]; if (q.weight) return ['PATIENTWEIGHT']; if (q.dateField) return [q.dateField]; if (q.whenField) return [q.whenField]; if (q.clockField) return [q.clockField]; if (q.times2) return ['COMPLAINTONSETTIME', 'COMPLAINTLASTKNOWNWELL']; if (q.field) { const f = quickField(q.field), u = q.under && quickField(q.under); return (f ? [f.r] : []).concat(u ? [u.r] : []); } if (!q.set || !q.opts) return []; try { return (q.set(q.opts[0][0], ed.quick.ans) || []).map(([spec]) => quickField(spec)).filter(Boolean).map(f => f.r); } catch (e) { return []; } };
   function quickWants(skip, all) { // `all`: the run as ESO has it, with nothing taken off for what the form is about to send
     const val = ed.quick.val || {}; const have = new Set((all ? [] : Object.values(ed.fields).map(f => f.r)).concat(skip || []));
     const flat = [...new Set(Object.entries(val).filter(([ref, x]) => x.err && !x.row && !have.has(ref)).map(([, x]) => x.msg).filter(Boolean))];
@@ -6821,6 +6849,15 @@
       if (/^\d+$/.test(next) && (Number(next[0]) > 2 || (next.length >= 2 && Number(next.slice(0, 2)) > 23) || (next.length >= 3 && Number(next[2]) > 5))) return;
       v.t = next;
     })));
+    // the onset and the last known well: which of the two the pad is for, Same as onset, the day, the digits
+    const t2Put = (el, fn) => { const q = qOf(el), v = JSON.parse(JSON.stringify(qk.ans[q.id] || {})); fn(v); for (const k of ['o', 'l']) if (v[k] && !v[k].t) delete v[k]; quickAnswer(q, Object.keys(v).length ? v : null); renderEditor(); };
+    W.querySelectorAll('[data-t2pick]').forEach(b => b.addEventListener('click', () => t2Put(b, v => { v.on = b.dataset.t2pick; if (v.on === 'l') v.same = false; })));
+    W.querySelectorAll('[data-t2same]').forEach(b => b.addEventListener('click', () => t2Put(b, v => { if (v.same === false) { delete v.same; delete v.l; v.on = 'o'; } else { v.same = false; v.on = 'l'; } })));
+    const t2Cur = (v) => { const k = v.on === 'l' && v.same === false ? 'l' : 'o'; return (v[k] = v[k] || {}); };
+    W.querySelectorAll('[data-t2day]').forEach(b => b.addEventListener('click', () => t2Put(b, v => { const x = t2Cur(v), n = Number(b.dataset.t2day); if (n) x.d = 1; else delete x.d; })));
+    W.querySelectorAll('[data-t2k]').forEach(b => b.addEventListener('click', () => t2Put(b, v => { const x = t2Cur(v), k = b.dataset.t2k, cur = x.t || '', next = k === 'clear' ? '' : k === 'back' ? cur.slice(0, -1) : cur.length >= 4 ? cur : cur + k;
+      if (/^\d+$/.test(next) && (Number(next[0]) > 2 || (next.length >= 2 && Number(next.slice(0, 2)) > 23) || (next.length >= 3 && Number(next[2]) > 5))) return;
+      x.t = next; if (!next) delete x.d; })));
     W.querySelectorAll('[data-utoq-open]').forEach(b => b.addEventListener('click', () => { const q = qOf(b); qk.utoOpen = qk.utoOpen === q.id ? null : q.id; renderEditor(); }));
     W.querySelectorAll('[data-utoq-pick]').forEach(b => b.addEventListener('click', () => { const q = qOf(b), d = utoDef(q), e = d && listOf(d.l).find(x => String(x.id) === b.dataset.utoqPick); if (e) utoPick(q, e.id); qk.utoOpen = null; renderEditor(); }));
     W.querySelectorAll('[data-utoq-clear]').forEach(b => b.addEventListener('click', () => { utoPick(qOf(b), null); renderEditor(); }));

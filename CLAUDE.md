@@ -485,6 +485,18 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   relationship, reason, comment, witness or facility are passed on; an id that is a crew row
   becomes the crew member; the patient's own name becomes "the patient"). **Check it against a
   capture of a signed run's Signatures view when there is one.**
+- **0.15.98: the Quick PCR's onset and last known well are one box (the owner, 2026-12-09:
+  "just in case the onset isn't the same as last known well").** Question `onsetLkw`
+  (`times2`), right under "How long has it been going on?". With nothing punched in it is as
+  before: both are the time worked out from how long, before the dispatch, the last known
+  well the same as the onset, both marked estimated. The box shows the two times, "Same as
+  onset" (lit by default) and a number pad with the day (day of call or the day before):
+  tap Onset or Last known well to say which the pad is for; tapping Last known well, or
+  Same as onset when lit, gives the last known well a time of its own (`same: false`), and
+  Same as onset puts it back. Answer: `{ o: {t, d}, l: {t, d}, same, on }`. `quickOnsetLkw()`
+  is the one place the two times are worked out (the settle, the box and `quickAnswered` all
+  use it). Not done while the last known well is apart and not punched in; a note when it is
+  after the onset.
 - **0.15.97: possible conflicts are a list of their own (the owner, 2026-12-09: "separate
   the possible conflicts from the score altogether", so a biller sees whether each is a true
   conflict before judging the report, and tells him of the false ones so the AI can be

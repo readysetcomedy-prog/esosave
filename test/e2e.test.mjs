@@ -2918,6 +2918,26 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await bub('duration', 'Minutes');
   await waitFor(async () => { const f = (await draft())?.fields || {}; return String(f['narrative.patientComplaint.chiefComplaintDuration']?.v) === '30' && f['narrative.patientComplaint.chiefTimeUnitsOfComplaintDuration']?.v === 7081 && (await twHas('.qq[data-q="duration"].done')); }, { label: 'thirty minutes' });
   await waitFor(async () => { const f = (await draft())?.fields || {}; return f['narrative.patientComplaint.complaintOnsetTime']?.v === '09/15/2026 13:32:00' && f['narrative.patientComplaint.isComplaintOnsetTimeEstimated']?.v === true && f['narrative.patientComplaint.complaintLastKnownWell']?.v === '09/15/2026 13:32:00' && f['narrative.narrativeTimes.isLastKnownWellEstimated']?.v === true; }, { label: 'thirty minutes before the call was dispatched: the onset and the last known well, estimated' });
+  // the two are in one box under it: both the time worked out, the last known well the same as the onset; either is punched in on
+  // the pad when it is known, and Same as onset puts the last known well back with the onset
+  { const t2 = () => shEval(() => { const q = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="onsetLkw"]'); return q ? [q.querySelector('[data-t2show="o"]').textContent, q.querySelector('[data-t2show="l"]').textContent, q.querySelector('[data-t2same]').classList.contains('on'), q.classList.contains('done')] : null; });
+    const punch = (digits) => shEval((d) => { for (const k of d) document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="onsetLkw"] [data-t2k="' + k + '"]').click(); }, digits);
+    const two = async () => { const f = (await draft())?.fields || {}; return [f['narrative.patientComplaint.complaintOnsetTime']?.v, f['narrative.patientComplaint.complaintLastKnownWell']?.v, f['narrative.narrativeTimes.isLastKnownWellEstimated']?.v].join(' | '); };
+    assert.deepEqual(await t2(), ['13:32', '13:32', true, true]);
+    await twClick('.qq[data-q="onsetLkw"] [data-t2pick="l"]');
+    assert.deepEqual(await t2(), ['13:32', '__:__', false, false], 'a last known well of its own: not done until it is punched in');
+    await punch(['1', '3', '0', '0']);
+    await waitFor(async () => (await two()) === '09/15/2026 13:32:00 | 09/15/2026 13:00:00 | true', { label: 'the last known well, punched in apart from the onset' });
+    assert.deepEqual(await t2(), ['13:32', '13:00', false, true]);
+    await twClick('.qq[data-q="onsetLkw"] [data-t2day="1"]');
+    await waitFor(async () => (await two()) === '09/15/2026 13:32:00 | 09/14/2026 13:00:00 | true', { label: 'the day before' });
+    await twClick('.qq[data-q="onsetLkw"] [data-t2same]');
+    await waitFor(async () => (await two()) === '09/15/2026 13:32:00 | 09/15/2026 13:32:00 | true', { label: 'Same as onset' });
+    assert.deepEqual(await t2(), ['13:32', '13:32', true, true]);
+    await punch(['1', '3', '4', '0']);
+    await waitFor(async () => (await two()) === '09/15/2026 13:40:00 | 09/15/2026 13:40:00 | true', { label: 'the onset punched in: the last known well follows it' });
+    await punch(['clear']);
+    await waitFor(async () => (await two()) === '09/15/2026 13:32:00 | 09/15/2026 13:32:00 | true', { label: 'cleared: the time worked out from how long, again' }); }
   await bub('factors', 'No');
   // pregnancy, after the barriers: the likely answers, the rest behind More
   assert.deepEqual(await bubs('pregnant'), ['No', 'Yes, Weeks Unknown', 'Possible, Unconfirmed', 'More…']);
