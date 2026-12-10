@@ -495,6 +495,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.17.8: "Use" on a vital that lacks things** (the owner, 2026-12-10: vitals read off a
+  monitor have their numbers and little else, and each had to be opened and redone). In the
+  feed, under "ESO expects more in this vital", `Use:` lists the call's other vitals that
+  have something to give; a tap takes it into this one (`quickVitalGives`): what a copy
+  keeps and this vital has not got. Never a number read off the patient (`VITAL_READ`),
+  never the ECG, never an "unable to obtain" for something this vital has; the pain is
+  taken (his word). Nothing the vital already holds is changed, and no new entry is made.
 - **0.17.7: a vital, an assessment or a treatment never opens with a time** (the owner,
   2026-12-10: "none of these things are supposed to already have a time, that's the whole
   point": they are put in at another moment than when they happened). `quickNewItem` gives a

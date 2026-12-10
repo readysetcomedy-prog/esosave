@@ -6084,6 +6084,16 @@
     if (it.kind === 'assessment') { const ab = (it.findings || []).filter(x => x && x.id && x.id !== 'No_Abnormalities' && x.id !== 'Not_Assessed').length; out.push(['Findings', ab ? `${ab} noted` : 'no abnormalities noted']); }
     return out;
   }
+  // "Use": a vital that still lacks things (one read off a monitor has its numbers and little else) takes the rest from another
+  // vital of the call, without a new copy being made (the owner, 2026-12-10). What it takes is what a copy keeps and it has not
+  // got: how each thing was taken and what was observed, and the pain; never a number read off the patient, never an ECG (that
+  // is a reading too), and not an "unable to obtain" for something this vital has. Nothing it already holds is changed.
+  function quickVitalGives(T, S) {
+    if (!T || !S || T === S || T.kind !== 'vital' || S.kind !== 'vital' || T.sent) return [];
+    const M = memberFields(T.root);
+    return Object.keys(S.fields || {}).filter(k => { if (T.fields[k] || VITAL_READ.test(k) || /^cardiacMonitoring\./.test(k)) return false;
+      const m = M.find(x => x.rel === k), sp = m && isPN(m) ? pnSpec(m) : null; return !(sp && Object.keys(T.fields).some(x => sp[2].test(x))); });
+  }
   function quickFeed() {
     const qk = ed.quick, rows = whenRows(true), need = quickFeedNeed(), small = 'style="padding:8px 14px;min-height:40px;font-size:15px"';
     const order = (it) => it.at ? it.at : it.when ? 9e15 + rows.findIndex(r => r.k === it.when.k) * 1e4 + Number(it.when.m || 0) : 9.9e15;
@@ -6093,7 +6103,8 @@
     const card = ({ it, i }) => { const lacks = !it.sent && it.kind === 'vital' && vitalNeeds(it).length, title = it.kind === 'vital' ? '' : itemTitle(it);
       return `<div class="feed ${it.kind}${lacks ? ' lacks' : ''}" data-feeditem="${i}"><div class="fhead"><span class="fkind ${it.kind}">${FEED_NAME[it.kind]}</span><b>${it.at ? esc(hhmm(it.at)) : '--:--'}</b>${title ? `<span style="font-weight:700">${esc(title)}</span>` : ''}<span class="muted" data-feedwhere>${esc(where(it))}</span>${it.sent ? '<span class="muted" style="font-weight:700">· sent</span>' : ''}<span style="flex:1"></span>
         <button type="button" class="bub" data-copyitem="${i}" ${small} title="A new one like this, without its time or the numbers read off the patient">⧉ Copy</button><button type="button" class="bub" data-openitem="${i}" ${small}>${it.sent ? 'Look' : 'Open'}</button></div>
-        <div class="fbody">${quickBreakdown(it).map(([n, v]) => `<span><span class="muted">${esc(n)}</span> <b>${esc(v)}</b></span>`).join('') || '<span class="muted">nothing entered</span>'}</div>${lacks ? '<div style="color:#b91c1c;font-weight:700;margin-top:6px">ESO expects more in this vital: open it, what is missing is outlined in red.</div>' : ''}</div>`; };
+        <div class="fbody">${quickBreakdown(it).map(([n, v]) => `<span><span class="muted">${esc(n)}</span> <b>${esc(v)}</b></span>`).join('') || '<span class="muted">nothing entered</span>'}</div>${lacks ? '<div style="color:#b91c1c;font-weight:700;margin-top:6px">ESO expects more in this vital: open it, what is missing is outlined in red.</div>' : ''}${lacks ? (() => { const from = ed.items.map((x, n) => ({ x, n })).filter(({ x }) => x.kind === 'vital' && !quickEmpty(x) && quickVitalGives(it, x).length);
+          return from.length ? `<div data-usebox style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><b title="Take the rest from another vital: how each thing was taken and what was observed, never its numbers">Use:</b>${from.map(({ x, n }) => `<button type="button" class="bub" data-usevital="${n}" data-useto="${i}" ${small}>${esc(quickName(x))}${x.at ? ' · ' + esc(hhmm(x.at)) : ''}</button>`).join('')}</div>` : ''; })() : ''}</div>`; };
     return `<h2>Vitals, assessments and treatments</h2><div class="muted">Add one, then pick when it was done. They stack here in the order of their times. Copy starts a new one like it, without the time or the numbers.</div>
       <div class="qa feedadd" style="margin:12px 0;display:flex;gap:10px;flex-wrap:wrap" data-feedadd>${quickFeedRoots().map(r => `<button type="button" data-qadd="${esc(r)}">＋ ${FEED_NAME[catalog.items[r]]}</button>`).join('')}</div>
       ${need.length ? `<div data-feedneed style="color:#b91c1c;font-weight:700;margin:0 0 12px">Still wanted on this call: ${need.map(k => k === 'vital' ? 'two sets of vitals' : k === 'assessment' ? 'an assessment' : 'a treatment').join(', ')}.</div>` : ''}
@@ -6307,6 +6318,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.17.8: Use, on a vital that lacks things in the feed: the rest from another vital. See `quickVitalGives`.)
   // ---- (0.17.5: an alert's own details drop in under its time on the form; a provider is said by name in the feed.)
   // ---- (0.17.3: a monitor's printouts are photographed one after another and read once. See `attKeep`, `attMoreDone`.)
   // ---- (0.17.0: the Quick PCR is one page, with a feed of the vitals, assessments and treatments. See `quickFeed`, `quickContent`.)
@@ -7560,6 +7572,7 @@
     quickPaint(W);
     // what is typed counts as it is typed, and stops counting when it is erased
     if (!W._paint) { W._paint = true; for (const ev of ['input', 'change']) W.addEventListener(ev, () => setTimeout(() => { if (ed && ed.quick && tplWin === W) quickPaint(W); }, 0), true); }
+    W.querySelectorAll('[data-usevital]').forEach(b => b.addEventListener('click', () => { const T = ed.items[Number(b.dataset.useto)], S = ed.items[Number(b.dataset.usevital)]; for (const k of quickVitalGives(T, S)) T.fields[k] = JSON.parse(JSON.stringify(S.fields[k])); renderEditor(); }));
     W.querySelectorAll('[data-copyitem]').forEach(b => b.addEventListener('click', () => { const src = ed.items[Number(b.dataset.copyitem)]; if (src) quickNewItem(src.root, src); renderEditor(); }));
     W.querySelectorAll('[data-newitem]').forEach(b => b.addEventListener('click', () => { quickNewItem(qk.modal.choose); renderEditor(); }));
     W.querySelectorAll('[data-openitem]').forEach(b => b.addEventListener('click', () => { qk.modal = { item: Number(b.dataset.openitem) }; renderEditor(); }));

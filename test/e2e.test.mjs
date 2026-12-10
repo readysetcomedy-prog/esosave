@@ -4542,6 +4542,19 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
     assert.equal((await strips())[n0].pages.length, 2, 'both pictures, together');
     const all = ((await T.storage()).qpcrAtt || {})[id] || [];
     assert.ok(all.length === docs0 + 1 && all[all.length - 1].n === 2 && all[all.length - 1].type === 'Monitor Printout', 'one attachment of two pages'); }
+  // ---- Use: a vital read off the monitor has its numbers and little else; in the feed it takes the rest from another vital of the
+  // call with one tap (how each thing was taken, what was observed), and none of that vital's numbers
+  { await twClick('[data-qact=unatt]'); await waitFor(() => twHas('.qhead [data-qact=feed]'), { label: 'the form' });
+    await twClick('.qhead [data-qact=feed]'); await waitFor(() => twHas('[data-feedadd]'), { label: 'the feed' });
+    const items = async () => (await draft()).items, mi = (await items()).findIndex(it => it.kind === 'vital' && it.from && new Date(it.at).getMinutes() === 22), before = (await items())[mi].fields;
+    await waitFor(() => twHas(`[data-feeditem="${mi}"] [data-usebox] [data-usevital]`), { label: 'Use, under what ESO expects of it' });
+    assert.match(await tw(`[data-feeditem="${mi}"] [data-usebox]`), /^Use:Vital \d/);
+    const si = Number(await shEval((m) => document.getElementById('esosave-host').shadowRoot.querySelector(`.tplwin [data-feeditem="${m}"] [data-usevital]`).dataset.usevital, mi)), src = (await items())[si].fields;
+    await twClick(`[data-feeditem="${mi}"] [data-usevital]`);
+    const after = await waitFor(async () => { const f = (await items())[mi].fields; return Object.keys(f).length > Object.keys(before).length ? f : null; }, { label: 'the rest, taken from the other vital' });
+    const READ = /^(bloodPressure\.(bloodPressureSystolic|bloodPressureDiastolic|shockIndex)|pulse\.pulseRate|respiration\.respirationRate|etCO2SPO2CO\.|glucoseAndTemp\.|revisedTraumaScore\.|cardiacMonitoring\.)/, added = Object.keys(after).filter(k => !(k in before));
+    assert.ok(added.length > 0 && added.every(k => !READ.test(k) && JSON.stringify(after[k].v) === JSON.stringify(src[k].v)), 'what was observed and how it was taken: ' + added.join(', '));
+    assert.ok(Object.keys(before).every(k => JSON.stringify(after[k].v) === JSON.stringify(before[k].v)) && after['pulse.pulseRate'].v === '88', 'nothing the monitor gave is changed'); }
 });
 
 test('the paperwork reader has a switch of its own: with it off (and the AI check and narrative on) nothing is read when it is attached and nothing is put on the form; the papers are read only when a narrative is being made, for what they say', async () => {
