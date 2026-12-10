@@ -2752,8 +2752,13 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await app(() => window.app.openTab('Incident'));
   await waitFor(async () => !!(await T.storage()).catalog, { label: 'catalog' });
   const bub = (q, label) => shEval(([qid, l]) => { const b = Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll(`.tplwin .qq[data-q="${qid}"] .bub`)).find(x => x.textContent.trim() === l); if (!b) throw new Error(`no bubble ${qid} ${l}`); b.click(); }, [q, label]);
-  const tabs = () => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .pages [data-step]')).map(b => b.textContent.replace(/\d+\/\d+$/, '').trim()));
-  const asked = () => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .body .qq[data-q]')).map(x => x.dataset.q));
+  // the parts of the call, as the buttons at the top name them (without the time and the count each carries)
+  const tabs = () => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .pages [data-step]')).map(b => { const c = b.cloneNode(true); c.querySelectorAll('small, .cnt').forEach(x => x.remove()); return c.textContent.trim(); }));
+  // what is asked in the part of the call the page is at (the form is one page: each part is a section of it)
+  const asked = () => shEval(() => { const r = document.getElementById('esosave-host').shadowRoot, on = r.querySelector('.tplwin .pages [data-step].on'), sec = on && r.querySelector(`.tplwin .body [data-sec="${on.dataset.step}"]`); return Array.from((sec || r.querySelector('.tplwin .body')).querySelectorAll('.qq[data-q]')).map(x => x.dataset.q); });
+  // the feed of vitals, assessments and treatments, and back to a part of the form
+  const feed = async () => { if (!(await twHas('[data-feedadd]'))) { await twClick('.qhead [data-qact=feed]'); await waitFor(() => twHas('[data-feedadd]'), { label: 'the feed' }); } };
+  const form = async (n) => { await twClick(`.pages [data-step="${n}"]`); await waitFor(() => twHas(`.body [data-sec="${n}"]`), { label: 'the form' }); };
   const draft = async () => (await T.storage())['qpcr:' + id];
   const bubs = (q) => shEval((qid) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll(`.tplwin .qq[data-q="${qid}"] .bub`)).map(b => b.textContent), q);
   const val = (sel) => shEval((s) => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + s).value, sel);
@@ -2762,6 +2767,21 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the first question' });
   assert.deepEqual(await tabs(), ['Dispatched → On Scene', 'On Scene → Transport', 'Patient', 'Transport → Destination', 'Destination → Ten Eight', 'Review & Send']);
   assert.ok(!(await twHas('[data-qact=test]')), 'the test call tool is the owner\'s alone');
+  // ---- one page (0.17.0): every part of the call is a section of the one form, under its own heading with its times; the
+  // buttons at the top go to a part, and follow the page as it is scrolled, as does the part's name and times beside Pull CAD
+  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .body [data-sec] [data-sech] h2')).map(h => h.textContent)), await tabs(), 'a section for each part, in order');
+  assert.ok(!(await twHas('.stepnav [data-qnav]')), 'no Next and Back: it is one page');
+  assert.match(await tw('.pages [data-step="0"]'), /^Dispatched → On Scene14:02/, 'a part\'s button carries its time');
+  { const at = (n) => shEval((k) => { const r = document.getElementById('esosave-host').shadowRoot, b = r.querySelector('.tplwin .body'), sec = b.querySelector(`[data-sec="${k}"]`); b.scrollTop = k ? b.scrollTop + sec.getBoundingClientRect().top - b.getBoundingClientRect().top : 0; b.dispatchEvent(new Event('scroll')); }, n);
+    const on = () => shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; return [(r.querySelector('.tplwin .pages [data-step].on') || { dataset: {} }).dataset.step, (r.querySelector('.tplwin [data-qnow] .qnowname') || {}).textContent]; });
+    assert.deepEqual(await on(), ['0', 'Dispatched → On Scene']);
+    await at(1); await waitFor(async () => (await on()).join() === '1,On Scene → Transport', { label: 'scrolled to the next part: the top follows' });
+    assert.match(await tw('[data-qnow] [data-qtimes]'), /On scene14:11.*Left scene14:29/);
+    await at(0); await waitFor(async () => (await on())[0] === '0', { label: 'and back' }); }
+  // Red: how many things on the form are still red, and a tap to the next one
+  { const reds = await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .body .qq.need').length);
+    assert.match(await tw('[data-redcount]'), /^Red \d+$/); assert.ok(Number((await tw('[data-redcount]')).slice(4)) >= reds);
+    if (reds) { await twClick('[data-qred="next"]'); await waitFor(() => twHas('.body .qq.need.flash'), { label: 'taken to a red one' }); await twClick('.pages [data-step="0"]'); } }
   // the tabs stay in view (outside what scrolls), with the stretch's two times beside them
   assert.ok(await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; return !r.querySelector('.tplwin .body .pages') && !!r.querySelector('.tplwin .qhead .pages'); }), 'tabs are not in the scrolling part');
   await waitFor(async () => /Dispatched14:02.*On scene14:11/.test(await tw('[data-qtimes]')), { label: 'the stretch\'s times' });
@@ -2795,9 +2815,9 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await pick('incident.response.requestedByItemID', 'Family'); await pick('incident.response.isFirstUnitOnSceneID', 'Yes');
   await waitFor(async () => (await draft())?.fields?.['incident.response.requestedByItemID']?.v === 434 && (await draft())?.fields?.['incident.response.isFirstUnitOnSceneID']?.v === 9201, { label: 'requested by, first unit on scene' });
   // a stretch missing a time says so above its times (the medic pulls CAD in ESO); one with both does not
-  assert.ok(!(await twHas('[data-cadhint]')), 'dispatched and on scene are both on the run');
+  assert.match(await tw('[data-cadhint]'), /^Pull CAD to update times/, 'said once for the whole form, while any part of the call still lacks a time (here the destination\'s)');
   // on scene: adult or child and injury pick the path; the level of care is the crew's, not asked
-  await twClick('.stepnav [data-qnav="1"]');
+  await twClick('.pages [data-step="1"]');
   await waitFor(() => twHas('.qq[data-q="age"]'), { label: 'on scene' });
   // what must be answered is red, not yellow: who requested the unit and whether it was first on scene always; on this tab, once
   // anything about the patient is answered, everything else but a treatment
@@ -2985,16 +3005,19 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // the entry buttons stay in view with the tabs; a vital opens in its own window
   // the entries are asked in the flow of the stretch, not as buttons above it: what ESO wants is outlined until it is there,
   // a treatment is there to add; the first vital is just added
-  assert.ok(await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; return !r.querySelector('.tplwin .qhead [data-qadd]') && !!r.querySelector('.tplwin .body .qq.entry [data-qadd]'); }), 'the entries are part of the page');
-  const addLabel = (qid) => tw(`.body .qq[data-q="${qid}"] [data-qadd]`);
-  assert.equal(await addLabel('s:vital'), '＋ Add a vital'); assert.equal(await addLabel('s:assess'), '＋ Add an assessment'); assert.equal(await addLabel('s:treat'), '＋ Add a treatment to this time period');
-  assert.ok(await twHas('.qq[data-q="s:vital"].need') && await twHas('.qq[data-q="s:history"].need') && !(await twHas('.qq[data-q="s:treat"].need')), 'a vital and the history are wanted; a treatment only if there was one');
+  // (since 0.17.0 the vitals, assessments and treatments are not asked inside the parts of the call: one button at the top opens
+  // their feed, red while something is wanted, with the three to add)
+  assert.ok(await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; return !r.querySelector('.tplwin .body [data-qadd]') && !r.querySelector('.tplwin .body .qq[data-q="s:vital"]') && !!r.querySelector('.tplwin .qhead [data-qact=feed].need'); }), 'the entries have their own button, red while something is wanted');
+  assert.ok(await twHas('.qq[data-q="s:history"].need'), 'the history is wanted, and is still asked in the form');
+  await feed();
+  assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-feedadd] [data-qadd]')).map(b => b.textContent)), ['＋ Vital', '＋ Assessment', '＋ Treatment']);
+  assert.match(await tw('[data-feedneed]'), /^Still wanted on this call: two sets of vitals, an assessment\.$/, 'a treatment only if there was one');
   await twClick('[data-qadd="vitals.vitalSigns"]');
   await waitFor(() => twHas('.qmodal .qcard[data-item]'), { label: 'the vital\'s own window' });
   // the stretch has ended (both its times are on the chart): the time is not guessed, likely ones are offered
-  assert.match(await tw('.qcard [data-qwindow]'), /On scene 14:11 → Left scene 14:29/);
+  assert.ok(!(await twHas('.qcard [data-qwindow]')), 'no part of the call is its own until it has a time');
   assert.equal(await val('.qcard [data-itemtime]'), '');
-  assert.deepEqual(await wrows('.qcard'), ['scene:1 2 3 5 7 10 12 15', 'ride:1 2 3 5 10 15 20 30'], 'the same parts of the call, in minutes');
+  assert.deepEqual((await wrows('.qcard')).slice(0, 2), ['scene:1 2 3 5 7 10 12 15', 'ride:1 2 3 5 10 15 20 30'], 'the same parts of the call, in minutes');
   // a number is punched on the pad above its box, and no further than ESO takes; what depends on a value shows once the value is there
   const punch = (rel, keys) => shEval(([s, ks]) => { for (const k of ks) document.getElementById('esosave-host').shadowRoot.querySelector(`.tplwin .qcard ${s} [data-np="${k}"]`).click(); }, [rowSel('0|' + rel), keys]);
   const fields0 = async () => (await draft())?.items?.[0]?.fields || {};
@@ -3051,9 +3074,9 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => (await val('.qcard [data-itemtime]')) === '14:20', { label: 'the time, from one tap' });
   await twClick('.qcard [data-qact=closeitem]');
   await waitFor(async () => !(await twHas('.qmodal')), { label: 'closed' });
-  assert.match(await tw('.qq[data-q="s:vital"] .chip'), /^Vital 1 · 14:20$/);
-  assert.ok(!(await twHas('.qq[data-q="s:vital"] .chip.need')) && !(await twHas('.qq[data-q="s:vital"].need')), 'nothing ESO expects is missing from it, and the card is no longer outlined');
-  assert.equal(await addLabel('s:vital'), '＋ Add another vital during this period');
+  assert.match((await tw('[data-feed] .feed.vital .fhead')).replace(/\s+/g, ' '), /^Vital14:20On scene · 7 min after patient contact/, 'in the feed, with its time and when in the call it was');
+  assert.ok(!(await twHas('[data-feed] .feed.lacks')), 'nothing ESO expects is missing from it');
+  await form(1);
   // history: bubbles, all that apply; More lists every choice, to search and tap, with Done in view
   assert.ok(!(await twHas('.qq[data-q="s:history"] [data-morelist]')), 'a short list is all bubbles: nothing more to look for');
   // who the history came from: right under it
@@ -3064,6 +3087,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClickText('.qq[data-q="s:history"] [data-listid]', 'COPD');
   await waitFor(async () => (await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qq[data-q="s:history"] .bub.on')).map(b => b.textContent))).join() === 'Hypertension,COPD' && !(await twHas('.qq[data-q="s:history"].need')), { label: 'the history, picked on the page' });
   // a treatment: a medication or a procedure first, then only what goes with it
+  await feed();
   await twClick('[data-qadd="flowchartTreatments.treatments"]');
   await waitFor(() => twHas('.qcard [data-treatmost] [data-treatid]'), { label: 'what was done?' });
   assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-treatmost] [data-treatid]')).map(b => b.textContent)), ['CPAP', 'Oxygen', 'IV Therapy', 'Aspirin'], 'for a 911 call: what the agency has picked most, then the starting list in its order; never empty');
@@ -3084,8 +3108,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await pick('3|route', 'Nasal Cannula');
   await twClick('.qcard [data-wrow="scene"] [data-wmin="12"]');
   await twClick('.qcard [data-qact=closeitem]');
-  await waitFor(async () => /Treatment 1 · Oxygen · 14:25/.test((await tw('.qq[data-q="s:treat"] .chips')) || ''), { label: 'the treatment, by its number and name' });
-  assert.equal(await addLabel('s:treat'), '＋ Add another treatment to this period');
+  await waitFor(async () => /^Treatment14:25Oxygen/.test(((await tw('[data-feed] .feed.treatment .fhead')) || '').replace(/\s+/g, ' ')), { label: 'the treatment in the feed, by its time and name' });
   // the next one offers a copy by number and name; a new one left empty is not kept
   await twClick('[data-qadd="flowchartTreatments.treatments"]');
   await waitFor(() => twHas('.qmodal [data-copyitem]'), { label: 'copy a treatment?' });
@@ -3158,6 +3181,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.deepEqual(Object.keys(useRow.settings).sort(), ['c', 'v']);
   assert.ok((useRow.settings.c['*|UDL.FLOWCHARTTREATMENTREGISTRY'][1418] || 0) < 99, 'the earlier counts were not carried over');
   // signs and symptoms, and the protocol: bubbles, all that apply; More lists every choice, to search and tap, with Done in view
+  await form(1);
   await twClickText('.qq[data-q="s:sign"] [data-listid]', 'Chest pain');
   await waitFor(() => twHas('.qq[data-q="s:protocol"] [data-morelist]'), { label: 'the protocols' });
   assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qq[data-q="s:protocol"] [data-listid]')).map(b => b.textContent)), ['Universal Patient Care/ Initial Patient Contact', 'Interfacility Transfers', 'Cardiac Chest Pain', 'Abdominal Pain', 'Altered Mental Status', 'Stroke/TIA', 'Seizure', 'Pain Control', 'Injury-General Trauma Management'], 'the likely ones, without their "Medical-"');
@@ -3176,7 +3200,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // the weight on the pad and the height as feet and inches, both always estimates
   await twClick('[data-step="2"]');
   await waitFor(() => twHas('.qq[data-q="dob"]'), { label: 'the Patient tab' });
-  assert.equal(await twHas('[data-qtimes]'), false, 'not a stretch of the call: no times beside the tabs');
+  assert.equal(await twHas('[data-sec="2"] [data-qtimes]'), false, 'not a stretch of the call: no times beside its heading');
   assert.ok(await twHas('.qq[data-q="pFirst"].need') && await twHas('.qq[data-q="sex"].need') && await twHas('.qq[data-q="race"].need'), 'a patient was seen: everything about who they are must be answered');
   await twType('.qq[data-q="pFirst"] [data-qline]', 'JANE'); await twType('.qq[data-q="pLast"] [data-qline]', 'DOE');
   const dobTap = (sel) => twClick('.qq[data-q="dob"] ' + sel);
@@ -3236,9 +3260,8 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(() => twHas('.qq[data-q="position"]'), { label: 'the form is back where it was' });
   assert.ok(await twHas('.qq[data-q="position"].need') && await twHas('.qq[data-q="lights2"].need') && !(await twHas('.qq[data-q="t:assess"].need')) && !(await twHas('.qq[data-q="t:treat"].need')), 'a transport: its tab must be answered, but for an assessment and a treatment');
   await bub('position', 'Fowlers');
-  // on the way another set of vitals is wanted; an assessment or a treatment is there to add
-  assert.deepEqual([await addLabel('t:vital'), await addLabel('t:assess'), await addLabel('t:treat')], ['＋ Add a vital', '＋ Add an assessment to this time period', '＋ Add a treatment to this time period']);
-  assert.ok(await twHas('.qq[data-q="t:vital"].need') && !(await twHas('.qq[data-q="t:assess"].need')));
+  // another set of vitals is wanted on the call: the entries' button at the top is red for it
+  assert.ok(await twHas('.qhead [data-qact=feed].need') && !(await twHas('.body .qq[data-q="t:vital"]')));
   // the last stretch has vitals and treatments too; a new vital offers a copy; its stretch is still open, so its time is now
   await twClick('[data-step="4"]');
   await waitFor(() => twHas('.qq[data-q="handoff"]'), { label: 'destination' });
@@ -3247,9 +3270,9 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await shEval(() => { const i = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="xfer"] [data-qmins]'); i.value = '15'; i.dispatchEvent(new Event('change', { bubbles: true })); });
   await waitFor(async () => (await draft())?.ans?.xfer === '15', { label: 'a number of minutes that is not one of the bubbles' });
   await bub('fromAmbulance', 'Stretcher');
-  assert.deepEqual([await addLabel('d:vital'), await addLabel('d:assess'), await addLabel('d:treat')], ['＋ Add a vital', '＋ Add an assessment to this time period', '＋ Add a treatment to this time period'], 'all three are there to add on the last stretch');
-  assert.ok(!(await twHas('.body .chip')) && (await twHas('.qq[data-q="d:vital"].need')) && !(await twHas('.qq[data-q="d:assess"].need')), 'the scene\'s entries are not listed here; the run has one set of vitals, so another is wanted here too');
   assert.ok(await twHas('.qq[data-q="handoff"].need') && !(await twHas('.qq[data-q="xfer"].need')), 'the rest of this tab must be answered; what is answered is not red');
+  await feed();
+  assert.match(await tw('[data-feedneed]'), /^Still wanted on this call: an assessment, two sets of vitals\.$/, 'the run has one set of vitals, so another is wanted, and no assessment yet');
   await twClick('[data-qadd="vitals.vitalSigns"]');
   await waitFor(() => twHas('.qmodal [data-copyitem]'), { label: 'asked whether to copy' });
   assert.match(await tw('.qmodal .qcard'), /Copy one you already did\?[\s\S]*Vital 1\s*14:20/);
@@ -3259,13 +3282,14 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // a copy keeps how it was taken and what was seen, never a number read off the patient: those are entered afresh
   assert.equal(await val('.qcard ' + rowSel('6|pulse.pulseRate') + ' [data-in]'), '', 'the pulse rate is not carried over');
   assert.equal((await draft()).items[6].fields.respirationPertinentNegativeId?.v, 9312, 'what is not a reading stays');
-  assert.notEqual(await val('.qcard [data-itemtime]'), '', 'an open stretch: the time is now');
+  assert.equal(await val('.qcard [data-itemtime]'), '', 'this call began days ago: "now" is not its time, so it is picked (a part of the call still open and begun within three hours starts at now)');
   await twType('.qcard ' + rowSel('6|pulse.pulseRate') + ' [data-in]', '88');
   // a time is typed in 24 hours, with or without the colon
   assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qcard [data-itemtime]').type), 'text', 'not the browser\'s AM/PM box');
   await twType('.qcard [data-itemtime]', '1440');
   await waitFor(async () => (await val('.qcard [data-itemtime]')) === '14:40', { label: 'time typed' });
   await twClick('.qcard [data-qact=closeitem]');
+  await form(4);
   await bub('handoff', 'Nurse');
   // review: one question for delays, the nudge in the boxes, what ESO still wants, the facts kept for the narrative
   await twClick('[data-step="5"]');
@@ -3315,7 +3339,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.ok(d1.facts.some(f => f.q === 'Who did what on this call?' && f.a === 'TEST, MEDIC: Lead Trans'));
   assert.ok(d1.facts.some(f => f.q === 'Ambulance necessity' && /^Emergency: a sudden illness .* moved by stretcher\.$/.test(f.a)), 'the sentences picked are kept in plain words');
   assert.ok(d1.facts.some(f => f.phase === 'On Scene → Transport' && f.a === 'Hypertension, COPD'));
-  assert.ok(d1.facts.some(f => f.phase === 'Destination → Ten Eight' && /14:40 · Rate 88/.test(f.a)), 'entries are facts, under their stretch');
+  assert.ok(d1.facts.some(f => /→/.test(f.phase || '') && /14:40 · Rate 88/.test(f.a)), 'entries are facts, under the part of the call their time puts them in');
   // closed and reopened: nothing on ESO yet, and the answers are still there
   await twClick('[data-qact=close]');
   assert.equal((await T.record(id)).tree.incident?.response?.runTypeId, undefined, 'nothing is on ESO until it is sent');
@@ -3393,7 +3417,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
     await waitFor(() => twHas('.qq[data-q="apt"]'), { label: 'the patient tab' });
     assert.ok(!(await twHas('.qq[data-q="apt"].done')) && !(await twHas('.qq[data-q="apt"].need')), 'the apartment is not answered and not red');
     const cnt = await shEval(() => { const b = Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-step]')).find(x => /^Patient/.test(x.textContent)); return b.querySelector('.cnt').textContent; });
-    const cls = await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .body .qq[data-q]')).map(e => e.className));
+    const cls = await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot, b = Array.from(r.querySelectorAll('.tplwin [data-step]')).find(x => /^Patient/.test(x.textContent)); return Array.from(r.querySelectorAll(`.tplwin .body [data-sec="${b.dataset.step}"] .qq[data-q]`)).map(e => e.className); });
     const done = cls.filter(c => /\bdone\b/.test(c)).length, red = cls.filter(c => /\bneed\b/.test(c)).length;
     assert.ok(cls.length === done + red + 1 && red >= 1, 'every question but the apartment is done or red');
     assert.equal(cnt, `${done}/${done + red}`, 'what is done, of what is done or red: the apartment is not in it'); }
@@ -3490,7 +3514,7 @@ test('Quick PCR: the camera is in the form. A page is photographed, straightened
   await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' });
   assert.equal(await tw('.qhead [data-qact=att]'), '📷 Attach');
   // Attach sits with the run's own tabs, right after Review & Send, and a Tip beside it says why it is worth doing
-  assert.deepEqual(await sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qhead .pages > button')).slice(-3).map(b => b.dataset.qact || b.textContent.replace(/\d+\/\d+$/, '').trim())), ['Review & Send', 'att', 'tip']);
+  assert.deepEqual(await sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qhead .pages > button')).slice(-4).map(b => b.dataset.qact || b.textContent.replace(/\d+\/\d+$/, '').trim())), ['Review & Send', 'feed', 'att', 'tip']);
   assert.ok(!(await twHas('.tophead [data-qact=att]')) && !(await twHas('[data-qtip]')));
   await twClick('[data-qact=tip]');
   await waitFor(() => twHas('[data-qtip]'), { label: 'the tip' });

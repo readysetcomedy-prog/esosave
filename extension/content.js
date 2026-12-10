@@ -485,6 +485,19 @@
     .tplwin .stepnav { display: flex; gap: 10px; justify-content: space-between; margin: 16px 0 0; }
     .tplwin .pages { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 12px; }
     .tplwin .pages button { border: 1px solid #cbd5e1; background: #fff; border-radius: 20px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; min-height: 40px; }
+    .tplwin .pages button small { font-weight: 600; opacity: .8; margin-left: 6px; font-variant-numeric: tabular-nums; }
+    .tplwin .pages button.view { border-color: #7c3aed; color: #5b21b6; } .tplwin .pages button.view.need { border-color: #dc2626; color: #b91c1c; } .tplwin .pages button.view.on { background: #7c3aed; color: #fff; }
+    .tplwin .feedadd button { flex: 1; min-width: 150px; border: 2px dashed #1d4ed8; background: #eff6ff; color: #1e3a8a; border-radius: 12px; padding: 14px 16px; font: inherit; font-size: 18px; font-weight: 800; cursor: pointer; }
+    .tplwin .rednav { display: inline-flex; align-items: center; border: 1px solid #dc2626; border-radius: 20px; overflow: hidden; background: #fff; } .tplwin .rednav.none { border-color: #cbd5e1; opacity: .6; }
+    .tplwin .pages .rednav button { border: 0; border-radius: 0; background: #fff; color: #b91c1c; font-weight: 800; padding: 7px 12px; min-height: 36px; } .tplwin .rednav span { padding: 0 6px; font-weight: 800; color: #b91c1c; font-size: 14px; } .tplwin .rednav.none span, .tplwin .pages .rednav.none button { color: #64748b; }
+    .tplwin .qnow { display: flex; align-items: center; gap: 12px; } .tplwin .qnowname { font-weight: 800; color: #1e3a8a; font-size: 15px; }
+    .tplwin .qsec { margin: 0 0 30px; } .tplwin .qsech { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: space-between; border-bottom: 3px solid #1d4ed8; padding: 4px 0 6px; margin: 0 0 12px; }
+    .tplwin .qsech h2 { margin: 0; font-size: 22px; color: #1e3a8a; } .tplwin .qsech .qtimes b { font-size: 20px; }
+    .tplwin .qq.flash { animation: qflash 1.2s ease-out; } @keyframes qflash { 0% { box-shadow: 0 0 0 6px rgba(220,38,38,.55); } 100% { box-shadow: 0 0 0 0 rgba(220,38,38,0); } }
+    .tplwin .feed { border: 1px solid #cbd5e1; border-left: 7px solid #64748b; border-radius: 10px; background: #fff; padding: 10px 12px; margin: 0 0 10px; } .tplwin .feed.vital { border-left-color: #0ea5e9; } .tplwin .feed.assessment { border-left-color: #16a34a; } .tplwin .feed.treatment { border-left-color: #f59e0b; } .tplwin .feed.lacks { border-color: #dc2626; }
+    .tplwin .feed .fhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } .tplwin .feed .fhead b { font-size: 20px; font-variant-numeric: tabular-nums; }
+    .tplwin .fkind { font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; border-radius: 6px; padding: 3px 8px; color: #fff; background: #64748b; } .tplwin .fkind.vital { background: #0ea5e9; } .tplwin .fkind.assessment { background: #16a34a; } .tplwin .fkind.treatment { background: #d97706; }
+    .tplwin .feed .fbody { display: flex; gap: 6px 14px; flex-wrap: wrap; margin-top: 8px; font-size: 15px; } .tplwin .feed .fbody span b { font-weight: 700; }
     .tplwin .pages button.on { background: #1d4ed8; color: #fff; border-color: #1d4ed8; } .tplwin .pages button .cnt { background: #fbbf24; color: #111; border-radius: 10px; padding: 0 7px; margin-left: 6px; font-size: 12px; }
     .tplwin details.sec { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; margin: 8px 0; padding: 0 12px; }
     .tplwin details.sec > summary { cursor: pointer; font-weight: 700; padding: 12px 0; font-size: 16px; list-style: none; display: flex; align-items: center; gap: 8px; }
@@ -4034,7 +4047,7 @@
       ${ed.share === 'some' ? `<div class="pick" style="min-width:260px"><input type="text" class="search" data-people placeholder="Search a name…"><div class="picklist" hidden data-peoplelist></div><div class="chosen">${ed.people.map(p => `<span>${esc(p.name)} <a data-unshare="${esc(p.id)}" style="cursor:pointer">✕</a></span>`).join('')}</div></div>` : ''}
       ${ed.share !== 'private' && !can('approveTemplates') ? `<div class="muted" data-approvalnote style="flex-basis:100%">Others see a shared template once a manager approves it under Management; you can use it right away. A private one needs no approval.</div>` : ''}</div>`;
     let content = '';
-    const page = quick ? 'step' + quick.step : ed.page;
+    const page = quick ? 'q:' + (quick.attView ? 'att' : quick.pick ? 'pick' : quick.testPick ? 'test' : quick.view || 'form') : ed.page;
     const secs = quick ? new Map() : sectionsOf(page), roots = quick ? [] : itemRootsOf(page);
     // ESO names its unable-to-obtain fields "UTO" or "Reason Unable To Obtain"; the editor names the field each stands in for (Last Known Well · UTO)
     const fieldRow = (f, cur, prefix) => {
@@ -4908,7 +4921,8 @@
   // where its end is known too (`minScale`), so none is at or before the start, or after the part ended. A clock time typed is put
   // in the part it falls in. Once there is a time only its part stays on the page.
   // the alerts' entries follow their questions' times: when one is answered, and again when the call's times come in
-  function quickWhenSync() { const rows = whenRows(true); for (const { ph, q } of quickAll()) if (q.when && quickShown(ph, q)) alertAt(q.when, whenMs(ed.quick.ans[q.id], rows)); }
+  function quickWhenSync() { const rows = whenRows(true); for (const { ph, q } of quickAll()) if (q.when && quickShown(ph, q)) alertAt(q.when, whenMs(ed.quick.ans[q.id], rows));
+    for (const it of ed.items) if (it.when && !it.at && !it.sent) { const ms = whenMs(it.when, rows); if (ms !== null && ms > 0) { it.at = ms; delete it.when; } } } // an entry said as "5 minutes into the transport" gets its time
   function minScale(top, n) {
     if (top === null || top === undefined) return [1, 2, 3, 5, 10, 15, 20, 30, 45].slice(0, n);
     if (top < 1) return [];
@@ -5304,18 +5318,20 @@
       // what is counted is what is done and what is red: wanted by us (`quickMust`, a needed entry) or by ESO's own validation.
       // A question that is neither (an apartment where there is none) is never counted as not done (the owner, 2026-12-07).
       const val = qk.val || {}, started = sceneStarted(), red = (q) => q.entry ? true : (quickMust(pi, q, started) || quickRefs(q).some(r => val[r] && val[r].err && !val[r].row));
-      const qs = quickQs(pi).filter(q => !q.text && !q.check && !q.flag && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need) && (!!quickAnswered(q) || red(q))); const done = qs.filter(q => quickAnswered(q) || (q.entry && !quickEntryNeeded(q))).length;
-      return `<button data-step="${pi}" class="${qk.step === pi ? 'on' : ''}">${esc(ph.n)}${qs.length ? `<span class="cnt" style="background:${done === qs.length ? '#86efac' : '#fbbf24'}">${done}/${qs.length}</span>` : ''}</button>`;
+      // (vitals, assessments and treatments are not asked in the form any more: they have their own feed and are counted there)
+      const qs = quickQs(pi).filter(q => !quickFeedQ(q) && !q.text && !q.check && !q.flag && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need) && (!!quickAnswered(q) || red(q))); const done = qs.filter(q => quickAnswered(q) || (q.entry && !quickEntryNeeded(q))).length;
+      const w = phaseWindow(pi), t0 = w && w[0].hm ? w[0].hm : '', here = !qk.attView && !qk.pick && !qk.testPick && (qk.view || 'form') !== 'feed' && qk.step === pi;
+      return `<button data-step="${pi}" class="${here ? 'on' : ''}" title="Go to this part of the call">${esc(ph.n)}${t0 ? `<small>${esc(t0)}</small>` : ''}${qs.length ? `<span class="cnt" style="background:${done === qs.length ? '#86efac' : '#fbbf24'}">${done}/${qs.length}</span>` : ''}</button>`;
     }).join('');
   }
   // the two times of the stretch the open tab covers, as ESO holds them
-  function quickTimes() {
-    const ph = QPCR[ed.quick.step]; if (!ph.times) return '';
+  function quickTimes(pi, bare) {
+    const ph = QPCR[pi === undefined ? ed.quick.step : pi]; if (!ph.times) return '';
     const run = currentRun(); const times = (run && run.times) || {};
     const at = (re) => { const k = Object.keys(times).find(x => re.test(x) && times[x]); return k ? times[k] : ''; };
     // a time missing from the stretch: said, not fetched (the owner's choice: the form does not drive ESO's CAD Import)
     const missing = ph.times.some(([, re]) => !at(re));
-    return `<div class="qtimewrap" data-qtimes>${missing ? '<button type="button" class="cadhint" data-cadhint title="Closes the form and takes you to ESO\'s CAD Import button. The form is kept; come back with the Quick PCR button above it.">Pull CAD to update times ›</button>' : ''}<div class="qtimes">${ph.times.map(([label, re], i) => `${i ? '<span class="arrow">→</span>' : ''}<div><small>${esc(label)}</small><b class="${at(re) ? '' : 'none'}">${esc(at(re) || '--:--')}</b></div>`).join('')}</div></div>`;
+    return `<div class="qtimewrap" data-qtimes>${missing && !bare ? '<button type="button" class="cadhint" data-cadhint title="Closes the form and takes you to ESO\'s CAD Import button. The form is kept; come back with the Quick PCR button above it.">Pull CAD to update times ›</button>' : ''}<div class="qtimes">${ph.times.map(([label, re], i) => `${i ? '<span class="arrow">→</span>' : ''}<div><small>${esc(label)}</small><b class="${at(re) ? '' : 'none'}">${esc(at(re) || '--:--')}</b></div>`).join('')}</div></div>`;
   }
   // ---- the call's own: a time so many minutes after another, and what each crew member did. These are not template fields (ESO's
   // field list for templates leaves the call's own out; `catalog.own` has their names), so they are worked out as the form is sent.
@@ -5419,7 +5435,7 @@
   function quickFrame(content, tabs, modal) {
     const qk = ed.quick, ph = QPCR[qk.step];
     return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button>${isAdmin() ? '<button class="tb sec" data-qact="test" title="Fill the form for a kind of call, to test it">Test call</button>' : ''}<button class="tb pri" data-qact="send">Send to ESO</button><button class="tb sec" data-qact="close">Close</button></div>
-      <div class="qhead"><div class="qcol"><div class="pages">${tabs}<button type="button" data-qact="att" class="${qk.attView ? 'on' : ''}" title="The paperwork: photograph it or pick a file; it goes onto the run with Send to ESO" style="border-color:#15803d;${qk.attView ? '' : 'color:#166534;'}">${attButton(qk.recordId)}</button><button type="button" data-qact="tip" class="${qk.tip ? 'on' : ''}" title="A tip about the paperwork" style="border-style:dashed">ⓘ Tip</button></div>${quickTimes()}</div>${qk.tip ? `<div class="qcol" data-qtip style="margin-top:8px"><div style="flex:1;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;font-size:15px;color:#1e3a8a"><b>Tip:</b> ${esc(attachTip())}</div></div>` : ''}</div>
+      <div class="qhead"><div class="qcol"><div class="pages">${tabs}${quickFeedButton()}<button type="button" data-qact="att" class="${qk.attView ? 'on' : ''}" title="The paperwork: photograph it or pick a file; it goes onto the run with Send to ESO" style="border-color:#15803d;${qk.attView ? '' : 'color:#166534;'}">${attButton(qk.recordId)}</button><button type="button" data-qact="tip" class="${qk.tip ? 'on' : ''}" title="A tip about the paperwork" style="border-style:dashed">ⓘ Tip</button><span class="rednav none" data-rednav title="Go to the previous or the next thing on the form that is still red"><button type="button" data-qred="prev" aria-label="The previous red one">‹</button><span data-redcount>Red</span><button type="button" data-qred="next" aria-label="The next red one">›</button></span></div>${quickCadHint()}<div class="qnow" data-qnow>${quickNow(qk.step)}</div></div>${qk.tip ? `<div class="qcol" data-qtip style="margin-top:8px"><div style="flex:1;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;font-size:15px;color:#1e3a8a"><b>Tip:</b> ${esc(attachTip())}</div></div>` : ''}</div>
       <div class="body"><div class="qcol">${content}</div></div>${modal}${quickMore()}`;
   }
   // the time of an entry: the stretch it belongs to, the time itself, and a few likely ones to tap
@@ -5440,8 +5456,9 @@
   }
   function quickTimeBlock(it) {
     if (it.kind === 'treatment' && !it.sent && it.fields.priorToArrival && (it.fields.priorToArrival.v === true || it.fields.priorToArrival.v === 'true')) return quickPtaBlock(it);
-    const w = phaseWindow(it.ph), parts = it.sent ? null : quickWhen(it.at || null, `data-witem="${ed.items.indexOf(it)}"`, { time: false, pi: it.ph });
-    return `<div class="qtime" data-qtimeblock>${w ? `<span class="muted" style="font-weight:700" data-qwindow>${esc(w[0].label)} ${esc(w[0].hm || '--:--')} → ${esc(w[1].label)} ${esc(w[1].hm || '--:--')}</span>` : ''}<label style="font-weight:700">Time <input type="text" data-itemtime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time, as ESO shows it: 13:23" style="width:92px;text-align:center" class="${it.at ? '' : 'need'}" value="${esc(hhmm(it.at))}" ${it.sent ? 'disabled' : ''}></label>${it.at || it.sent ? '' : '<span style="color:#b91c1c;font-weight:700" data-needtime>Pick the time</span>'}</div>${parts ? `<div class="qtime">${parts}</div>` : ''}`;
+    const w = phaseWindow(it.ph), parts = it.sent ? null : quickWhen(it.at || null, `data-witem="${ed.items.indexOf(it)}"`, { time: false, pi: it.ph, all: true, v: it.at ? null : it.when });
+    // the part of the call it is in is said once it has a time (or is said to be so many minutes into one): until then no part is its
+    return `<div class="qtime" data-qtimeblock>${w && (it.at || it.when || it.sent) ? `<span class="muted" style="font-weight:700" data-qwindow>${esc(w[0].label)} ${esc(w[0].hm || '--:--')} → ${esc(w[1].label)} ${esc(w[1].hm || '--:--')}</span>` : ''}<label style="font-weight:700">Time <input type="text" data-itemtime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time, as ESO shows it: 13:23" style="width:92px;text-align:center" class="${it.at ? '' : 'need'}" value="${esc(hhmm(it.at))}" ${it.sent ? 'disabled' : ''}></label>${it.at || it.sent ? '' : it.when ? '<span class="muted" style="font-weight:700" data-latertime>Its time goes in once that part of the call has its time</span>' : '<span style="color:#b91c1c;font-weight:700" data-needtime>Pick the time</span>'}</div>${parts ? `<div class="qtime">${parts}</div>` : ''}`;
   }
   // an entry's own window, the bubbles of a list (history, allergies, home medications), or the choice to copy one already entered
   function quickModal(itemBody) {
@@ -5971,6 +5988,57 @@
     const chips = its.map(({ it, i }) => { const lacks = !it.sent && it.kind === 'vital' && vitalNeeds(it).length; return `<button class="chip ${it.sent ? 'sent' : lacks ? 'need' : ''}" data-openitem="${i}"${lacks ? ' title="ESO expects more in this vital: open it, what is missing is outlined in red"' : ''}>${esc(quickName(it))}${it.at ? ' · ' + esc(hhmm(it.at)) : ''}${it.sent ? ' · sent' : ''}</button>`; }).join('');
     return `<div class="${cls}" data-q="${esc(q.id)}" data-entry="${esc(root)}"${wanted ? ' title="ESO wants this on the run"' : ''}>${title}${chips ? `<div class="chips">${chips}</div>` : ''}<button type="button" class="addent" data-qadd="${esc(root)}">＋ ${esc(quickAddLabel(kind, its.length > 0, q.need && quickEntryNeeded(q)))}</button></div>`;
   }
+  // ---- One page, and a feed (the owner's design, 2026-12-10). The form is every part of the call down one page, each under its
+  // own heading with its times; the buttons at the top go to a part and follow the page as it is scrolled. Vitals, assessments and
+  // treatments are no longer asked inside the parts: they have one button and one feed, in the order of their times, each marked
+  // for what it is, with its own Copy. `qk.view`: 'form' (the default), 'feed', 'notes'.
+  const quickFeedQ = (q) => !!q.entry && TIMED.includes(catalog.items[q.entry]);
+  const quickFeedRoots = () => ['vital', 'assessment', 'treatment'].map(k => Object.keys(catalog.items || {}).find(r => catalog.items[r] === k)).filter(Boolean);
+  // what the form or ESO still wants among them
+  const quickFeedNeed = () => [...new Set(quickAll().filter(({ ph, q }) => quickFeedQ(q) && quickShown(ph, q) && q.need && quickEntryNeeded(q) && !quickAnswered(q)).map(({ q }) => catalog.items[q.entry]))];
+  const FEED_NAME = { vital: 'Vital', assessment: 'Assessment', treatment: 'Treatment' };
+  function quickFeedButton() {
+    const qk = ed.quick, n = ed.items.filter(it => TIMED.includes(it.kind) && !quickEmpty(it)).length, need = quickFeedNeed().length || ed.items.some(it => !it.sent && it.kind === 'vital' && !quickEmpty(it) && vitalNeeds(it).length);
+    return `<button type="button" data-qact="feed" class="view ${qk.view === 'feed' && !qk.attView ? 'on' : ''} ${need ? 'need' : ''}" title="Every vital, assessment and treatment of the call, in the order of their times">Vitals / Assessments / Treatments${n ? `<span class="cnt" style="background:${need ? '#fecaca' : '#86efac'}">${n}</span>` : ''}</button>`;
+  }
+  // the part of the call the page is at, with its two times, beside Pull CAD at the top (the owner, 2026-12-10: there as well as
+  // on each part's own heading); it follows the page as it is scrolled
+  function quickNow(pi) { const ph = QPCR[pi]; return ph && quickShown(ph) ? `<span class="qnowname">${esc(ph.n)}</span>${quickTimes(pi, true)}` : ''; }
+  function quickCadHint() {
+    const T = (currentRun() || {}).times || {}, at = (re) => { const k = Object.keys(T).find(x => re.test(x) && T[x]); return k ? T[k] : ''; };
+    const missing = QPCR.some((ph, pi) => ph.times && quickShown(ph) && ph.times.some(([, re]) => !at(re)));
+    return missing ? '<button type="button" class="cadhint" data-cadhint title="Closes the form and takes you to ESO\'s CAD Import button. The form is kept; come back with the Quick PCR button above it.">Pull CAD to update times ›</button>' : '';
+  }
+  // the part of the call that is going on now: the last one whose start is on the run (at the patient, where none is yet)
+  function quickNowPart() { const rows = whenRows().filter(r => r.ms !== null && r.ms <= Date.now() + 60000); return rows.length ? rows[rows.length - 1].pi : phaseOf('atPatient'); }
+  // every thing entered in an entry, as "name value" pairs
+  function quickBreakdown(it) {
+    const F = it.fields || {}, out = [];
+    const val = (f) => (Array.isArray(f.v) ? f.v : [f.v]).map(v => f.l ? String(nameOf(f.l, v)).trim() : f.t === 'boolean' ? (v === true || v === 'true' ? 'yes' : 'no') : String(v)).join(', ');
+    if (it.kind === 'vital') { const sys = F['bloodPressure.bloodPressureSystolic'], dia = F['bloodPressure.bloodPressureDiastolic']; if (sys || dia) out.push(['BP', `${sys ? sys.v : '?'}/${dia ? dia.v : '?'}`]); }
+    // (a name two boxes share, "Rate", is said with the group it is in: "Pulse rate", "Respiration rate")
+    const shown = memberFields(it.root).filter(m => F[m.rel] && !/bloodPressure(Systolic|Diastolic)$/.test(m.rel) && m.rel !== ITEM_KEY[it.kind] && !(isPN(m) && !F[m.rel].v));
+    const label = (m) => { if (shown.filter(x => x.n === m.n).length < 2 || !m.rel.includes('.')) return m.n; const g = m.rel.split('.')[0].replace(/([a-z])([A-Z])/g, '$1 $2'); return g.charAt(0).toUpperCase() + g.slice(1).toLowerCase() + ' ' + String(m.n).toLowerCase(); };
+    for (const m of shown) { const v = val(F[m.rel]); if (v !== '' && v !== 'undefined') out.push([label(m), v.length > 90 ? v.slice(0, 88) + '…' : v]); }
+    if (it.kind === 'assessment') { const ab = (it.findings || []).filter(x => x && x.id && x.id !== 'No_Abnormalities' && x.id !== 'Not_Assessed').length; out.push(['Findings', ab ? `${ab} noted` : 'no abnormalities noted']); }
+    return out;
+  }
+  function quickFeed() {
+    const qk = ed.quick, rows = whenRows(true), need = quickFeedNeed(), small = 'style="padding:8px 14px;min-height:40px;font-size:15px"';
+    const order = (it) => it.at ? it.at : it.when ? 9e15 + rows.findIndex(r => r.k === it.when.k) * 1e4 + Number(it.when.m || 0) : 9.9e15;
+    const list = ed.items.map((it, i) => ({ it, i })).filter(x => TIMED.includes(x.it.kind) && !quickEmpty(x.it)).sort((a, b) => order(a.it) - order(b.it) || a.i - b.i);
+    const where = (it) => { if (it.at) { const r = whenRowOf(rows.filter(x => x.ms !== null), it.at); return r ? `${r.label.replace(/\?$/, '')} · ${Math.max(0, Math.round((it.at - r.ms) / 60000))} min after ${r.from}` : ''; }
+      if (it.when) { const r = rows.find(x => x.k === it.when.k); return r ? `${r.label.replace(/\?$/, '')} · ${it.when.m} min after ${r.from} (its time goes in once that time is on the run)` : ''; } return 'no time yet'; };
+    const card = ({ it, i }) => { const lacks = !it.sent && it.kind === 'vital' && vitalNeeds(it).length, title = it.kind === 'vital' ? '' : itemTitle(it);
+      return `<div class="feed ${it.kind}${lacks ? ' lacks' : ''}" data-feeditem="${i}"><div class="fhead"><span class="fkind ${it.kind}">${FEED_NAME[it.kind]}</span><b>${it.at ? esc(hhmm(it.at)) : '--:--'}</b>${title ? `<span style="font-weight:700">${esc(title)}</span>` : ''}<span class="muted" data-feedwhere>${esc(where(it))}</span>${it.sent ? '<span class="muted" style="font-weight:700">· sent</span>' : ''}<span style="flex:1"></span>
+        <button type="button" class="bub" data-copyitem="${i}" ${small} title="A new one like this, without its time or the numbers read off the patient">⧉ Copy</button><button type="button" class="bub" data-openitem="${i}" ${small}>${it.sent ? 'Look' : 'Open'}</button></div>
+        <div class="fbody">${quickBreakdown(it).map(([n, v]) => `<span><span class="muted">${esc(n)}</span> <b>${esc(v)}</b></span>`).join('') || '<span class="muted">nothing entered</span>'}</div>${lacks ? '<div style="color:#b91c1c;font-weight:700;margin-top:6px">ESO expects more in this vital: open it, what is missing is outlined in red.</div>' : ''}</div>`; };
+    return `<h2>Vitals, assessments and treatments</h2><div class="muted">Add one, then pick when it was done. They stack here in the order of their times. Copy starts a new one like it, without the time or the numbers.</div>
+      <div class="qa feedadd" style="margin:12px 0" data-feedadd>${quickFeedRoots().map(r => `<button type="button" data-qadd="${esc(r)}">＋ ${FEED_NAME[catalog.items[r]]}</button>`).join('')}</div>
+      ${need.length ? `<div data-feedneed style="color:#b91c1c;font-weight:700;margin:0 0 12px">Still wanted on this call: ${need.map(k => k === 'vital' ? 'two sets of vitals' : k === 'assessment' ? 'an assessment' : 'a treatment').join(', ')}.</div>` : ''}
+      <div data-feed>${list.map(card).join('') || '<div class="muted">Nothing entered yet.</div>'}</div>
+      <div class="stepnav"><button class="tb sec" data-qact="feed">Back to the form</button><span></span></div>`;
+  }
   function quickContent() {
     const qk = ed.quick, ph = QPCR[qk.step];
     quickMinsCheck();
@@ -5991,15 +6059,19 @@
         ${all.length ? all.map(t => `<div class="tpl" data-id="${esc(t.id)}"><div style="flex:1;min-width:160px"><div class="tn">${esc(t.name)}</div>${tplDesc(t) ? `<div class="desc">${esc(tplDesc(t))}</div>` : ''}<div class="by">${t.owner_id === userId ? 'yours' : 'shared by ' + esc(t.owner_name || '')} · ${esc(tplHeld(t))}</div></div><button class="tb pri" data-usetpl>Use</button></div>`).join('') : '<div class="muted">No templates yet.</div>'}
         <div class="stepnav"><button class="tb sec" data-qact="unpick">Back to the form</button><span></span></div>`;
     }
-    let html = '';
+    if (qk.view === 'feed') return quickFeed();
+    let all = '';
     let next = true;
     const started = sceneStarted();
-    for (const q of quickQs(qk.step)) {
+    const tabs = QPCR.map((p, i) => i).filter(i => quickShown(QPCR[i]));
+    for (const pi of tabs) { const ph = QPCR[pi]; let html = '';
+    for (const q of quickQs(pi)) {
+      if (quickFeedQ(q)) continue; // in the feed, not in the form
       const answered = !!quickAnswered(q);
       const ask = !q.text && !q.check && !q.flag && q.id !== 'narrative' && q.id !== 'complaint2' && (!q.entry || q.need);
       // a question with two or three short answers takes half the width: two of them side by side, less to scroll
       const few = q.line ? true : q.entry || q.crew || q.mins || q.dob || q.weight || q.height || q.when || q.pl || q.check || q.flag || q.under || q.clock || q.times2 || q.zip ? false : q.opts ? (!q.many && q.opts.length <= 3 && q.opts.reduce((n, o) => n + o[1].length, 0) <= 30) : (() => { const f = q.field && quickField(q.field); if (!f) return false; if (f.t === 'boolean') return true; const es = f.l ? listOf(f.l) : []; return es.length > 0 && es.length <= 3 && es.reduce((n, e) => n + String(e.n).trim().length, 0) <= 30; })();
-      const cls = `qq${few ? ' half' : ''}${!answered && next && ask ? ' next' : ''}${!answered && quickMust(qk.step, q, started) ? ' need' : ''}`; if (!answered && ask) next = false;
+      const cls = `qq${few ? ' half' : ''}${!answered && next && ask ? ' next' : ''}${!answered && quickMust(pi, q, started) ? ' need' : ''}`; if (!answered && ask) next = false;
       if (q.flag) { html += `<div class="qflag" data-q="${esc(q.id)}"><button type="button" class="bub ${qk.ans[q.id] ? 'on' : ''}" data-qflag>${esc(qText(q))}</button>${qk.ans[q.id] ? '<span class="muted">No patient was reached: only how the call ended is asked here. Tap it again to take it back.</span>' : ''}</div>`; continue; }
       if (q.entry) { html += quickEntryCard(q, answered, !answered && cls.includes(' next')); continue; }
       if (q.line) { const scene = q.id !== 'addr' ? '' : `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 8px"><button type="button" class="bub" data-scenecopy style="padding:8px 14px;min-height:40px;font-size:15px">Copy from scene</button><span class="muted">If the address is the same as the scene address ONLY</span></div>${(qk.sceneList || []).length ? `<div class="qa" style="margin:0 0 8px">${qk.sceneList.map((x, i) => `<button type="button" class="bub" data-scenepick="${i}" style="padding:8px 14px;min-height:40px;font-size:15px">${esc([x.name, x.address1, x.zip].filter(Boolean).join(' · '))}</button>`).join('')}</div>` : ''}${qk.sceneNote ? `<div class="muted" data-scenenote style="margin:0 0 8px;color:#b45309">${esc(qk.sceneNote)}</div>` : ''}`;
@@ -6109,7 +6181,7 @@
       html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}${q.many ? ' <span class="muted" style="font-weight:400">(all that apply)</span>' : ''}</div><div class="qa">${q.opts.filter(([val]) => !q.optShow || q.optShow(val, qk.ans)).map(([val, label]) => `<button type="button" class="bub ${v !== undefined && on(val) ? 'on' : ''}" data-qv="${esc(val)}">${esc(label)}</button>`).join('')}</div></div>`;
     }
     // Unable to obtain: a small button in the title of each card ESO has one for; its reasons open beside it
-    for (const q of quickQs(qk.step)) {
+    for (const q of quickQs(pi)) {
       const d = utoDef(q); if (!d || !d.l) continue;
       const at = html.indexOf(`data-q="${esc(q.id)}"><div class="qt">`); if (at < 0) continue;
       const e = utoOf(q), open = qk.utoOpen === q.id, small = 'style="padding:4px 12px;min-height:32px;font-size:14px"';
@@ -6129,9 +6201,10 @@
         ${miss.length ? `<div class="muted" style="color:#b45309;margin-top:6px">Not set, because this ESO has no such choice: ${esc(miss.join('; '))}. Set ${miss.length === 1 ? 'it' : 'them'} in ESO.</div>` : ''}
         <div class="muted" style="margin:6px 0 10px">What is already on the run for these fields is replaced. With no signal it is held and goes when signal is back. The form stays here afterwards, so you can add to it and send again.</div>
         <button class="tb pri" data-qact="send" style="margin-top:8px;font-size:18px;padding:16px 28px" ${nf || ni || ng || attWaiting(qk.recordId).length || (qk.fsExtra || []).length ? '' : 'disabled'}>Send to ESO</button>${attWaiting(qk.recordId).length ? `<div class="muted" data-attgo style="margin-top:8px">${attWaiting(qk.recordId).length} attachment${attWaiting(qk.recordId).length === 1 ? ' goes' : 's go'} with it.</div>` : ''}`;
-    } else if (!html) html = '<div class="muted">Nothing to ask here for this call.</div>';
-    const tabs = QPCR.map((p, i) => i).filter(i => quickShown(QPCR[i])); const at = tabs.indexOf(qk.step);
-    return `${html}<div class="stepnav"><button class="tb sec" data-qnav="${at > 0 ? tabs[at - 1] : ''}" ${at > 0 ? '' : 'disabled'}>◀ Back</button>${at < tabs.length - 1 ? `<button class="tb pri" data-qnav="${tabs[at + 1]}">Next: ${esc(QPCR[tabs[at + 1]].n)} ▶</button>` : '<span></span>'}</div>`;
+    }
+    all += `<section class="qsec" data-sec="${pi}"><div class="qsech" data-sech><h2>${esc(ph.n)}</h2>${quickTimes(pi, true)}</div>${html}</section>`;
+    }
+    return all;
   }
   let quickSaveTimer = null;
   // ---- The AI (0.15.77; the owner's design, 2026-12-07). A feature the owner turns on (`ai`). The key is never here: the
@@ -6167,6 +6240,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.17.0: the Quick PCR is one page, with a feed of the vitals, assessments and treatments. See `quickFeed`, `quickContent`.)
   // ---- (0.16.8: a 12-lead off a printout always goes in.)
   // ---- (0.16.7: a printout's line becomes vitals only with a blood pressure; a 500 from ESO is narrowed down. See `aiReadDoc`, inject's `saveOpsIsolating`.)
   // ---- (0.16.6: the PCS checks start as the owner's short list; older revisions of the form are read. See `PCS_CHECKS`.)
@@ -7099,7 +7173,12 @@
     // a vital copied from another keeps how it was taken and what was observed, never the numbers read off the patient: they
     // are almost always different, and an old one left in would be glanced over. A pain of 0 stays; any other is asked again.
     if (from && kind === 'vital') for (const k of Object.keys(it.fields)) if (VITAL_READ.test(k) || (k === 'painScale' && Number(it.fields[k].v) > 0)) delete it.fields[k];
-    ed.items.push({ ...it, ph: qk.step, at: TIMED.includes(kind) ? quickDefaultAt(qk.step) : Date.now() });
+    // its time to start with: now, while the part of the call that is going on is still open (its end not on the run, and begun
+    // within the last three hours: a report written afterwards is not "now"); otherwise none, and it is picked
+    delete it.when; let part = qk.step, at0 = Date.now();
+    if (TIMED.includes(kind)) { const rows = whenRows().filter(r => r.ms !== null && r.ms <= Date.now() + 60000), r = rows[rows.length - 1];
+      if (!r) { part = phaseOf('atPatient'); at0 = quickDefaultAt(part); } else { part = r.pi; at0 = Date.now() <= (r.L === null ? r.ms + 3 * 3600000 : r.ms + r.L * 60000) ? Date.now() : null; } }
+    ed.items.push({ ...it, ph: part, at: at0 });
     qk.modal = { item: ed.items.length - 1 };
   }
   // the entry window closes: one left with nothing in it is not kept; one that needs its time stays open until it has it
@@ -7107,7 +7186,7 @@
     const qk = ed.quick, m = qk.modal; qk.more = null;
     const it = m && m.item != null ? ed.items[m.item] : null;
     if (it && !it.sent && quickEmpty(it)) { ed.items.splice(m.item, 1); qk.modal = null; return true; }
-    if (it && !it.sent && TIMED.includes(it.kind) && !it.at && !force) return false;
+    if (it && !it.sent && TIMED.includes(it.kind) && !it.at && !it.when && !force) return false;
     qk.modal = null; return true;
   }
   // the run-level fields ESO's validation names (ref -> its message), and the entry fields it has named on a row
@@ -7132,7 +7211,7 @@
     if (!tplWin) return;
     if (!quiet) { renderEditor(); return; }
     const act = shadow && shadow.activeElement, typing = !!act && /^(INPUT|TEXTAREA|SELECT)$/.test(act.tagName);
-    if (QPCR[qk.step] && QPCR[qk.step].review && !qk.modal && !qk.more && !typing && tplView === 'edit') renderEditor();
+    if ((qk.view || 'form') === 'form' && !qk.modal && !qk.more && !typing && tplView === 'edit') renderEditor(); // the review is on the one page now
   }
   // done is green, wanted by ESO and not done is red, the rest not done yet is yellow: at a glance, on the page and in an entry's
   // window. A box that is typed in is judged by what is in it now, so it turns as the medic types and turns back when it is erased.
@@ -7147,6 +7226,9 @@
       // a list of sentences is done by a pick or by what is typed; a number with its unit only when it has both
       set(el, x.q.pl ? some || !!quickAnswered(x.q) : x.q.under ? some && (!u || !!ed.fields[u.a]) : typed.length ? some : !!quickAnswered(x.q));
     });
+    { const nav = W.querySelector('[data-rednav]'); if (nav) { const form = (ed.quick.view || 'form') === 'form' && !ed.quick.attView && !ed.quick.pick && !ed.quick.testPick;
+        const n = form ? W.querySelectorAll('.body .qq.need').length : (ed.quick.redCount || 0); if (form) ed.quick.redCount = n;
+        const tot = n + (quickFeedNeed().length ? 1 : 0); nav.classList.toggle('none', !tot); nav.querySelector('[data-redcount]').textContent = tot ? `Red ${tot}` : 'Red 0'; } }
     W.querySelectorAll('.qcard .tf[data-key]').forEach(row => {
       const d = fieldDef(row.dataset.key); if (!d) return;
       if (d.f.t === 'pertinentNegative' && !d.get()) return; // an Unable to obtain not used is not something left undone
@@ -7174,7 +7256,24 @@
     if (!W._draft) { W._draft = true; for (const ev of ['change', 'click', 'input']) W.addEventListener(ev, () => { if (!ed || !ed.quick) return; clearTimeout(quickSaveTimer); quickSaveTimer = setTimeout(quickSave, 400); }, true); }
     quickSave();
     const qk = ed.quick;
-    const goto = (i) => { micStop(); qk.step = i; qk.pick = false; qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; qk.modal = null; qk.more = null; renderEditor(); tplWin.querySelector('.body').scrollTop = 0; };
+    // to a part of the call: the page is scrolled to its heading (from the feed or the attachments, back to the form first)
+    const toSec = (i) => { const b = tplWin.querySelector('.body'), sec = b && b.querySelector(`[data-sec="${i}"]`); if (b) b.scrollTop = sec ? Math.max(0, b.scrollTop + sec.getBoundingClientRect().top - b.getBoundingClientRect().top - 6) : 0; };
+    const goto = (i) => { micStop(); qk.step = i; if (qk.view !== 'notes') qk.view = 'form'; qk.pick = false; qk.testPick = false; qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; qk.modal = null; qk.more = null; renderEditor(); toSec(i); };
+    // the buttons at the top follow the page as it is scrolled
+    { const b = W.querySelector('.body'); if (b && b.querySelector('[data-sec]')) b.addEventListener('scroll', () => { if (!ed || ed.quick !== qk) return; const top = b.getBoundingClientRect().top; let cur = null;
+        b.querySelectorAll('[data-sec]').forEach(sec => { if (sec.getBoundingClientRect().top - top <= 70) cur = Number(sec.dataset.sec); });
+        if (cur !== null && cur !== qk.step) { qk.step = cur; W.querySelectorAll('.pages [data-step]').forEach(x => x.classList.toggle('on', Number(x.dataset.step) === cur)); const nw = W.querySelector('[data-qnow]'); if (nw) nw.innerHTML = quickNow(cur); } }, { passive: true }); }
+    // Red: to the next or the previous thing that is still red (the entries' feed, when it is what is wanted)
+    W.querySelectorAll('[data-qred]').forEach(bn => bn.addEventListener('click', () => {
+      const dir = bn.dataset.qred === 'prev' ? -1 : 1;
+      if ((qk.view || 'form') !== 'form' || qk.attView || qk.pick || qk.testPick) { qk.view = 'form'; qk.pick = false; qk.testPick = false; qk.attView = false; qk.shot = null; qk.cam = null; renderEditor(); }
+      const b = tplWin.querySelector('.body'), reds = Array.from(b.querySelectorAll('.qq.need'));
+      if (!reds.length) { if (quickFeedNeed().length) { qk.view = 'feed'; renderEditor(); } return; }
+      const top = b.getBoundingClientRect().top, pos = reds.map(x => x.getBoundingClientRect().top - top);
+      let k = dir > 0 ? pos.findIndex(y => y > 90) : (() => { let z = -1; pos.forEach((y, n) => { if (y < 20) z = n; }); return z; })();
+      if (k < 0) k = dir > 0 ? 0 : reds.length - 1;
+      b.scrollTop = Math.max(0, b.scrollTop + pos[k] - 60); reds[k].classList.remove('flash'); void reds[k].offsetWidth; reds[k].classList.add('flash');
+    }));
     W.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => goto(Number(b.dataset.step))));
     W.querySelectorAll('[data-qnav]').forEach(b => b.addEventListener('click', () => { if (b.dataset.qnav !== '') goto(Number(b.dataset.qnav)); }));
     const qOf = (el) => { const id = el.closest('[data-q]').dataset.q; return quickAll().find(x => x.q.id === id).q; };
@@ -7388,11 +7487,14 @@
     W.querySelectorAll('[data-qcheck]').forEach(c => c.addEventListener('change', () => { quickAnswer(qOf(c), c.checked ? true : null); renderEditor(); }));
     // when something was done: minutes into a part of the call, or the clock time; the lit choice tapped again takes it back out
     W.querySelectorAll('.when').forEach(box => {
-      const rows = whenRows(box.dataset.walert !== undefined), rowOf = (el) => { const w = el.closest('[data-wrow]'); return w ? rows.find(r => r.k === w.dataset.wrow) : null; };
-      const all = box.dataset.walert !== undefined;
+      const all = box.dataset.walert !== undefined || box.dataset.witem !== undefined;
+      const rows = whenRows(all), rowOf = (el) => { const w = el.closest('[data-wrow]'); return w ? rows.find(r => r.k === w.dataset.wrow) : null; };
       const put = (ms, r, rel) => {
         if (ms !== null && !r) { const c = whenRowOf(rows, ms); if (c && c.L !== null) r = c; } // a typed time moves an entry only into a part known end to end
-        if (box.dataset.witem !== undefined) { const it = ed.items[Number(box.dataset.witem)]; if (!it || it.sent) return; it.at = ms; if (r && ms !== null) it.ph = r.pi; renderEditor(); return; }
+        if (box.dataset.witem !== undefined) { const it = ed.items[Number(box.dataset.witem)]; if (!it || it.sent) return;
+          // a part whose start is not on the run yet: the part and the minutes are kept, and become the time when it is
+          if (rel && r && r.ms === null) { it.at = null; it.when = { k: rel.k, m: rel.m }; it.ph = r.pi; } else { it.at = ms || null; delete it.when; if (r && ms !== null) it.ph = r.pi; }
+          renderEditor(); return; }
         if (box.dataset.walert !== undefined) { const q = qOf(box); quickAnswer(q, ms === null ? null : rel ? { k: rel.k, m: rel.m } : { at: ms }); quickWhenSync(); renderEditor(); return; }
         const hid = box.querySelector('[data-in]'), d = ms === null ? null : new Date(ms), p2 = (n) => String(n).padStart(2, '0');
         hid.value = !d ? '' : box.dataset.wfield === 'time' ? `${p2(d.getHours())}:${p2(d.getMinutes())}:00` : `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
@@ -7436,6 +7538,7 @@
       else if (act === 'untest') { qk.testPick = false; renderEditor(); }
       else if (act === 'att') { quickCloseItem(true); await attLoad(); qk.attView = true; qk.pick = false; qk.testPick = false; renderEditor(); }
       else if (act === 'tip') { qk.tip = !qk.tip; renderEditor(); }
+      else if (act === 'feed') { quickCloseItem(true); const on = qk.view === 'feed' && !qk.attView; qk.attView = false; qk.shot = null; qk.cam = null; qk.pick = false; qk.testPick = false; qk.view = on ? 'form' : 'feed'; renderEditor(); if (on) toSec(qk.step); }
       else if (act === 'unatt') { qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; renderEditor(); }
       else if (act === 'send') { quickCloseItem(true); quickSend(); }
       else if (act === 'astpl') {
