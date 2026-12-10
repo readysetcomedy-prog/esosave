@@ -6167,6 +6167,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.16.6: the PCS checks start as the owner's short list; older revisions of the form are read. See `PCS_CHECKS`.)
   // ---- (0.16.5: a paper removed or replaced takes its report with it. See `aiDocsDrop`.)
   // ---- (0.16.4: a template made from a run never takes the run's narrative. See `makeTemplateFromRun`.)
   // ---- (0.16.2: the AI reads the HFS 2270, not the website's reader. See `pcsRead`.)
@@ -6477,52 +6478,57 @@
   // paper is attached, and again only when another is attached in its place; the checks themselves cost nothing and are worked
   // out afresh whenever they are shown (so one against the run follows the run). [id, group, on to start with, what it checks]
   const PCS_GROUPS = [['form', 'The right form'], ['patient', 'Patient information'], ['transport', 'Transport information'], ['necessity', 'Medical necessity'], ['cert', 'Certification and signature'], ['run', 'Against the run']];
+  // What is ticked to start with is the owner's short list (2026-12-10): facilities fill these in by hand, half of them on an
+  // older revision of the form, and sending a crew back over a detail costs more with the facility than the detail is worth
+  // ("if we don't give some space, then it will never be right"). Everything stricter is still here, unticked, for him to turn on.
   const PCS_CHECKS = [
     ['ambulancePage', 'form', true, 'It is the Ambulance page, not the Medicar/Service Car page'],
-    ['readable', 'form', true, 'The page could be read: the whole form is in the picture, and nothing on it was left unsure'],
+    ['readable', 'form', true, 'The picture is the form, and the whole form is in it'],
+    ['unsure', 'form', false, 'Say what the reader was not sure it read right (handwriting)'],
     ['revision', 'form', false, 'It is the current revision of the form (R-08-24)'],
     ['name', 'patient', true, 'Patient name, first and last'],
-    ['dob', 'patient', true, 'Date of birth, and not in the future'],
-    ['insurance', 'patient', true, 'At least one insurance identifier: MBI, Medicaid RIN, or a commercial carrier with its policy number'],
-    ['condition', 'patient', true, '"Patient\'s medical condition supporting transport" is filled in'],
+    ['dob', 'patient', true, 'Date of birth is on it (written in, or on the patient\'s sticker)'],
+    ['insurance', 'patient', false, 'At least one insurance identifier: MBI, Medicaid RIN, or a commercial carrier with its policy number'],
+    ['condition', 'patient', false, 'The patient\'s medical condition (or medical reasoning) for the transport is filled in'],
     ['conditionReal', 'patient', false, 'That condition is an actual medical condition, not "discharge" or "transport" (the AI\'s judgment)'],
-    ['type', 'transport', true, 'Type is checked: BLS, ALS or SCT'],
-    ['typeOne', 'transport', true, 'Only one type is checked'],
-    ['reason', 'transport', true, 'A reason is checked (Appointment, Direct Admit, Initial Admit to SNF, Return to Home, Return to SNF, Return after ER Visit)'],
+    ['type', 'transport', false, 'Type is checked: BLS, ALS or SCT (the current form only)'],
+    ['typeOne', 'transport', false, 'Only one type is checked'],
+    ['reason', 'transport', true, 'At least one reason for the transport is checked'],
     ['closest', 'transport', true, '"Closest appropriate facility" is answered Yes or No'],
     ['closestWhy', 'transport', true, 'If No, the reason is written in'],
-    ['unavailable', 'transport', true, '"Transport for services unavailable at the originating facility" is answered Yes or No'],
-    ['unavailableWhat', 'transport', true, 'If Yes, the service is named'],
-    ['partA', 'transport', false, 'Medicare Part A: DRG and PPS are each answered'],
+    ['unavailable', 'transport', false, '"Transport for services unavailable at the originating facility" is answered Yes or No'],
+    ['unavailableWhat', 'transport', false, 'If Yes, the service is named (the current form only)'],
+    ['partA', 'transport', false, 'Medicare Part A: DRG and PPS are each answered (the current form only)'],
     ['available', 'transport', false, 'If "services are available, but requested due to" is checked, Patient Request or Insurance Requirement is checked'],
-    ['origin', 'transport', true, 'Originating facility: name and full address'],
-    ['destination', 'transport', true, 'Destination: name and full address'],
+    ['origin', 'transport', true, 'Originating facility: name, city, state and zip'],
+    ['destination', 'transport', true, 'Destination: name, city, state and zip'],
+    ['street', 'transport', false, 'Each facility\'s street address (the current form asks for it; older ones do not)'],
     ['abbrev', 'transport', false, 'Facility names are spelled out, no abbreviations (the AI\'s judgment)'],
-    ['any', 'necessity', true, 'At least one of the 13 items is checked'],
-    ['seven', 'necessity', true, 'Item 7: a sub-box and the main box are both checked'],
-    ['eight', 'necessity', true, 'Item 8: a sub-box and the main box are both checked'],
-    ['ten', 'necessity', true, 'Item 10, when checked, says where or what (ulcer location and stage, or contractures)'],
-    ['dueTo', 'necessity', true, 'Items 11, 12 and 13, when checked, have their "due to" written in'],
-    ['blsAls', 'necessity', true, 'BLS is not checked together with an item that needs ALS (advanced airway, suctioning, IV fluids, chemical restraint)'],
+    ['any', 'necessity', true, 'At least one medical necessity item is checked'],
+    ['seven', 'necessity', false, 'Item 7: a sub-box and the main box are both checked'],
+    ['eight', 'necessity', false, 'Item 8: a sub-box and the main box are both checked'],
+    ['ten', 'necessity', false, 'Item 10, when checked, says where or what (the current form only)'],
+    ['dueTo', 'necessity', false, 'Items 11, 12 and 13, when checked, have something written after them'],
+    ['blsAls', 'necessity', false, 'BLS is not checked together with an item that needs ALS (advanced airway, suctioning, IV fluids, chemical restraint)'],
     ['blsMonitor', 'necessity', false, 'BLS with item 9, specialized monitoring: ask the crew to verify'],
     ['fits', 'necessity', false, 'What is checked fits the written medical condition (the AI\'s judgment)'],
-    ['trip', 'cert', true, 'Single trip or Ongoing transport is checked'],
-    ['tripDate', 'cert', true, 'Single trip has its date'],
-    ['ongoingDates', 'cert', true, 'Ongoing has a start date and an expiration date'],
-    ['ongoing60', 'cert', true, 'Ongoing runs no more than 60 days'],
-    ['ongoingPhysician', 'cert', true, 'Ongoing (repetitive) is signed by a physician'],
-    ['signature', 'cert', true, 'Signature of the licensed medical professional'],
+    ['trip', 'cert', true, 'Single trip or ongoing transport is checked (round trip or repetitive on an older form)'],
+    ['tripDate', 'cert', true, 'A single (or round) trip has its date'],
+    ['ongoingDates', 'cert', true, 'An ongoing (or repetitive) transport has its dates'],
+    ['ongoing60', 'cert', false, 'Ongoing runs no more than 60 days'],
+    ['ongoingPhysician', 'cert', false, 'Ongoing (repetitive) is signed by a physician'],
+    ['signature', 'cert', true, 'It is signed'],
     ['dateSigned', 'cert', true, 'Date signed'],
     ['orderingName', 'cert', true, 'Printed name of the ordering physician'],
     ['signerName', 'cert', true, 'Printed name of the person who signed'],
     ['title', 'cert', true, 'A title box is checked for the signer'],
     ['phone', 'cert', false, 'Phone number of the person completing the form'],
     ['legible', 'cert', false, 'The printed names could be read as names'],
-    ['runName', 'run', true, 'The patient\'s name matches the run'],
-    ['runDob', 'run', true, 'The date of birth matches the run'],
-    ['runDate', 'run', true, 'The trip date, or the ongoing dates, cover the date of the call'],
-    ['runType', 'run', true, 'The type (BLS, ALS, SCT) matches the level of service on the run'],
-    ['runPlaces', 'run', true, 'The originating facility and destination match the run\'s scene and destination'],
+    ['runName', 'run', true, 'The patient\'s name is close to the name on the report (the form, and so the facesheet)'],
+    ['runDob', 'run', false, 'The date of birth matches the report'],
+    ['runDate', 'run', false, 'The trip date, or the ongoing dates, cover the date of the call'],
+    ['runType', 'run', false, 'The type (BLS, ALS, SCT) matches the level of service on the report'],
+    ['runPlaces', 'run', false, 'The originating facility and destination match the report\'s scene and destination'],
     ['signedAfter', 'run', false, 'The date signed is not after the date of the call'],
   ];
   const PCS_JUDGED = ['conditionReal', 'abbrev', 'fits']; // the three that are the AI's opinion and not a reading of the form
@@ -6538,19 +6544,33 @@
   // every thing to change, for the checks that are on: [{ id, text }]. `ctx` is what is known of the run (any of: last, first, dob,
   // callDate, level, scene, dest); a check against the run is made only where both sides are known. `judge` is the AI's opinion
   // for the three checks that need one ({ id: { ok, why } }), had when the paper was read.
+  // Two names that are close enough to be the same person's (the owner: "close to", not the same letter for letter): the last
+  // name within a letter or two of a word of the name on the paper, and the first name the same way, or given as its initial.
+  const pcsLev = (a, b) => { const m = a.length, n = b.length; if (!m || !n) return m + n; let p = Array.from({ length: n + 1 }, (_, i) => i); for (let i = 1; i <= m; i++) { const c = [i]; for (let k = 1; k <= n; k++) c[k] = Math.min(p[k] + 1, c[k - 1] + 1, p[k - 1] + (a[i - 1] === b[k - 1] ? 0 : 1)); p = c; } return p[n]; };
+  const pcsWords = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[^a-z\s,'-]/g, '').split(/[\s,'-]+/).filter(Boolean);
+  // (a three-letter name has to be the same: ROE is not DOE; a longer one may be a letter off, a long one two; Rob is Robert)
+  const pcsNear = (a, b) => a === b || (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a))) || (Math.max(a.length, b.length) >= 4 && pcsLev(a, b) <= (Math.max(a.length, b.length) >= 8 ? 2 : 1));
+  function pcsNameClose(paper, last, first) {
+    const P = pcsWords(paper), L = pcsWords(last).filter(w => w.length > 1 && !/^(jr|sr|ii|iii|iv)$/.test(w)), F = pcsWords(first);
+    if (!P.length || !L.length) return true; // nothing to hold it against
+    const lastOk = L.some(w => P.some(p => pcsNear(p, w)));
+    const firstOk = !F.length || F.some(w => P.some(p => pcsNear(p, w) || ((p.length === 1 || w.length === 1) && p[0] === w[0]))); // an initial stands for the name
+    return lastOk && firstOk;
+  }
   function pcsCheck(R, ctx, judge) {
     R = R || {}; ctx = ctx || {}; judge = Object.fromEntries(Object.entries(judge || {}).map(([k, j]) => [k, j && typeof j === 'object' ? { ...j, why: norm(j.why || '').replace(/[.\s]+$/, '') } : j])); // the reason, without its own full stop
-    const out = [], B = (k) => { const v = R[k]; return v && v !== 'BLANK' ? norm(String(v)) : ''; }, C = (k) => R[k] === 'CHECKED';
+    // 'NOT_ON_FORM': this revision of the form does not print that blank or box, so nothing is asked of it (`N`)
+    const out = [], B = (k) => { const v = R[k]; return v && v !== 'BLANK' && v !== 'NOT_ON_FORM' ? norm(String(v)) : ''; }, C = (k) => R[k] === 'CHECKED', N = (k) => R[k] === 'NOT_ON_FORM', current = /^R-0?8-24$/i.test(B('_form_revision'));
     const add = (id, msg) => { if (pcsOn(id)) out.push({ id, text: `Per HFS 2270 rules, ${msg}` }); };
     if (R._form_page === 'medicar') { add('ambulancePage', 'the Ambulance side of the form (page 1) is the one to be completed for an ambulance: this is the Medicar/Service Car side.'); if (pcsOn('ambulancePage')) return out; }
     // readable: not an opinion of the picture. As the AI reads it: the form has to be the HFS 2270 and whole in the picture (else
     // nothing read off it can be trusted, and that is all that is said), and whatever the reader was not sure of is named, so the
     // crew can take it again or look at those themselves. (A paper read before 0.16.2 has the older reader's counts, below.)
     if (R._reader === 'ai') {
-      if (R._form_page !== 'ambulance' && R._form_page !== 'medicar') { add('readable', 'every field must be legible: this picture could not be read as the HFS 2270 (its title was not found). Take it again with the whole page in it, flat and in focus.'); if (pcsOn('readable')) return out; }
+      if (R._is_pcs ? R._is_pcs === 'NO' : (R._form_page !== 'ambulance' && R._form_page !== 'medicar')) { add('readable', 'every field must be legible: this picture could not be read as a Physician Certification (HFS 2270). Take it again with the whole page in it, flat and in focus.'); if (pcsOn('readable')) return out; }
       if (R._whole_page === 'NO') { add('readable', 'every field must be legible: part of the form is cut off in this picture. Take it again with the whole page in it, from its title to the row of titles at the bottom.'); if (pcsOn('readable')) return out; }
       const un = B('_unsure').split(';').filter(k => PCS_NAMES[k]).map(k => PCS_NAMES[k]);
-      if (un.length) add('readable', `every field must be legible: ${un.length === 1 ? 'this' : 'these'} could not be read for certain: ${un.slice(0, 12).join(', ')}${un.length > 12 ? `, and ${un.length - 12} more` : ''}. If ${un.length === 1 ? 'it is' : 'they are'} clear on the paper, take the picture again, closer and in focus.`);
+      if (un.length) add('unsure', `every field must be legible: ${un.length === 1 ? 'this' : 'these'} could not be read for certain: ${un.slice(0, 12).join(', ')}${un.length > 12 ? `, and ${un.length - 12} more` : ''}. If ${un.length === 1 ? 'it is' : 'they are'} clear on the paper, take the picture again, closer and in focus.`);
     }
     if (R._checkbox_count != null) { const miss = B('_anchors_missing').split(';').map(x => x.trim()).filter(Boolean), boxes = Number(R._checkbox_count);
       if (miss.length >= 2 || (isFinite(boxes) && boxes < 45)) { add('readable', `every field must be legible: this picture could not be read as the form (${miss.length >= 2 ? `not found on it: ${miss.join(', ')}` : `only ${boxes} of its 62 boxes were found`}). Take it again with the whole page in it, flat and in focus.`); if (pcsOn('readable')) return out; } }
@@ -6563,18 +6583,25 @@
     else if (judge.conditionReal && judge.conditionReal.ok === false) add('conditionReal', `the patient's medical condition must give the reason an ambulance is needed: "${B('medical_condition')}" does not${judge.conditionReal.why ? ` (${judge.conditionReal.why})` : ''}.`);
     // transport information
     const types = ['bls', 'als', 'sct'].filter(t => C('transport_type_' + t)).map(t => t.toUpperCase());
-    if (!types.length) add('type', 'the type of transport must be checked (BLS, ALS or SCT): none is.');
+    if (!types.length && !['bls', 'als', 'sct'].every(t => N('transport_type_' + t))) add('type', 'the type of transport must be checked (BLS, ALS or SCT): none is.');
     if (types.length > 1) add('typeOne', `one type of transport is checked, not several: ${types.join(' and ')} are both checked.`);
-    if (!['appointment', 'direct_admit', 'initial_snf', 'return_home', 'return_snf', 'return_er'].some(r => C('reason_' + r))) add('reason', 'a reason for the transport must be checked (Appointment, Direct Admit to Hospital, Initial Admit to SNF, Return to Home, Return to SNF or Return after ER Visit): none is.');
+    if (!['appointment', 'direct_admit', 'initial_snf', 'return_home', 'return_snf', 'return_er'].some(r => C('reason_' + r)) && !B('reason_other')) add('reason', 'a reason for the transport must be checked: none is.');
     if (!C('closest_facility_yes') && !C('closest_facility_no')) add('closest', '"Is this destination the closest appropriate provider/facility?" must be answered Yes or No: neither is checked.');
     if (C('closest_facility_no') && !B('closest_facility_why_not')) add('closestWhy', 'when the destination is not the closest appropriate facility, the reason must be written in: it is blank.');
     if ('_transfer_yes' in R || '_transfer_no' in R) {
       if (!C('_transfer_yes') && !C('_transfer_no')) add('unavailable', '"Is this a transport to another facility for services unavailable at the originating facility?" must be answered Yes or No: neither is checked.');
-      if (C('_transfer_yes') && !B('service_unavailable_what')) add('unavailableWhat', 'when the transport is for a service unavailable at the originating facility, the service must be named: it is blank.');
-      if ((!C('_drg_yes') && !C('_drg_no')) || (!C('_pps_yes') && !C('_pps_no'))) add('partA', '"Is this patient\'s stay covered under Medicare Part A?" must be answered for both DRG and PPS.');
+      if (C('_transfer_yes') && !B('service_unavailable_what') && !N('service_unavailable_what')) add('unavailableWhat', 'when the transport is for a service unavailable at the originating facility, the service must be named: it is blank.');
+      if (!['_drg_yes', '_drg_no', '_pps_yes', '_pps_no'].some(N) && ((!C('_drg_yes') && !C('_drg_no')) || (!C('_pps_yes') && !C('_pps_no')))) add('partA', '"Is this patient\'s stay covered under Medicare Part A?" must be answered for both DRG and PPS.');
       if (C('_services') && !C('_inter_patient') && !C('_inter_insurance')) add('available', 'when services are available at the originating hospital, Patient Request or Insurance Requirement must be checked: neither is.');
     }
-    for (const [id, who, nk, has, st] of [['origin', 'originating facility', 'originating_facility_name', '_orig_has_address', '_orig_street'], ['destination', 'destination', 'destination_name', '_dest_has_address', '_dest_street']]) {
+    // where from and where to: the name, city, state and zip (an older form has no line for the street, and it is not asked for
+    // unless its own box is ticked)
+    if (R._reader === 'ai') for (const [id, who, nk, p] of [['origin', 'originating facility', 'originating_facility_name', 'originating'], ['destination', 'destination', 'destination_name', 'destination']]) {
+      const miss = [[nk, 'name'], [`${p}_city`, 'city'], [`${p}_state`, 'state'], [`${p}_zip`, 'zip']].filter(([k]) => !B(k) && !N(k)).map(x => x[1]);
+      if (miss.length) add(id, `the ${who}'s name, city, state and zip are mandatory: ${miss.length === 4 ? 'all are' : `the ${miss.length === 1 ? miss[0] + ' is' : miss.slice(0, -1).join(', ') + ' and ' + miss[miss.length - 1] + ' are'}`} blank.`);
+      if (!B(`${p}_address`) && !N(`${p}_address`)) add('street', `the ${who}'s street address is mandatory: it is blank.`);
+    }
+    else for (const [id, who, nk, has, st] of [['origin', 'originating facility', 'originating_facility_name', '_orig_has_address', '_orig_street'], ['destination', 'destination', 'destination_name', '_dest_has_address', '_dest_street']]) {
       const name = B(nk), addr = R[has] === 'YES', street = B(st);
       if (!name && !addr) add(id, `the ${who}'s name and address are mandatory: both are blank.`); else if (!name) add(id, `the ${who}'s name is mandatory: it is blank.`);
       else if (!addr) add(id, `the ${who}'s address is mandatory: it is blank.`); else if (!street) add(id, `the ${who}'s street address is mandatory: only the city, state or zip is there.`);
@@ -6583,31 +6610,34 @@
     // medical necessity
     const sub7 = C('mn_7_chemical_restraints') || C('mn_7_physical_restraints'), sub8 = C('mn_8_elopement') || C('mn_8_danger') || C('mn_8_dementia');
     const due = [[11, 'Clinical Observation', '_mn_11_cb', 'mn_11_clinical_observation'], [12, 'Unable to maintain a safe sitting position', '_mn_12_cb', 'mn_12_unable_to_sit'], [13, 'Stairs / lifting', '_mn_13_cb', 'mn_13_stairs']];
-    const anyMn = ['mn_1_bed_confined', 'mn_2_isolation', 'mn_3_oxygen', 'mn_4_ventilation', 'mn_5_suctioning', 'mn_6_iv_fluids', '_mn_7_header', 'mn_8_supervision', 'mn_9_monitoring', 'mn_10_handling'].some(C) || sub7 || sub8 || due.some(d => C(d[2]) || B(d[3]));
+    const anyMn = ['mn_1_bed_confined', 'mn_2_isolation', 'mn_3_oxygen', 'mn_4_ventilation', 'mn_5_suctioning', 'mn_6_iv_fluids', '_mn_7_header', 'mn_8_supervision', 'mn_9_monitoring', 'mn_10_handling'].some(C) || sub7 || sub8 || due.some(d => C(d[2]) || B(d[3])) || !!B('necessity_other');
     if (!anyMn) add('any', 'at least one medical necessity item must be checked: none is.');
     if (sub7 && !C('_mn_7_header')) add('seven', 'item 7: Chemical or Physical Restraints is checked, but the main box of item 7 is not.'); else if (C('_mn_7_header') && !sub7) add('seven', 'item 7 is checked, but neither Chemical Restraints nor Physical Restraint is.');
     if (sub8 && !C('mn_8_supervision')) add('eight', 'item 8: a reason for one-on-one supervision is checked, but the main box of item 8 is not.'); else if (C('mn_8_supervision') && !sub8) add('eight', 'item 8 is checked, but none of Elopement Risk, Danger to Self or Others, or Dementia/Alzheimer\'s is.');
-    if (C('mn_10_handling') && '_mn10_decubitus' in R && !['_mn10_decubitus', '_mn10_buttocks', '_mn10_coccyx', '_mn10_hip', '_mn10_s2', '_mn10_s3', '_mn10_s4', '_mn10_contractures', '_mn10_upper', '_mn10_lower', '_mn10_hands'].some(C)) add('ten', 'item 10 (Special Handling/Positioning) is checked, but it does not say for what: the decubitus ulcer\'s location and stage, or the contractures.');
+    if (C('mn_10_handling') && '_mn10_decubitus' in R && !N('_mn10_contractures') && !['_mn10_decubitus', '_mn10_buttocks', '_mn10_coccyx', '_mn10_hip', '_mn10_s2', '_mn10_s3', '_mn10_s4', '_mn10_contractures', '_mn10_upper', '_mn10_lower', '_mn10_hands'].some(C)) add('ten', 'item 10 (Special Handling/Positioning) is checked, but it does not say for what: the decubitus ulcer\'s location and stage, or the contractures.');
     for (const [n, name, cb, text] of due) if (C(cb) && !B(text)) add('dueTo', `item ${n} (${name}) is checked, but its "due to" is blank.`);
     if (C('transport_type_bls')) { for (const [k, name] of [['mn_4_ventilation', 'item 4, Ventilation/Advanced Airway Management'], ['mn_5_suctioning', 'item 5, Suctioning'], ['mn_6_iv_fluids', 'item 6, Intravenous Fluids'], ['mn_7_chemical_restraints', 'item 7, Chemical Restraints']]) if (C(k)) add('blsAls', `the type of transport has to fit what the patient needs: BLS is checked together with ${name}, which needs ALS or SCT.`);
       if (C('mn_9_monitoring')) add('blsMonitor', 'BLS is checked together with item 9, Specialized Monitoring: verify that this monitoring is within BLS.'); }
     if (judge.fits && judge.fits.ok === false) add('fits', `what is checked under medical necessity has to be supported by the patient's medical condition${judge.fits.why ? `: ${judge.fits.why}` : ''}.`);
     // certification and signature
-    const single = C('trip_type_single'), ongoing = C('trip_type_ongoing'), s0 = pcsDate(B('ongoing_start_date')), s1 = pcsDate(B('ongoing_expiration_date'));
-    if (!single && !ongoing) add('trip', 'Single trip or Ongoing transport must be checked: neither is.');
+    const single = C('trip_type_single'), round = C('trip_type_round'), ongoing = C('trip_type_ongoing'), s0 = pcsDate(B('ongoing_start_date')), s1 = pcsDate(B('ongoing_expiration_date'));
+    if (!single && !ongoing && !round) add('trip', `${N('trip_type_round') || !('trip_type_round' in R) ? 'Single trip or Ongoing transport' : 'Single trip, Round trip or Repetitive transport'} must be checked: none is.`);
     if (single && !B('single_trip_date')) add('tripDate', 'a single trip must have its date: it is blank.');
-    if (ongoing && (!B('ongoing_start_date') || !B('ongoing_expiration_date'))) add('ongoingDates', `an ongoing transport must have its start date and its expiration date: ${!B('ongoing_start_date') && !B('ongoing_expiration_date') ? 'both are' : !B('ongoing_start_date') ? 'the start date is' : 'the expiration date is'} blank.`);
+    if (round && !B('round_trip_date')) add('tripDate', 'a round trip must have its date: it is blank.');
+    if (ongoing && N('ongoing_start_date')) { if (!B('ongoing_expiration_date')) add('ongoingDates', 'a repetitive transport must have its expiration date: it is blank.'); }
+    else if (ongoing && (!B('ongoing_start_date') || !B('ongoing_expiration_date'))) add('ongoingDates', `an ongoing transport must have its start date and its expiration date: ${!B('ongoing_start_date') && !B('ongoing_expiration_date') ? 'both are' : !B('ongoing_start_date') ? 'the start date is' : 'the expiration date is'} blank.`);
     if (ongoing && s0 != null && s1 != null && (s1 - s0) / 86400000 > 60) add('ongoing60', `an ambulance PCS for ongoing transport is valid for no more than 60 days: this one runs ${Math.round((s1 - s0) / 86400000)} days.`);
     if (ongoing && Object.keys(R).some(k => /^_ct_/.test(k) && R[k] === 'CHECKED') && !C('_ct_md') && !C('_ct_ltc')) add('ongoingPhysician', 'an ongoing (repetitive) transport must be signed by the patient\'s physician: the title checked for the signer is not a physician\'s.');
     if (R.has_physician_signature !== 'YES') add('signature', 'the licensed medical professional must sign the form: the signature is missing.');
     if (!B('date_signed')) add('dateSigned', 'the date signed is mandatory: it is blank.');
-    if (!B('ordering_physician_name')) add('orderingName', 'the printed name of the ordering physician is mandatory: it is blank.');
+    // an older form asks for the physician's printed name only "if not signed by the physician": a physician who signed and printed their own name has given it
+    if (!B('ordering_physician_name') && !(R._reader === 'ai' && !current && C('_ct_md') && B('completing_individual_name'))) add('orderingName', 'the printed name of the ordering physician is mandatory: it is blank.');
     if (R.has_physician_signature === 'YES' && !B('completing_individual_name')) add('signerName', 'the person who signed must also print their name: it is blank.');
     if (R.completer_type_any_checked !== 'CHECKED') add('title', 'the box for the title of the person completing the form must be checked: none is.');
     if (!B('phone_number')) add('phone', 'the phone number of the person completing the form must be given: it is blank.');
     for (const [k, who] of [['ordering_physician_name', 'ordering physician'], ['completing_individual_name', 'person who signed']]) { const v = B(k); if (v && !/[A-Za-z]{2,}[^A-Za-z]+[A-Za-z]{2,}/.test(v)) add('legible', `names are to be printed legibly: the printed name of the ${who} was read as "${v}".`); }
     // against the run
-    { const who = B('patient_name'), mine = [ctx.last, ctx.first].map(nameKey).filter(x => x.length > 1); if (who && mine.length && !mine.every(x => nameKey(who).includes(x))) add('runName', `the PCS has to be for the patient transported: it is made out to ${who}, not the patient on this run.`); }
+    { const who = B('patient_name'); if (who && norm(ctx.last || '') && !pcsNameClose(who, ctx.last, ctx.first)) add('runName', `the PCS has to be for the patient transported: it is made out to ${who}, and the report has ${[norm(ctx.first || ''), norm(ctx.last || '')].filter(Boolean).join(' ')}.`); }
     { const a = pcsDate(B('date_of_birth'), true), b = pcsDate(ctx.dob, true); if (a != null && b != null && a !== b) add('runDob', `the date of birth has to be the patient's: it has ${B('date_of_birth')}, and the run has ${pcsDay(b)}.`); }
     if (ctx.callDate != null) { const day = pcsDate(pcsDay(ctx.callDate)), t = pcsDate(B('single_trip_date'));
       if (single && t != null && t !== day) add('runDate', `the date of the single trip has to be the date of the transport: it has ${B('single_trip_date')}, and the call is ${pcsDay(day)}.`);
@@ -6637,7 +6667,7 @@
   const PCS_MN = [['mn_1_bed_confined', 'Bed confined'], ['mn_2_isolation', 'Isolation precautions'], ['mn_3_oxygen', 'Oxygen'], ['mn_4_ventilation', 'Ventilation/Advanced Airway'], ['mn_5_suctioning', 'Suctioning'], ['mn_6_iv_fluids', 'Intravenous Fluids'], ['mn_7_chemical_restraints', 'Chemical Restraints'], ['mn_7_physical_restraints', 'Physical Restraints'],
     ['mn_8_supervision', 'One-on-One Supervision'], ['mn_8_elopement', 'Elopement Risk'], ['mn_8_danger', 'Danger to Self or Others'], ['mn_8_dementia', 'Dementia/Alzheimers'], ['mn_9_monitoring', 'Specialized Monitoring'], ['mn_10_handling', 'Special Handling/Positioning']];
   // what a key of the reading is called on the form, for telling the crew what could not be read for certain
-  const PCS_NAMES = { patient_name: 'the patient\'s name', date_of_birth: 'the date of birth', mbi_number: 'the MBI number', medicaid_rin: 'the Medicaid RIN', commercial_carrier: 'the commercial carrier', policy_number: 'the policy number', insured_id: 'the insured ID', medical_condition: 'the medical condition', closest_facility_why_not: 'why not the closest facility', service_unavailable_what: 'the service that is unavailable',
+  const PCS_NAMES = { round_trip_date: 'the round trip\'s date', trip_type_round: 'the Round trip box', patient_name: 'the patient\'s name', date_of_birth: 'the date of birth', mbi_number: 'the MBI number', medicaid_rin: 'the Medicaid RIN', commercial_carrier: 'the commercial carrier', policy_number: 'the policy number', insured_id: 'the insured ID', medical_condition: 'the medical condition', closest_facility_why_not: 'why not the closest facility', service_unavailable_what: 'the service that is unavailable',
     originating_facility_name: 'the originating facility\'s name', originating_address: 'the originating facility\'s address', originating_city: 'the originating facility\'s city', originating_state: 'the originating facility\'s state', originating_zip: 'the originating facility\'s zip', destination_name: 'the destination\'s name', destination_address: 'the destination\'s address', destination_city: 'the destination\'s city', destination_state: 'the destination\'s state', destination_zip: 'the destination\'s zip',
     mn_11_clinical_observation: 'item 11\'s "due to"', mn_12_unable_to_sit: 'item 12\'s "due to"', mn_13_stairs: 'item 13\'s "due to"', single_trip_date: 'the single trip\'s date', ongoing_start_date: 'the ongoing start date', ongoing_expiration_date: 'the ongoing expiration date', date_signed: 'the date signed', ordering_physician_name: 'the ordering physician\'s printed name', completing_individual_name: 'the signer\'s printed name', phone_number: 'the phone number', has_physician_signature: 'the signature',
     transport_type_bls: 'the BLS box', transport_type_als: 'the ALS box', transport_type_sct: 'the SCT box', reason_appointment: 'the Appointment box', reason_direct_admit: 'the Direct Admit box', reason_initial_snf: 'the Initial Admit to SNF box', reason_return_home: 'the Return to Home box', reason_return_snf: 'the Return to SNF box', reason_return_er: 'the Return after ER Visit box', closest_facility_yes: 'closest facility: Yes', closest_facility_no: 'closest facility: No',
@@ -6649,15 +6679,18 @@
   function pcsReading(raw) {
     const R = pcsKeep(raw), has = (k) => R[k] && R[k] !== 'BLANK';
     for (const [p, n] of [['_orig', 'originating'], ['_dest', 'destination']]) { R[`${p}_street`] = has(`${n}_address`) ? R[`${n}_address`] : 'BLANK'; R[`${p}_city`] = has(`${n}_city`) ? R[`${n}_city`] : 'BLANK'; R[`${p}_has_address`] = [`${n}_address`, `${n}_city`, `${n}_zip`].some(has) ? 'YES' : 'NO'; }
-    R.completer_type_any_checked = Object.keys(R).some(k => /^_ct_/.test(k) && R[k] === 'CHECKED') ? 'CHECKED' : 'UNCHECKED';
+    R.completer_type_any_checked = Object.keys(R).some(k => /^_ct_/.test(k) && R[k] === 'CHECKED') || has('title_other') ? 'CHECKED' : 'UNCHECKED';
     R._unsure = (Array.isArray(raw && raw.unsure) ? raw.unsure : []).map(x => String(x)).filter(k => k in PCS_NAMES).slice(0, 40).join(';');
     R._reader = 'ai';
     return R;
   }
   // what the paper says, in the words the form's reasons are picked from (the labels the website's reader used)
   function pcsAnswer(R) {
-    const C = (k) => R[k] === 'CHECKED', B = (k) => R[k] && R[k] !== 'BLANK' ? norm(R[k]) : '', reasons = PCS_MN.filter(([k]) => C(k)).map(x => x[1]);
-    for (const [cb, t, name] of [['_mn_11_cb', 'mn_11_clinical_observation', 'Clinical observation'], ['_mn_12_cb', 'mn_12_unable_to_sit', 'Unable to sit'], ['_mn_13_cb', 'mn_13_stairs', 'Stairs/lifting']]) if (C(cb) || B(t)) reasons.push(`${name}${B(t) ? `: ${B(t)}` : ''}`);
+    const C = (k) => R[k] === 'CHECKED', B = (k) => R[k] && R[k] !== 'BLANK' && R[k] !== 'NOT_ON_FORM' ? norm(R[k]) : '', reasons = PCS_MN.filter(([k]) => C(k)).map(x => x[1]);
+    // item 13 is "Stairs / lifting" on the current form and "Other (specify)" on an older one: there, what is written is the reason itself
+    const stairs = !B('_mn_13_label') || /stair|lift/i.test(B('_mn_13_label'));
+    for (const [cb, t, name] of [['_mn_11_cb', 'mn_11_clinical_observation', 'Clinical observation'], ['_mn_12_cb', 'mn_12_unable_to_sit', 'Unable to sit'], ['_mn_13_cb', 'mn_13_stairs', stairs ? 'Stairs/lifting' : '']]) if (C(cb) || B(t)) { if (name) reasons.push(`${name}${B(t) ? `: ${B(t)}` : ''}`); else if (B(t)) reasons.push(B(t)); }
+    for (const x of B('necessity_other').split(';').map(y => y.trim()).filter(Boolean)) reasons.push(x); // a box this code has no name for
     return { patient_name: B('patient_name'), transport_type: ['bls', 'als', 'sct'].filter(t => C('transport_type_' + t)).map(t => t.toUpperCase()).join('/'), medical_necessity_reasons: reasons, medical_necessity_summary: reasons.length ? `Patient ${reasons.join(', ').toLowerCase()}.` : '',
       has_physician_signature: R.has_physician_signature === 'YES', ordering_physician_name: B('ordering_physician_name'), originating_facility: B('originating_facility_name'), destination_facility: B('destination_name') };
   }

@@ -26,7 +26,7 @@ const publicDir = join(here, 'public');
 // date signed, made out to JOHN ROE, ordered BLS. An ongoing order, so that its dates hold whatever day the tests run.
 function pcsPlain() {
   const day = (n) => { const d = new Date(Date.now() + n * 86400000); return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`; };
-  const R = { _form_page: 'ambulance', _form_revision: 'R-08-24', _whole_page: 'YES', unsure: [],
+  const R = { _is_pcs: 'YES', _form_page: 'ambulance', _form_revision: 'R-08-24', _whole_page: 'YES', unsure: [],
     patient_name: 'JOHN ROE', date_of_birth: '03/14/1952', mbi_number: '1EG4-TE5-MK73', medicaid_rin: 'BLANK', commercial_carrier: 'BLANK', policy_number: 'BLANK', insured_id: 'BLANK', medical_condition: 'CVA with left-sided weakness, bed confined, on 2 L oxygen',
     closest_facility_why_not: 'BLANK', service_unavailable_what: 'BLANK', originating_facility_name: 'Mercy General', originating_address: '100 Main St', originating_city: 'Effingham', originating_state: 'IL', originating_zip: '62401', destination_name: 'Sunny Acres', destination_address: '5 Oak Ln', destination_city: 'Altamont', destination_state: 'IL', destination_zip: '62411',
     mn_11_clinical_observation: 'BLANK', mn_12_unable_to_sit: 'BLANK', mn_13_stairs: 'three steps at the door', single_trip_date: 'BLANK', ongoing_start_date: day(-10), ongoing_expiration_date: day(20), has_physician_signature: 'YES', date_signed: 'BLANK',

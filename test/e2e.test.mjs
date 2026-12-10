@@ -4357,9 +4357,9 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   const goes = 'this goes in as the ambulance necessity, and to ESO as the Justification for Transfer: Bed confined, Oxygen, Stairs/lifting, One-on-one supervision: dementia/Alzheimer\'s; Stairs/lifting: three steps at the door';
   // what is to change on it comes from the agency's own list of HFS 2270 checks (Management), each said as the form's rule; a check
   // that is off by default (BLS with item 9) is not said
-  const SIGNED = 'Per HFS 2270 rules, the date signed is mandatory: it is blank.', WHO = 'Per HFS 2270 rules, the PCS has to be for the patient transported: it is made out to JOHN ROE, not the patient on this run.';
-  assert.deepEqual(held.wrong.slice(0, 3), ['This call is marked as "911 call", which is not a transfer, and a PCS goes with a transfer. If the kind of call is marked wrong, change it on the first tab.', SIGNED, WHO], 'marked wrong is said first, then what the checks that are on find to change');
-  assert.ok(held.wrong.length === 4 && /^Per HFS 2270 rules, the date of birth has to be the patient's: it has 03\/14\/1952, and the run has \d\d\/\d\d\/\d{4}\.$/.test(held.wrong[3]), 'against the run: ' + held.wrong[3]);
+  // (the list that is on to start with is the short one: a date of birth that differs, say, is not held against the paper)
+  const SIGNED = 'Per HFS 2270 rules, the date signed is mandatory: it is blank.', who = (n) => `Per HFS 2270 rules, the PCS has to be for the patient transported: it is made out to JOHN ROE, and the report has ${n}.`, WHO = who(`${before.ans.pFirst} PATIENT`);
+  assert.deepEqual(held.wrong, ['This call is marked as "911 call", which is not a transfer, and a PCS goes with a transfer. If the kind of call is marked wrong, change it on the first tab.', SIGNED, WHO], 'marked wrong is said first, then what the checks that are on find to change');
   assert.match(await tw('[data-aidoc] [data-aiagain]'), /^Have it corrected, then tap Physician Certification again and choose Replace it: the new one is checked\. This one is not checked again\.$/);
   assert.ok(!(await twHas('[data-aidoc] [data-aigood]')), 'not said to be good enough');
   { const kept = ((await T.storage()).qpcrAtt[id] || [])[0].pcs; assert.deepEqual([kept.reading.date_signed, kept.reading._form_page, kept.reading.patient_name], ['BLANK', 'ambulance', 'JOHN ROE'], 'what was read is kept with the paper'); }
@@ -4376,7 +4376,7 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   assert.deepEqual(had.filter(k => !d1.ans.necessity.p.includes(k)), [], 'what the medic had picked stays');
   const pcs = await waitFor(async () => { const r = await report('Physician Certification'); return r && r.put.length ? r : null; }, { label: 'the report, now put in' });
   assert.match(pcs.put[0], /^Ambulance necessity, from the PCS: Bed confined, Oxygen, Stairs\/lifting, /); assert.match(pcs.put[1], /^Justification for Transfer \(goes to ESO with Send\): /);
-  assert.deepEqual([pcs.wrong.length, pcs.wrong[0], pcs.wrong[1], pcs.not], [3, SIGNED, WHO, []], 'what is to change on the form stays; the call is no longer marked wrong');
+  assert.deepEqual([pcs.wrong.length, pcs.wrong[0], pcs.wrong[1], pcs.not], [2, SIGNED, WHO, []], 'what is to change on the form stays; the call is no longer marked wrong');
   assert.equal((await pcsReads()).length, 1, 'read once: showing it again does not read it again');
   // ---- the facesheet: the patient, put in (not asked)
   await attach('Facesheet');
@@ -4442,8 +4442,8 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-act=runs]').click());
   await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('.qhead [data-qact=att]'), { label: 'the form again' }); await twClick('.qhead [data-qact=att]');
-  // (the facesheet has since put its own date of birth on the form, the one the PCS has: that line is gone by itself)
-  await waitFor(async () => { const r = await report('Physician Certification'); return r && r.wrong.length === 2 && r.wrong[0] === SIGNED && r.wrong[1] === WHO; }, { label: 'checked for again' });
+  // (the facesheet has since put its own patient on the form: the line about the name follows it)
+  await waitFor(async () => { const r = await report('Physician Certification'); return r && r.wrong.length === 2 && r.wrong[0] === SIGNED && r.wrong[1] === who('JANE DOE'); }, { label: 'checked for again' });
   if (!(await twHas('.bub.on[data-attfrom=file]'))) { await twClick('[data-attfrom=file]'); await waitFor(() => twHas('.bub.on[data-attfrom=file]'), { label: 'from a file' }); }
   // ---- it could not be read: said, the paper is still attached
   await T.control({ aiDown: true });

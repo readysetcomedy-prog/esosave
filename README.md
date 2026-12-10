@@ -137,6 +137,13 @@ to bad signal or a hung page.
     when better documentation could change an audit score under 80%; NO otherwise, whether the
     audit score is good or bad. Under a NO it says that incorrect data still has to go back to
     the crew to be corrected; what the AI doubts is in the checklist for a biller to look at.
+  - **PCS checks: a short list to start with, and older forms (0.16.6).** A PCS is now held
+    to the basics only: a first and last name close to the patient's, a date of birth (a
+    sticker counts), a reason box, closest facility answered (and why, when No), where from
+    and where to (name, city, state, zip), a medical necessity box, single or ongoing with
+    its date, a signature with printed name, date signed, the physician's printed name, and
+    a title. Older revisions of the form are read too, and are not asked for what they do
+    not print. Every stricter check is still in Management, unticked.
   - **Make a Template leaves the narrative out (0.16.4).** A template made from a run never
     takes that run's narrative, so one patient's narrative cannot be put on another's report.
     A narrative written into a template by hand is still allowed.

@@ -495,6 +495,40 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.16.6: the PCS checks start as the owner's short list, and older revisions of the form
+  are read** (the owner, 2026-12-10, after going through a stack of real ones: handwriting is
+  never perfectly legible, about half the facilities still use an older form, and sending a
+  crew back over a detail strains the facility more than a possible denial is worth: "if we
+  don't give some space, then it will never be right"). What is ticked to start with
+  (`PCS_CHECKS`, third value): the ambulance side; the picture is the form and whole; patient
+  name first and last; a date of birth on it; a reason box; closest facility Yes/No, and why
+  when No; originating facility and destination each with name, city, state and zip; at
+  least one medical necessity item; single or ongoing (round trip or repetitive on an older
+  form) with its date; signed; date signed; printed name of the ordering physician; printed
+  name of the signer; a title; and the name close to the report's. **Everything stricter is
+  still a tick box, unticked** (insurance, the condition, BLS/ALS/SCT, items 7/8/10, "due
+  to", 60 days, street address, DOB/date/type/places against the run, what the reader was
+  unsure of). A box he ticked or unticked himself keeps what he set: only untouched boxes
+  follow the new defaults. The rules that came with it:
+  - **Close, not equal, for the name** (`pcsNameClose`): the last name within a letter (two
+    for a long name) of a word of the name on the paper, the first name the same way, as a
+    prefix (Rob/Robert) or as an initial. A three-letter name must match (ROE is not DOE).
+    Held against the form's patient, which is the facesheet's once one is read.
+  - **Older revisions** (R-7-19 seen in the State's 2019 deck: no BLS/ALS/SCT, a "Type:" row
+    of Discharge / Direct Admit / Appointment, no street address, Single / Round trip /
+    Repetitive, item 13 "Other (specify)", "Printed Name of Attending Physician (if not
+    signed by the physician)"). The reader goes by printed labels and answers
+    **`NOT_ON_FORM`** for a blank or box that revision does not print; `pcsCheck` asks
+    nothing of those (`N(k)`). Boxes with no key come back as text: `reason_other`,
+    `necessity_other`, `title_other` (a title written after the name counts). On an older
+    form a physician who signed and printed their own name has given the physician's name.
+  - **Stickers**: the name and date of birth are read off a patient label when the blanks
+    are empty. **Handwriting**: the prompt says to read it as a person would; "BLANK" is
+    only for nothing written. What the reader was unsure of is its own check (`unsure`),
+    off; `readable` is only "it is a PCS and the whole page is in the picture".
+  - Tried live on made-up forms: the current form (four pictures, 62 of 62 boxes again) and
+    R-7-19 twice (one complete with a sticker and untidy writing: nothing to change; one
+    with eleven planted gaps: each one found, nothing else). Real ones not yet.
 - **0.16.5: a paper that is removed or replaced takes its report with it** (the owner,
   2026-12-09: "no reason to stack those up"). `aiDocsDrop(ids)`, from `attRemove` and from
   the replace path of `attPut`, takes the report out of `qk.ai.docs`: it goes from the
