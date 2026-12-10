@@ -495,6 +495,30 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.16.7: a printout's line becomes vitals only when it has a blood pressure, and a 500
+  from ESO is narrowed down** (the owner's run, 2026-12-10: a strip made a dozen entries, one
+  per printed minute, and ESO answered the vitals tab with HTTP 500 `{"errorCode":"OTHER"}`
+  four times with nothing to say why).
+  - **Only a line with a blood pressure is a set of vitals** (`aiReadDoc`, the strip branch):
+    a heart rate or an SpO₂ on its own is left out, and the report says which times. An ECG
+    rides with the vitals of its minute; an ECG at a minute with no blood pressure is not
+    entered, is named under "Could not be put in" (to add by hand), and is still in what the
+    paperwork says for the narrative (`rep.skipped`). His rule, to cut the clutter; it means
+    a 12-lead printed alone is the crew's to enter.
+  - **The strip's date is never used**: only the time of day, on the day of the call (the
+    crew changes the date in the entry if the strip is another day's, as they would by hand).
+    `hmMin` takes a time only from the start of the string, and the prompt now says so.
+  - **`saveOpsIsolating` narrows a 500 like a 400**: halves until the one op ESO chokes on
+    stands alone; it is left out and named (with the entry's time for a vital, and how it was
+    sent: verb, type, the length of a text, never its words), the rest is written. A 500 can
+    also be ESO itself failing, so it counts as a refusal only when something else of the
+    batch went in; a single-op batch, or one where nothing went in, fails as before.
+    **Unknown: whether ESO writes nothing of a batch it answers 500 to.** If it writes part,
+    the retried halves could enter an entry twice: look at the first real one.
+  - Not found out: what in that run ESO would not take. Ruled out by the owner: a long ECG
+    note, a time in the future, a vital with only a time. Left as a suspect: "Computer
+    Interpretation" and notes on an ECG with no type or rhythm (never sent before in his
+    captures). The narrowing is how the next one names itself.
 - **0.16.6: the PCS checks start as the owner's short list, and older revisions of the form
   are read** (the owner, 2026-12-10, after going through a stack of real ones: handwriting is
   never perfectly legible, about half the facilities still use an older form, and sending a

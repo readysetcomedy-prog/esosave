@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.16.6';
+  const VERSION = '0.16.7';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1603,14 +1603,26 @@
   // The same, but a 400 on a batch of several ops is split in halves until the ops ESO refuses
   // stand alone: they are left out and named, everything else is written. (ESO takes or refuses
   // a batch whole, so nothing is written twice.)
+  // A 500 is narrowed down the same way (0.16.7; the owner's run of 2026-12-10: one thing in the vitals of a monitor printout
+  // made ESO answer 500 with no reason, and the whole tab was given up on, four times, with nothing to say which thing it was).
+  // But a 500 can also be ESO itself failing, so it is believed to be a refusal only when something else of the batch did go in:
+  // when nothing went in, the tab failed, as before.
   async function saveOpsIsolating(run, scope, ops, what, kind) {
     const r = await saveOps(run, scope, ops, what, kind);
-    if (r.ok || r.status !== 400) return { ...r, refused: [] };
-    if (ops.length === 1) return { ok: true, held: false, refused: [{ op: ops[0], error: summarize({ status: r.status, text: r.body }) }] };
-    const mid = Math.ceil(ops.length / 2);
-    const a = await saveOpsIsolating(run, scope, ops.slice(0, mid), what, kind); if (!a.ok) return a;
-    const b = await saveOpsIsolating(run, scope, ops.slice(mid), what, kind); if (!b.ok) return b;
-    return { ok: true, held: !!(a.held || b.held), refused: a.refused.concat(b.refused) };
+    if (r.ok || (r.status !== 400 && r.status !== 500)) return { ...r, refused: [] };
+    const split = async (list, first) => {
+      const x = first || await saveOps(run, scope, list, what, kind);
+      if (x.ok || (x.status !== 400 && x.status !== 500)) return { ...x, refused: [] };
+      if (list.length === 1) return { ok: true, held: false, refused: [{ op: list[0], error: summarize({ status: x.status, text: x.body }) }] };
+      const mid = Math.ceil(list.length / 2);
+      const a = await split(list.slice(0, mid)); if (!a.ok) return a;
+      const b = await split(list.slice(mid)); if (!b.ok) return b;
+      return { ok: true, held: !!(a.held || b.held), refused: a.refused.concat(b.refused) };
+    };
+    if (r.status === 500 && ops.length === 1) return { ...r, refused: [] };
+    const n = await split(ops, r);
+    if (r.status === 500 && n.ok && n.refused.length === ops.length) return { ...r, refused: [] }; // nothing went in: ESO is failing, not refusing
+    return n;
   }
   // Billing: the runs of ESO's records list as it was last filtered (the same question asked again, every page), or of two
   // days, each told locked or not. ESO's statuses are Draft, Mobile and Locked; the Locked ones are found by the status filter
@@ -1916,7 +1928,12 @@
       if (r.held) held = true;
       // what the fill wrote of the call's own (a time, a crew member's role) is the run's now, as it would be from ESO's own save
       { const took = byScope[sc].filter(op => !r.refused.some(x => x.op === op)); noteTimes(run, took); noteListOps(run, took.filter(op => /^incident\.crew\./.test(op.address || ''))); }
-      for (const x of r.refused) { refused.push({ scope: sc, name: fieldName(x.op), address: x.op.address, error: x.error }); log(run, `Template "${a.tplName || ''}": ESO would not take ${fieldName(x.op)} (${x.op.address}) on the ${sc} tab: ${x.error}. Left out.`, 'warn'); }
+      // which entry it belongs to (a vital by its time), and what kind of thing was sent (never the words themselves), so that
+      // what ESO would not take can be found again
+      const entryAt = {}; for (const op of byScope[sc]) { const m = op.verb === 'ADD' && op.value && typeof op.value === 'object' && /\.\['([^']+)'\]$/.exec(op.address), t = m && (op.value.vitalSignDateTime || op.value.treatmentDate || op.value.assessmentDate); if (t) entryAt[m[1]] = String(t).slice(11, 16); }
+      const entryOf = (op) => { const m = /\.\['([^']+)'\]/.exec(op.address); return m && entryAt[m[1]] ? ` of the ${entryAt[m[1]]} entry` : ''; };
+      const sentAs = (op) => { const v = op.value; return `${op.verb} ${op.dataType || ''}: ${v === null || v === undefined ? 'nothing' : typeof v === 'string' ? `a text of ${v.length} character${v.length === 1 ? '' : 's'}` : typeof v === 'object' ? `an entry (${Object.keys(v).join(', ')})` : `${typeof v} ${v}`}`; };
+      for (const x of r.refused) { const name = fieldName(x.op) + entryOf(x.op); refused.push({ scope: sc, name, address: x.op.address, error: x.error }); log(run, `Template "${a.tplName || ''}": ESO would not take ${name} (${x.op.address}; sent as ${sentAs(x.op)}) on the ${sc} tab: ${x.error}. Left out.`, 'warn'); }
       written.push(sc);
       done += byScope[sc].length;
       post('event', { name: 'templateProgress', recordId: a.recordId, done, total, scope: sc, held });

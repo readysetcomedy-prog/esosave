@@ -2014,6 +2014,29 @@ test('templates: made from ESO\'s own field catalog, saved under the person\'s i
   assert.equal(t2.vitals.vitalSigns.length, 1, 'no second vital'); assert.equal(t2.assessments.assessmentsV2.length, 1, 'no second assessment'); assert.equal(Object.keys(t2.patient.patientMedicalHistories).length, 1, 'no second history entry');
 });
 
+test('templates: ESO answers 500 with no reason for one thing in a tab: it is found, left out and named, and everything else still goes in; when nothing goes in, the tab failed', async () => {
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', reject500: 326 }); // ESO chokes on the Run Type the template carries
+  const id = await freshRun();
+  const dialogs = []; const onDialog = (d) => { dialogs.push(d.message()); d.dismiss().catch(() => {}); }; T.page.on('dialog', onDialog);
+  try {
+    const fill = async () => { await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('.bar [data-act=templates]').click());
+      await waitFor(() => tw('h1'), { label: 'window' });
+      await twClickText('.tpl [data-act=fill]', 'Fill this run');
+      await waitFor(async () => /Fill this run from "Chest pain"/.test(await T.page.evaluate(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox') || {}).textContent || '')), { label: 'question' });
+      await T.page.evaluate(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.askbox button')).find(b => /Yes, fill it/.test(b.textContent)).click()); };
+    await fill();
+    const tree = async () => (await T.record(id)).tree;
+    await waitFor(async () => { const t = await tree(); return /Pt c\/o chest pain/.test(t.narrative?.narrative?.chiefNarrative || '') && t.incident?.response?.priorityId === 330; }, { label: 'the rest filled', timeout: 30000 });
+    await waitFor(() => dialogs.length, { label: 'the medic is told' });
+    assert.match(dialogs[0], /ESO would not take 1 thing from "Chest pain"[\s\S]*Run Type \(incident tab\): HTTP 500: \{"errorCode":"OTHER"[\s\S]*Everything else went in/);
+    const t = await tree();
+    assert.equal(t.incident.response.runTypeId ?? null, null, 'the thing ESO choked on stayed out');
+    assert.equal(t.vitals.vitalSigns.length, 1, 'the entries went in, once');
+    const run = await T.run(id);
+    assert.ok((run.log || []).some(l => /ESO would not take Run Type \(incident\.response\.runTypeId; sent as EDIT singleselect: number 326\) on the incident tab: HTTP 500/.test(l.msg || l.text || JSON.stringify(l))), 'and the log says what was sent, to find it again');
+  } finally { T.page.off('dialog', onDialog); await T.control({ reject500: null }); }
+});
+
 test('templates: a field ESO refuses is left out and named to the medic; everything else in the template still goes in', async () => {
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', rejectValue: 326 }); // ESO refuses the Run Type the template carries
   const id = await freshRun();
@@ -2034,7 +2057,7 @@ test('templates: a field ESO refuses is left out and named to the medic; everyth
     const ops = (await T.record(id)).ops.filter(o => /runTypeId/.test(o.address));
     assert.equal(ops.length, 0, 'nothing of the refused op landed');
     const log = (await T.run(id)).log.map(l => l.msg).join('\n');
-    assert.match(log, /ESO would not take Run Type \(incident.response.runTypeId\) on the incident tab: HTTP 400: Rejected value 326\. Left out\./);
+    assert.match(log, /ESO would not take Run Type \(incident.response.runTypeId; sent as EDIT singleselect: number 326\) on the incident tab: HTTP 400: Rejected value 326\. Left out\./);
   } finally { T.page.off('dialog', onDialog); await T.control({ rejectValue: null }); }
 });
 
@@ -4396,6 +4419,7 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   assert.match(st.put[0], /^14:22 · HR 88, BP 142\/90, SpO₂ 96/);
   assert.equal(v.fields['bloodPressure.bloodPressureMethodId']?.v, 9201, 'a monitor\'s pressure is an automated cuff: ticked with it');
   assert.ok(st.not.includes('a set of vitals with no printed time'), 'said, not guessed');
+  assert.ok(st.not.includes('A line with no blood pressure was left out (14:25): only a line with a blood pressure is entered as vitals') && st.put.length === 1, 'a heart rate or an SpO₂ on its own is not a set of vitals');
   // the reports stay with the draft, and what the paperwork says is in what the narrative is written from
   assert.deepEqual(d3.ai.docs.map(x => [x.type, x.busy]), [['Physician Certification', false], ['Facesheet', false], ['Monitor Printout', false]]);
   // ---- Management (the owner): a tick box for each check. Unticked, that check is no longer made, on a paper already read too,
@@ -4509,7 +4533,7 @@ test('the paperwork reader has a switch of its own: with it off (and the AI chec
   const all = await calls();
   assert.deepEqual(all.filter(c => c.phase === 'read').map(c => c.kind).sort(), ['notes', 'strip'], 'each paper read once, now');
   const asked = all.find(c => c.phase === 'review');
-  assert.match(asked.summary, /--- WHAT THE PAPERWORK SAYS ---\nMonitor Printout: 14:22 HR 88 BP 142\/90 SpO₂ 96; HR 90; 14:22 ECG: Sinus rhythm, rate 88\nOther: Discharge orders: return to the nursing home on 2 L oxygen\./);
+  assert.match(asked.summary, /--- WHAT THE PAPERWORK SAYS ---\nMonitor Printout: 14:22 HR 88 BP 142\/90 SpO₂ 96; HR 90; 14:25 HR 91; 14:27 SpO₂ 97; 14:22 ECG: Sinus rhythm, rate 88\nOther: Discharge orders: return to the nursing home on 2 L oxygen\./);
   assert.ok(!(await draft()).items.some(it => it.kind === 'vital'), 'still nothing put on the form');
   await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-aiesowin] [data-aiesoclose]').click());
   await app(() => document.querySelector('narrative-entry-shelf35ai .shelf-header-controls button').click());

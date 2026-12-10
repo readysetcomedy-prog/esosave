@@ -137,6 +137,12 @@ to bad signal or a hung page.
     when better documentation could change an audit score under 80%; NO otherwise, whether the
     audit score is good or bad. Under a NO it says that incorrect data still has to go back to
     the crew to be corrected; what the AI doubts is in the checklist for a biller to look at.
+  - **Monitor printouts: only lines with a blood pressure (0.16.7).** A printed line becomes
+    a set of vitals only when it has a blood pressure; a heart rate or SpO₂ on its own is
+    left out, and the report says which times. The times go in on the day of the call.
+  - **A tab is no longer lost over one thing (0.16.7).** When ESO answers a save with its
+    unexplained error 500, ESO Save finds the one thing ESO would not take, leaves it out,
+    writes the rest, and names it.
   - **PCS checks: a short list to start with, and older forms (0.16.6).** A PCS is now held
     to the basics only: a first and last name close to the patient's, a date of birth (a
     sticker counts), a reason box, closest facility answered (and why, when No), where from

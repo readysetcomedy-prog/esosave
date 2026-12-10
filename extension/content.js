@@ -6167,6 +6167,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.16.7: a printout's line becomes vitals only with a blood pressure; a 500 from ESO is narrowed down. See `aiReadDoc`, inject's `saveOpsIsolating`.)
   // ---- (0.16.6: the PCS checks start as the owner's short list; older revisions of the form are read. See `PCS_CHECKS`.)
   // ---- (0.16.5: a paper removed or replaced takes its report with it. See `aiDocsDrop`.)
   // ---- (0.16.4: a template made from a run never takes the run's narrative. See `makeTemplateFromRun`.)
@@ -6768,6 +6769,13 @@
           if (nt && norm(k.notes || '')) { entry(hm).fields[nt.rel] = { r: nt.r, t: nt.t, v: norm(k.notes).slice(0, 1000) }; said.push(norm(k.notes).slice(0, 80)); }
           { const mi = vm('cardiacMonitoring.ecgMethodOfInterpretationIds'), x = mi && mi.l && (rids.length || norm(k.notes || '')) ? listOf(mi.l).find(y => /^computer interpretation$/i.test(String(y.n).trim())) : null; if (x) entry(hm).fields[mi.rel] = { r: mi.r, t: mi.t, v: [x.id], l: mi.l }; } // the monitor's own reading
           if (said.length) at.get(hm).said.push(`ECG: ${said.join('; ')}`); else if (norm(k.notes || '') || (k.rhythm || []).length) lost.add('an ECG (this ESO has no place for it in the form)'); }
+        // Only a printed line with a blood pressure becomes a set of vitals (the owner, 2026-12-10): a monitor prints a heart rate
+        // or an SpO₂ every minute or so, and each of those on its own made a dozen entries out of one strip. What was printed
+        // at a time with no blood pressure is left out and said so; an ECG among it is named, to be added by hand if wanted.
+        { const bp = (e) => !!(e.fields['bloodPressure.bloodPressureSystolic'] || e.fields['bloodPressure.bloodPressureDiastolic']), out = [...at.entries()].filter(([, e]) => Object.keys(e.fields).length && !bp(e)).sort();
+          if (out.length) { rep.not.push(`${out.length === 1 ? 'A line' : `${out.length} lines`} with no blood pressure ${out.length === 1 ? 'was' : 'were'} left out (${out.map(x => x[0]).join(', ')}): only a line with a blood pressure is entered as vitals`);
+            for (const [hm, e] of out) { const ecg = e.said.filter(x => /^ECG: /.test(x) && (e.fields['cardiacMonitoring.ecgTypeId'] || e.fields['cardiacMonitoring.ecgRhythm'])); if (ecg.length) { rep.not.push(`${hm} · ${ecg.join(' · ')} (no blood pressure at that time: add it by hand if it is wanted)`); rep.skipped = (rep.skipped || []).concat(`${hm} ${ecg.join(' ')}`); } }
+            for (const [hm] of out) at.delete(hm); } }
         if (root) for (const [hm, e] of [...at.entries()].sort()) { if (!Object.keys(e.fields).length) continue; const p = pi(hm), ms = stampFor(hm, p);
           const same = ed.items.find(it => it.kind === 'vital' && !it.sent && it.at && hhmm(it.at) === hm);
           const it = same || { root, kind: 'vital', r: rootRef(root), t: rootType('vital'), fields: {}, findings: [], ph: p, at: ms || Date.now(), from: doc.id };
@@ -6775,7 +6783,7 @@
           rep.put.push(`${hm} · ${e.said.filter(Boolean).join(' · ')}${same ? ' (added to the vitals already entered for that time)' : ''}`); }
         if (!rep.put.length) rep.not.push('No value with a printed time could be read off it');
         rep.not = rep.not.concat([...lost], cant);
-        rep.says = rep.put.join('; ');
+        rep.says = rep.put.concat(rep.skipped || []).join('; '); // an ECG that was not entered is still what the paperwork says, for the narrative
       }
     } catch (e) { rep.error = `It could not be read (${e.message}). It is still attached; fill in from it by hand, or attach it again to have it read.`; }
     rep.busy = false; if (!aiMine(qk)) return;

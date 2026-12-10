@@ -109,6 +109,8 @@ export function createMockEso() {
     // ESO's bookkeeping on a vital is returned in the view but is not a field the app can set
     if (ops.some && ops.some(o => o && /^(MOBILETOMOBILE|SOFTDELETED|FILEID|IMAGETYPE)$/.test(o.fieldRef))) return [500, { errorCode: 'OTHER', correlationId: randomUUID().replace(/-/g, '') }];
     if (!Array.isArray(ops)) return [400, { result: 'Failure', message: 'Body must be an array of operations' }];
+    // a value real ESO chokes on with no reason given: the whole batch is refused with a 500, and nothing of it is written
+    if (control.reject500 != null && ops.some(o => o && o.value === control.reject500)) return [500, { errorCode: 'OTHER', correlationId: randomUUID().replace(/-/g, '') }];
     const mappings = [];
     const localMap = {};
     const rewrite = (s) => s.replace(/[0-9a-f-]{20,}/gi, k => localMap[k] || k);
@@ -600,7 +602,7 @@ export function createMockEso() {
         if (b.phase === 'read') { // a piece of paperwork: what a test says it holds, else a plain one of its kind
           const given = control.aiRead && control.aiRead[b.kind];
           const plain = { facesheet: { patient: { last: 'DOE', first: 'JANE', middle: 'Q', dob: '03/14/1952', sex: 'Female', address: '812 N 3rd St', city: 'Beecher City, IL 62414', ssn: 'XXX-XX-1234' }, guarantor: {}, primary: { company: 'Medicare' }, secondary: {}, unreadable: ['the work phone'] },
-            strip: { vitals: [{ time: '14:22', hr: '88', sys: '142', dia: '90', spo2: '96' }, { time: '', hr: '90' }], ekg: [{ time: '14:22', type: '', rhythm: [], notes: 'Sinus rhythm, rate 88' }], unreadable: [] },
+            strip: { vitals: [{ time: '14:22', hr: '88', sys: '142', dia: '90', spo2: '96' }, { time: '', hr: '90' }, { time: '14:25', hr: '91' }, { time: '14:27', spo2: '97' }], ekg: [{ time: '14:22', type: '', rhythm: [], notes: 'Sinus rhythm, rate 88' }], unreadable: [] },
             notes: { says: 'Discharge orders: return to the nursing home on 2 L oxygen.' }, pcs: { ...pcsPlain(), ...(control.pcsReading || {}) } }[b.kind];
           const ok = Array.isArray(b.pages) && b.pages.length && b.pages.every(p => /^data:(image\/jpeg|application\/pdf);base64,/.test(p));
           return ok && plain ? send(200, { ok: true, kind: b.kind, data: given || plain }) : send(400, { error: 'no pages' });
