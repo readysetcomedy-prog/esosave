@@ -606,7 +606,7 @@ export function createMockEso() {
         if (control.aiDown) return send(500, { error: 'OpenAI 503: overloaded' });
         if (b.phase === 'read') { // a piece of paperwork: what a test says it holds, else a plain one of its kind
           const given = control.aiRead && control.aiRead[b.kind];
-          const plain = { facesheet: { patient: { last: 'DOE', first: 'JANE', middle: 'Q', dob: '03/14/1952', sex: 'Female', address: '812 N 3rd St', city: 'Beecher City, IL 62414', ssn: 'XXX-XX-1234' }, guarantor: {}, primary: { company: 'Medicare' }, secondary: {}, unreadable: ['the work phone'] },
+          const plain = { facesheet: { patient: { last: 'DOE', first: 'JANE', middle: 'Q', dob: '03/14/1952', sex: 'Female', race: 'W', ethnicity: 'NH', address: '812 N 3rd St', city: 'Beecher City, IL 62414', ssn: 'XXX-XX-1234' }, guarantor: {}, primary: { company: 'Medicare' }, secondary: {}, unreadable: ['the work phone'] },
             strip: { vitals: [{ time: '14:22', hr: '88', sys: '142', dia: '90', spo2: '96' }, { time: '', hr: '90' }, { time: '14:25', hr: '91' }, { time: '14:27', spo2: '97' }, { time: '14:31', hr: '69' }], ekg: [{ time: '14:22', type: '', rhythm: [], notes: 'Sinus rhythm, rate 88' }, { time: '14:25', type: '3-Lead', rhythm: ['Sinus Rhythm'], notes: '' }, { time: '14:31', type: '12-Lead (Left Sided / Normal)', rhythm: ['Sinus Rhythm', 'Left Bundle Branch Block'], notes: 'Abnormal ECG' }], unreadable: [] },
             notes: { says: 'Discharge orders: return to the nursing home on 2 L oxygen.' }, pcs: { ...pcsPlain(), ...(control.pcsReading || {}) } }[b.kind];
           const ok = Array.isArray(b.pages) && b.pages.length && b.pages.every(p => /^data:(image\/jpeg|application\/pdf);base64,/.test(p));

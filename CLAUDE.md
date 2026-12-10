@@ -495,6 +495,12 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.17.2: a facesheet's race or ethnicity printed as a code is matched to ESO's own** (the
+  owner's facesheet, 2026-12-10: race "W" was reported as "not one of ESO's"). `raceOf` in
+  `facesheet.js`: the words first, then the registration codes (`RACE_CODES`: W/WHT/CAU,
+  B/BLK/AA, A, H/HISP, I/AI/AN, P/PI, ME…). A code that could mean two things (N, NA, O, U)
+  is not guessed. Ethnicity takes H and N/NH. "Other", "Unknown", "Declined" are nothing to
+  put in and are no longer listed under "Could not be put in".
 - **0.17.0: the Quick PCR is one page, with a feed for the entries and Narrative Data** (the
   owner's redesign, 2026-12-10; he asked for it built whole and looks at it afterwards).
   - **One page.** `quickContent` draws every shown part of the call (`QPCR`) as a

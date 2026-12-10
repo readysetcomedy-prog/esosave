@@ -8,6 +8,12 @@
   // text arrives one recognised row per line, the cells of a row separated by " | ". Every value
   // is taken from a label; an unlabelled row right after an address is the city line, and an
   // unlabelled row naming a race is the race.
+  // A facesheet often prints the race as its registration system's code, not the word (the owner's, 2026-12-10: "W"). The codes
+  // hospitals use, by ESO's name for the race; a code that could mean two things (N, NA, O, U, 2) is not guessed at.
+  const RACE_CODES = { White: ['W', 'WH', 'WHT', 'WHI', 'C', 'CA', 'CAU', 'CAUC'], 'Black or African American': ['B', 'BL', 'BLK', 'BLA', 'AA', 'AFAM', 'AFRAM'], Asian: ['A', 'AS', 'ASN', 'ASI'],
+    'American Indian or Alaska Native': ['I', 'AI', 'AN', 'AIAN', 'AMIN', 'AMIND', 'NATAM'], 'Hispanic or Latino': ['H', 'HI', 'HIS', 'HISP', 'L', 'LAT'], 'Middle Eastern or North African': ['ME', 'MENA'], 'Native Hawaiian or Other Pacific Islander': ['P', 'PI', 'NHPI', 'NHOPI', 'HAW'] };
+  const raceOf = (text) => { const t = String(text || '').trim(); if (!t) return null; const hit = RACES.find(([re]) => re.test(t)); if (hit) return hit[1];
+    const code = t.toUpperCase().replace(/[^A-Z]/g, ''); return Object.keys(RACE_CODES).find(name => RACE_CODES[name].includes(code)) || null; };
   const RACES = [[/white|caucasian/i, 'White'], [/black|african/i, 'Black or African American'], [/asian/i, 'Asian'], [/indian|alaska|native american/i, 'American Indian or Alaska Native'], [/hispanic|latino/i, 'Hispanic or Latino'], [/middle eastern|north african/i, 'Middle Eastern or North African'], [/hawaiian|pacific/i, 'Native Hawaiian or Other Pacific Islander']];
   const RELS = [[/^self|patient$/i, 'Self'], [/spouse|husband|wife/i, 'Spouse'], [/child|son|daughter|dependent/i, 'Child/Dependent'], [/parent|mother|father/i, 'Parent'], [/partner/i, 'Life/Domestic Partner'], [/employee/i, 'Employee']];
   // every label the parser reads, plus the ones it knows to leave alone (so a value is never
@@ -192,16 +198,17 @@
     if (dob) { ed(patient, 'patient.demographics.dob', 'PATIENTDOB', dob + ' 00:00:00', 'date'); lines.push(`DOB: ${dob}`); }
     if (P.ssn) { const d = P.ssn.replace(/\D/g, ''); if (/x|\*/i.test(P.ssn) || d.length !== 9) skipped.push('SSN (masked on the facesheet)'); else { ed(patient, 'patient.demographics.ssn', 'PATIENTSSN', d, 'ssn'); lines.push('SSN: ***-**-' + d.slice(-4)); } }
     if (P.race) {
-      const hit = RACES.find(([re]) => re.test(P.race));
-      const rid = hit ? exact(L.race, hit[1]) : null;
-      if (rid) { patient.push({ verb: 'ADD', address: `patient.demographics.raceIds.['${rid}']`, fieldRef: 'PATIENTRACEIDS', value: rid, dataType: 'multiselect' }); lines.push(`Race: ${hit[1]}`); }
-      else skipped.push(`race "${P.race}" (not one of ESO's)`);
+      const name = raceOf(P.race);
+      const rid = name ? exact(L.race, name) : null;
+      if (rid) { patient.push({ verb: 'ADD', address: `patient.demographics.raceIds.['${rid}']`, fieldRef: 'PATIENTRACEIDS', value: rid, dataType: 'multiselect' }); lines.push(`Race: ${name}`); }
+      else if (!/^(o|u|unk|other|unknown|declined|refused|unable|not (given|reported|stated))\.?$/i.test(String(P.race).trim())) skipped.push(`race "${P.race}" (not one of ESO's)`); // "Other" and "Unknown" are nothing to put in, and nothing to report
     }
     if (P.ethnicity) {
-      const eth = /hispanic|latino/i.test(P.ethnicity) ? (/\b(not|non)\b/i.test(P.ethnicity) ? 'Not Hispanic or Latino' : 'Hispanic or Latino') : null;
+      const ec = String(P.ethnicity).toUpperCase().replace(/[^A-Z]/g, ''); // as a code: H, or N / NH for not
+      const eth = /hispanic|latino/i.test(P.ethnicity) ? (/\b(not|non)\b/i.test(P.ethnicity) ? 'Not Hispanic or Latino' : 'Hispanic or Latino') : ['H', 'HIS', 'HISP', 'HL'].includes(ec) ? 'Hispanic or Latino' : ['N', 'NH', 'NHL', 'NONH', 'NOTH'].includes(ec) ? 'Not Hispanic or Latino' : null;
       const eid = eth ? exact(L.ethnicity, eth) : null;
       if (eid) { ed(patient, 'patient.demographics.ethnicityId', 'PATIENTETHNICITYID', eid, 'singleselect'); lines.push(`Ethnicity: ${eth}`); }
-      else if (!/unknown|declined|refused|unable/i.test(P.ethnicity)) skipped.push(`ethnicity "${P.ethnicity}" (not one of ESO's)`);
+      else if (!/unknown|declined|refused|unable|^u(nk)?$/i.test(String(P.ethnicity).trim())) skipped.push(`ethnicity "${P.ethnicity}" (not one of ESO's)`);
     }
     const addr = (src) => { const c = src.city ? cityLine(src.city) : null; const st = c ? (L.states || []).find(s => s.abbr === c.state) : null; return { line1: src.address || null, city: c ? c.city : null, stateId: st ? st.id : null, state: c ? c.state : null, zip: c ? c.zip : null }; };
     const pa = addr(P);
@@ -221,6 +228,6 @@
     if (f.primary.company || f.secondary.company || G.name) skipped.push('insurance and the insured (the billing office\'s)');
     return { patient, billing, places, lines, skipped };
   }
-  root.ESOSAVE_FACESHEET = { RACES, RELS, KNOWN, parseFacesheet, splitName, dateOf, ESO_LISTS, facesheetPlan };
+  root.ESOSAVE_FACESHEET = { RACES, raceOf, RELS, KNOWN, parseFacesheet, splitName, dateOf, ESO_LISTS, facesheetPlan };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.ESOSAVE_FACESHEET;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

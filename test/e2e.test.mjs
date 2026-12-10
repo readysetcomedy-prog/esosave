@@ -4432,6 +4432,7 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   assert.deepEqual([d2.ans.pLast, d2.ans.pFirst, d2.ans.dob, d2.ans.addr, d2.ans.zip], ['DOE', 'JANE', { m: '3', d: '14', y: '1952' }, '812 N 3rd St', '62414'], 'on the form, without asking');
   assert.ok(!(await twHas('[data-att=fsyes]')), 'nothing to confirm');
   assert.ok(fsr.put.includes('Name: DOE, JANE Q') && fsr.put.includes('DOB: 03/14/1952') && fsr.put.some(l => /^Address: 812 N 3rd St/.test(l)));
+  assert.ok(fsr.put.includes('Race: White') && fsr.put.includes('Ethnicity: Not Hispanic or Latino') && !fsr.not.some(l => /race|ethnicity/i.test(l)), 'a race or an ethnicity printed as its code ("W", "NH") is matched to ESO\'s own');
   assert.ok(fsr.not.includes('SSN (masked on the facesheet)') && fsr.not.includes('the work phone') && fsr.not.some(l => /insurance/.test(l)), 'what it could not put in, and why');
   // ---- the monitor printout: its vitals as an entry at the printed time; a value with no printed time is not entered
   await attach('Monitor Printout');
