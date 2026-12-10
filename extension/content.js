@@ -459,6 +459,9 @@
     .tplwin .qq.entry .chips { margin: 0 0 10px; } .tplwin .qq .addent { background: #15803d; color: #fff; border: 0; border-radius: 24px; padding: 11px 18px; min-height: 46px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
     .tplwin .chips { display: flex; gap: 8px; flex-wrap: wrap; flex-basis: 100%; }
     .tplwin .nrow { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; } .tplwin .nrow > input[data-in] { flex: 0 0 104px; width: 104px; min-width: 0; box-sizing: border-box; font-size: 17px; font-weight: 700; } .tplwin .qq .nrow > input[data-in] { font-family: inherit; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 8px; height: 40px; } /* the digits in one row beside their box; under it where the screen is narrow */
+    .tplwin .qinline .tf { display: flex !important; gap: 12px; align-items: center; border: 1.5px solid #94a3b8; border-radius: 10px; padding: 8px 10px; margin: 6px 0; } .tplwin .qinline .tf > [data-sel] { display: none; }
+    .tplwin .qinline .tf > .fl { flex: 1; min-width: 130px; } .tplwin .qinline .tf > div:last-child { flex: 2; min-width: 0; }
+    .tplwin .qinline .tf.done { box-shadow: inset 5px 0 0 #16a34a; padding-left: 12px; background: #f0fdf4; } .tplwin .qinline .tf.todo { box-shadow: inset 5px 0 0 #eab308; padding-left: 12px; background: #fefce8; }
     .tplwin .qcard .tf.num > .fl { flex: 0 1 170px; min-width: 90px; } .tplwin .qcard .tf.num > div:last-child { flex: 1 1 auto; }
     .tplwin .npad { display: flex; gap: 4px; flex-wrap: nowrap; margin: 0; } .tplwin .npad button { border: 1px solid #cbd5e1; background: #fff; border-radius: 8px; flex: 0 0 36px; width: 36px; padding: 0; height: 40px; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; } .tplwin .npad button.fn { background: #e2e8f0; } .tplwin .npad button.npick { background: #1d4ed8; border-color: #1d4ed8; color: #fff; } .tplwin .npad .mon { display: flex; flex-direction: column; align-items: center; gap: 2px; } .tplwin .npad .mon small { font-size: 12px; font-weight: 700; color: #475569; }
     .tplwin .when { display: flex; flex-direction: column; gap: 8px; flex: 1 1 100%; } .tplwin .wrow { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; } .tplwin .wl { font-weight: 700; flex: 1 1 100%; } .tplwin .wl .wnote { font-weight: 400; margin-left: 6px; } .tplwin .wopts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .tplwin .wopts .bub { padding: 8px 12px; min-width: 44px; min-height: 40px; } .tplwin .wnote { font-size: 13px; }
@@ -4098,7 +4101,8 @@
     for (const r of roots) content += rootBlock(r);
     // one entry's own fields, for the Quick PCR's entry window
     const itemBody = (it, i) => it.kind === 'assessment' ? assessmentUi(it) : it.kind === 'vital' ? quickVitalBody(it, i, fieldRow) : it.kind === 'treatment' && quick ? quickTreatBody(it, i, fieldRow) : groupedRows(memberFields(it.root).filter(m => !(it.kind === 'vital' && /vitalSignDateTime|softDeleted/.test(m.rel))), it, i, fieldRow, it.kind);
-    if (quick) content = quickContent();
+    itemBody.row = fieldRow; // the row of one of an entry's boxes, for the form to draw an alert's own under its time
+    if (quick) content = quickContent(itemBody);
     else if (!content) content = '<div class="muted">Nothing on this tab can be templated.</div>';
     const nf = Object.keys(ed.fields).length, ni = ed.items.length;
     const oldCard = tplWin.querySelector('.qcard'); const keepCard = oldCard ? oldCard.scrollTop : 0;
@@ -4590,7 +4594,7 @@
   // a date of birth as it is tapped in: the month, the day, the year (a part may still be missing)
   const dobShow = (v) => { const d = v || {}; return `${d.m ? two(d.m) : '__'}/${d.d ? two(d.d) : '__'}/${String(d.y || '').padEnd(4, '_')}`; };
   const dobDone = (v) => { const d = v || {}; if (!d.m || !d.d || String(d.y || '').length !== 4) return ''; const y = Number(d.y), m = Number(d.m), day = Number(d.d); if (y < 1890 || y > new Date().getFullYear() || day < 1 || day > new Date(y, m, 0).getDate()) return ''; return `${two(m)}/${two(day)}/${y}`; };
-  const ALERTS = [['stroke36', 'Stroke (Region 3 or 6)'], ['stroke4', 'Stroke (Region 4)'], ['stemi', 'STEMI'], ['trauma', 'Trauma'], ['arrest', 'Cardiac arrest'], ['none', 'None of these']];
+  const ALERTS = [['stroke36', 'Stroke (Region 3 or 6)'], ['stroke4', 'Stroke (Region 4)'], ['stemi', 'STEMI Alert'], ['trauma', 'Trauma'], ['arrest', 'Cardiac arrest'], ['none', 'None of these']];
   const hasAlert = (k) => (a) => Array.isArray(a.alerts) && a.alerts.includes(k);
   // "None of these" stands alone, and a stroke is one region's or the other's
   const alertPick = (arr, val) => {
@@ -5943,7 +5947,7 @@
   }
   // a choice field ESO's field list gives no choices for cannot be tapped: it is left for ESO
   const tappable = (m) => !['singleselect', 'multiselect', 'pertinentNegative'].includes(m.t) || !!m.l || /^provider$/.test(m.rel);
-  function quickTreatBody(it, i, fieldRow) {
+  function quickTreatBody(it, i, fieldRow, bare) { // `bare`: the boxes alone, as they are shown on the form under an alert (no heading, no groups to open)
     const F = it.fields || {}, mod = ed.quick.modal || {}, key = ITEM_KEY.treatment;
     const members = memberFields(it.root), kf = members.find(m => m.rel === key);
     if (!kf) return '';
@@ -5982,6 +5986,7 @@
       other = usable.filter(m => !first.includes(m) && !general.includes(m) && !TREAT_MED.test(m.rel) && !TREAT_REST.test(m.rel));
     }
     const row = (m) => fieldRow(m, F[m.rel], String(i));
+    if (bare) return first.concat(general).map(row).join('');
     const used = new Set();
     const sections = TREAT_GROUPS.map(([name, re]) => { const ms = other.filter(m => !used.has(m) && re.test(m.rel)); ms.forEach(m => used.add(m)); return [name, ms]; }).filter(([, ms]) => ms.length);
     const open = mod.tgroup || null;
@@ -6066,7 +6071,9 @@
   // every thing entered in an entry, as "name value" pairs
   function quickBreakdown(it) {
     const F = it.fields || {}, out = [];
-    const val = (f) => (Array.isArray(f.v) ? f.v : [f.v]).map(v => f.l ? String(nameOf(f.l, v)).trim() : f.t === 'boolean' ? (v === true || v === 'true' ? 'yes' : 'no') : String(v)).join(', ');
+    // a crew member (the provider of a treatment) is held by an id: said by name
+    const people = (facilityTypes && facilityTypes.crew) || [], who = (v) => { const c = runCrew().find(x => String(x.itemId) === String(v) || String(x.pid) === String(v)), p = c ? null : people.find(x => String(x.id) === String(v)); return c ? titleName(c.name) : p ? titleName(p.name) : null; };
+    const val = (f) => (Array.isArray(f.v) ? f.v : [f.v]).map(v => f.l ? String(nameOf(f.l, v)).trim() : f.t === 'boolean' ? (v === true || v === 'true' ? 'yes' : 'no') : who(v) || String(v)).join(', ');
     if (it.kind === 'vital') { const sys = F['bloodPressure.bloodPressureSystolic'], dia = F['bloodPressure.bloodPressureDiastolic']; if (sys || dia) out.push(['BP', `${sys ? sys.v : '?'}/${dia ? dia.v : '?'}`]); }
     // (a name two boxes share, "Rate", is said with the group it is in: "Pulse rate", "Respiration rate")
     const shown = memberFields(it.root).filter(m => F[m.rel] && !/bloodPressure(Systolic|Diastolic)$/.test(m.rel) && m.rel !== ITEM_KEY[it.kind] && !(isPN(m) && !F[m.rel].v));
@@ -6091,7 +6098,7 @@
       <div data-feed>${list.map(card).join('') || '<div class="muted">Nothing entered yet.</div>'}</div>
       <div class="stepnav"><button class="tb sec" data-qact="feed">Back to the form</button><span></span></div>`;
   }
-  function quickContent() {
+  function quickContent(itemBody) {
     const qk = ed.quick, ph = QPCR[qk.step];
     quickMinsCheck();
     if (qk.attView) return quickAttView();
@@ -6180,7 +6187,12 @@
         html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))} <span data-zipshow style="margin-left:10px;font-variant-numeric:tabular-nums;letter-spacing:2px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:4px 10px">${esc(z.padEnd(5, '_'))}</span></div><div class="npad" data-zippad>${'1234567890'.split('').map(x => `<button type="button" data-zipk="${x}">${x}</button>`).join('')}<button type="button" class="fn" data-zipk="back" title="Delete the last digit">←</button><button type="button" class="fn" data-zipk="clear" title="Clear">C</button></div>${under}</div>`;
         continue;
       }
-      if (q.when) { const v = qk.ans[q.id] === undefined ? null : qk.ans[q.id]; html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div>${quickWhen(whenMs(v, whenRows(true)), 'data-walert', { bare: true, all: true, v })}</div>`; continue; }
+      if (q.when) { const v = qk.ans[q.id] === undefined ? null : qk.ans[q.id]; html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div>${quickWhen(whenMs(v, whenRows(true)), 'data-walert', { bare: true, all: true, v })}</div>`;
+        // what ESO keeps with the alert itself (who called it, the response, what was said) drops in under its time, to be answered
+        // here and not hunted for in the feed (the owner, 2026-12-10). It is the alert's own entry: the same boxes its window has.
+        { const ai = ed.items.findIndex(it => it.alert === q.when && !it.sent), body = ai >= 0 && itemBody ? quickTreatBody(ed.items[ai], ai, itemBody.row, true) : '';
+          if (body.trim()) html += `<div class="qq qinline" data-alertcard="${esc(q.when)}" data-item="${ai}"><div class="qt">${esc(q.when)}: its details</div>${body}</div>`; }
+        continue; }
       if (q.clock) {
         const v = qk.ans[q.id] || {}, t = v.t || '', d0 = callDay(), dd = (n) => { const x = new Date(d0); x.setDate(x.getDate() - n); return `${two(x.getMonth() + 1)}/${two(x.getDate())}`; };
         html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))} <span data-clockshow style="margin-left:10px;font-variant-numeric:tabular-nums;letter-spacing:1px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:4px 10px">${esc(t.slice(0, 2).padEnd(2, '_'))}:${esc(t.slice(2).padEnd(2, '_'))}</span></div>
@@ -6293,6 +6305,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.17.5: an alert's own details drop in under its time on the form; a provider is said by name in the feed.)
   // ---- (0.17.3: a monitor's printouts are photographed one after another and read once. See `attKeep`, `attMoreDone`.)
   // ---- (0.17.0: the Quick PCR is one page, with a feed of the vitals, assessments and treatments. See `quickFeed`, `quickContent`.)
   // ---- (0.16.8: a 12-lead off a printout always goes in.)
@@ -7343,7 +7356,7 @@
     { const nav = W.querySelector('[data-rednav]'); if (nav) { const form = (ed.quick.view || 'form') === 'form' && !ed.quick.attView && !ed.quick.pick && !ed.quick.testPick;
         const n = form ? W.querySelectorAll('.body .qq.need').length : (ed.quick.redCount || 0); if (form) ed.quick.redCount = n;
         const tot = n + (quickFeedNeed().length ? 1 : 0); nav.classList.toggle('none', !tot); nav.querySelector('[data-redcount]').textContent = tot ? `Red ${tot}` : 'Red 0'; } }
-    W.querySelectorAll('.qcard .tf[data-key]').forEach(row => {
+    W.querySelectorAll('.qcard .tf[data-key], .qinline .tf[data-key]').forEach(row => {
       const d = fieldDef(row.dataset.key); if (!d) return;
       if (d.f.t === 'pertinentNegative' && !d.get()) return; // an Unable to obtain not used is not something left undone
       const it = row.dataset.key.includes('|') ? ed.items[Number(row.dataset.key.split('|')[0])] : null;

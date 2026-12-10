@@ -2927,6 +2927,11 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.ok(!(await twHas('.qq[data-q="lamsArmL"]')), 'no LAMS until FAST is positive');
   assert.ok(!(await draft()).fields['forms.specialtyForms.fast.timePerformedDateTime'], 'no time is assumed for the exam');
   assert.ok((await draft()).items.some(it => it.alert === 'Stroke Alert'), 'the Stroke Alert is put on the Flowchart with it');
+  // what ESO keeps with the alert itself drops in on the form, under the question of its time: answered there, it is the alert's own entry
+  { await waitFor(() => twHas('[data-alertcard="Stroke Alert"] .tf[data-key$="|patientResponse"]'), { label: 'the alert\'s own details, on the form' });
+    assert.equal(await tw('[data-alertcard="Stroke Alert"] .qt'), 'Stroke Alert: its details');
+    await twClickText('[data-alertcard="Stroke Alert"] .tf[data-key$="|patientResponse"] [data-pill]', 'Unchanged');
+    await waitFor(async () => { const it = (await draft()).items.find(x => x.alert === 'Stroke Alert'); return it && it.fields.patientResponse && it.fields.patientResponse.v != null; }, { label: 'answered on the form: kept on the alert\'s entry' }); }
   // when it was done is asked by the part of the call: a line for each part whose start is on the run, its minutes fitted to it
   const wrows = (sel) => shEval((s) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin ' + s + ' [data-wrow]')).map(r => r.dataset.wrow + ':' + Array.from(r.querySelectorAll('[data-wmin]')).map(b => b.dataset.wmin).join(' ')), sel);
   assert.deepEqual(await wrows('.qq[data-q="fastTime"]'), ['scene:1 2 3 5 7 10 12 15', 'ride:1 2 3 5 10 15 20 30', 'dest:1 2 3 5 10 15 20 30'], 'every part of the call, always: on scene fitted to its times; the transport has no end yet and the destination no start');

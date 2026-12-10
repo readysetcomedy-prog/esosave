@@ -471,6 +471,7 @@ export function createMockEso() {
       { itemId: 1419, itemName: 'CPAP', isMedication: false, treatmentCategory: 'Airway', isAgencyActive: true, generalInformation: true, comments: true, dose: false, successful: true, pressure: true },
       { itemId: 1421, itemName: 'Pacing', isMedication: false, treatmentCategory: 'Defib/Cardio/Pace', isAgencyActive: true, generalInformation: true, comments: true, dose: false, successful: true, pressure: false },
       { itemId: 1422, itemName: 'Stroke Alert', isMedication: false, treatmentCategory: 'Other', isAgencyActive: true, generalInformation: true, comments: true, dose: false, successful: false, pressure: false },
+      { itemId: 1499, itemName: 'STEMI Alert', isMedication: false, treatmentCategory: 'Other', isAgencyActive: true, generalInformation: true, comments: true, dose: false, successful: false, pressure: false },
       { itemId: 1420, itemName: 'Leeches', isMedication: false, treatmentCategory: 'Other', isAgencyActive: false, generalInformation: true, comments: true, dose: false, successful: true, pressure: false },
     ] },
     // an IV's own lists, as on real ESO (seen 2026-12-04; the fluids' names are a guess)

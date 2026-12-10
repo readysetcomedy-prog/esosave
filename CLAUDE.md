@@ -495,6 +495,17 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.17.5: an alert's own details drop in on the form under its time** (the owner,
+  2026-12-10: the STEMI choice asked only when it was called). After a `q.when` question the
+  form draws the alert's own entry's boxes (`quickTreatBody(it, i, fieldRow, bare)`: the
+  treatment's first and general boxes, with no heading and no groups) in a `.qinline` card;
+  `renderEditor` hands its row-maker to the form as `itemBody.row`. The rows are the entry's
+  own (`data-key="i|rel"`), so the usual wiring and paint apply. The choice reads "STEMI
+  Alert". In the feed a crew member's id (a treatment's provider) is said by name.
+  **"Cardiac arrest" stays in "Any of these?"**: it is not a Flowchart alert (so it makes no
+  entry in the feed), but ESO has a cardiac arrest time that wants either a time or "Not
+  Indicated", and that choice is what answers it (`CARDIACARRESTTIME`,
+  `CARDIACARRESTPERTINENTNEGATIVEID`). The owner had taken it that ESO had nothing for it.
 - **0.17.4: "ESO still wants" does not list the crew's roles when the form is about to send
   them** (the owner's run, 2026-12-10: "Role: Required (2 entries)" with both members' roles
   picked). ESO flags a crew member's role as an entry's item (`valRows`), and only the
