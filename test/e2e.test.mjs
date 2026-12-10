@@ -4594,6 +4594,17 @@ test('the paperwork reader has a switch of its own: with it off (and the AI chec
     await twClick('.qhead [data-qact=notes]');
     await waitFor(async () => (await tw('.qhead [data-qact=notes]')) === 'Narrative Data' && (await twHas('.qq[data-q="type"]')), { label: 'back on the form' });
     await twClick('.pages [data-step="0"]'); }
+  // ---- a vital, an assessment or a treatment never opens with a time: when it happened is always asked, with on scene, during
+  // transport and at the destination all offered, though nothing of the call's times or its ending is in yet
+  { await twClick('.qhead [data-qact=feed]'); await waitFor(() => twHas('[data-feedadd]'), { label: 'the feed' });
+    for (const root of ['vitals.vitalSigns', 'flowchartTreatments.treatments']) {
+      await twClick(`[data-qadd="${root}"]`);
+      await waitFor(() => twHas('.qmodal .qcard[data-item]'), { label: 'its window' });
+      assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qcard [data-itemtime]').value), '', 'no time to start with');
+      assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard [data-wrow]')).map(r => r.dataset.wrow)), ['scene', 'ride', 'dest'], 'every part of the call to pick from');
+      await twClick('.qcard [data-qact=closeitem]');
+      await waitFor(async () => !(await twHas('.qmodal')), { label: 'closed: one left empty is not kept' }); }
+    await twClick('.qhead [data-qact=feed]'); await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' }); }
   await twClick('[data-qact=tip]');
   await waitFor(() => twHas('[data-qtip]'), { label: 'the tip' });
   assert.match(await tw('[data-qtip]'), /Tip: Adding your paperwork can fill many fields automatically\./);

@@ -495,6 +495,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.17.7: a vital, an assessment or a treatment never opens with a time** (the owner,
+  2026-12-10: "none of these things are supposed to already have a time, that's the whole
+  point": they are put in at another moment than when they happened). `quickNewItem` gives a
+  `TIMED` entry no `at` (a copy too); so do a template's entries and an entry taken back
+  from "prior to arrival". **Do not bring back a "now" default** (0.17.0 had one while the
+  call was going on; it was the real cause of 0.17.6's complaint). Entries that do come with
+  a time: an alert's (its own question's), and a monitor printout's vitals (printed).
 - **0.17.6: an entry's time picker always offers every part of the call** (the owner,
   2026-12-10, for the second time: a new vital that started at "now" showed only "During
   transport", with no way to say on scene or at the destination). `quickWhen` used to keep
@@ -553,9 +560,7 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   - **An entry's time.** The parts of the call and their minutes are always offered
     (`quickWhen` with `all`): for a part whose start is not on the run yet the entry keeps
     `it.when = { k, m }` and no `at`; `quickWhenSync` makes it a time when that start comes
-    in. An entry with neither still cannot be sent. A new entry starts at "now" only while
-    the call is going on (the last part begun has no end and began within three hours);
-    otherwise it has no time and no part until one is picked.
+    in. An entry with neither still cannot be sent. A new entry has no time (0.17.7).
   - **Narrative Data** (`qk.view = 'notes'`, shown where the AI feature is on): the notes the
     AI narrative is written from, on the Quick PCR, in sections under the same buttons. They
     are the same store ESO's narrative window uses (`ainar:<run>`.notes; `quickNar`,

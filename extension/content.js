@@ -7298,11 +7298,10 @@
     // a vital copied from another keeps how it was taken and what was observed, never the numbers read off the patient: they
     // are almost always different, and an old one left in would be glanced over. A pain of 0 stays; any other is asked again.
     if (from && kind === 'vital') for (const k of Object.keys(it.fields)) if (VITAL_READ.test(k) || (k === 'painScale' && Number(it.fields[k].v) > 0)) delete it.fields[k];
-    // its time to start with: now, while the part of the call that is going on is still open (its end not on the run, and begun
-    // within the last three hours: a report written afterwards is not "now"); otherwise none, and it is picked
-    delete it.when; let part = qk.step, at0 = Date.now();
-    if (TIMED.includes(kind)) { const rows = whenRows().filter(r => r.ms !== null && r.ms <= Date.now() + 60000), r = rows[rows.length - 1];
-      if (!r) { part = phaseOf('atPatient'); at0 = quickDefaultAt(part); } else { part = r.pi; at0 = Date.now() <= (r.L === null ? r.ms + 3 * 3600000 : r.ms + r.L * 60000) ? Date.now() : null; } }
+    // A vital, an assessment or a treatment never starts with a time (the owner, 2026-12-10, plainly: "none of these things are
+    // supposed to already have a time, that's the whole point"): it is being put in at some other moment than when it happened,
+    // so when it happened is always asked, with every part of the call offered. Its part is none's until it is picked.
+    delete it.when; const part = TIMED.includes(kind) ? phaseOf('atPatient') : qk.step, at0 = TIMED.includes(kind) ? null : Date.now();
     ed.items.push({ ...it, ph: part, at: at0 });
     qk.modal = { item: ed.items.length - 1 };
   }
@@ -7579,7 +7578,7 @@
       const on = !(it.fields[rel] && (it.fields[rel].v === true || it.fields[rel].v === 'true'));
       if (on) it.fields[rel] = { r: m.r, t: m.t, v: true }; else delete it.fields[rel];
       if (rel === 'pertinentNegative') { if (on) { for (const k of Object.keys(it.fields)) if (![ITEM_KEY.treatment, 'pertinentNegative', 'provider', 'comments'].includes(k)) delete it.fields[k]; delete it.ui; } else delete it.fields.pertinentNegativeReasons; }
-      if (rel === 'priorToArrival') { const ui = uiOf(it); delete ui.ptaD; delete ui.ptaT; it.at = on ? null : quickDefaultAt(it.ph); }
+      if (rel === 'priorToArrival') { const ui = uiOf(it); delete ui.ptaD; delete ui.ptaT; it.at = null; }
       renderEditor();
     }));
     W.querySelectorAll('[data-pta]').forEach(box => {
@@ -7688,7 +7687,7 @@
       const id = b.closest('.tpl').dataset.id; const t = [...tpls.mine, ...tpls.shared, ...tpls.everyone].find(x => x.id === id); if (!t) return;
       const { body, dropped } = applyLocks(onlyOffered(t.body || {}));
       Object.assign(ed.fields, JSON.parse(JSON.stringify(body.fields)));
-      for (const it of body.items) { const { src, ...rest } = JSON.parse(JSON.stringify(it)); ed.items.push({ ...rest, ph: qk.step, at: TIMED.includes(rest.kind) ? quickDefaultAt(qk.step) : Date.now() }); }
+      for (const it of body.items) { const { src, ...rest } = JSON.parse(JSON.stringify(it)); ed.items.push({ ...rest, ph: qk.step, at: TIMED.includes(rest.kind) ? null : Date.now() }); } // a template's vitals and treatments come with no time either: each is asked
       qk.pick = false; renderEditor();
       notice(`"${t.name}" is on the form`, `${Object.keys(body.fields).length} fields and ${body.items.length} entr${body.items.length === 1 ? 'y' : 'ies'}${dropped ? `; ${dropped} locked by the agency left out` : ''}. Answer the questions, then Send to ESO.`, 4500);
     }));
