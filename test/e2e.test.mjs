@@ -3344,8 +3344,14 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // closed and reopened: nothing on ESO yet, and the answers are still there
   await twClick('[data-qact=close]');
   assert.equal((await T.record(id)).tree.incident?.response?.runTypeId, undefined, 'nothing is on ESO until it is sent');
+  // (ESO wants a role for the crew member on the run, and something of an entry: what the form is about to send is not "still wanted")
+  await T.control({ valExtra: [{ fieldRef: 'PERSONNELROLEIDS', address: 'incident.crew.roleIds', label: 'Role', summary: 'Required', ids: [(await T.record(id)).crew[0].itemId] }, { fieldRef: 'VITALSIGNDATETIME', address: 'vitals.vitalSigns.vitalSignDateTime', label: 'Vital Sign', summary: 'Out of Sequence', ids: ['x1'] }] });
+  await app(() => { window.app.edit('incident', 'incident.scene.manualAddress.locationName', 'Hall'); return window.app.flush(); }); // a save: ESO validates again
   await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('[data-qsummary]'), { label: 'back on the review' });
+  await waitFor(async () => /Vital Sign: Out of Sequence/.test((await tw('[data-qwants]')) || ''), { label: 'what ESO wants of an entry is listed' });
+  assert.ok(!/Role: Required/.test(await tw('[data-qwants]')), 'the crew\'s roles are picked on the form and go with the send: not listed as still wanted');
+  await T.control({ valExtra: null });
   await twClick('.body [data-qact=send]');
   await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.askbox')), { label: 'asked first' });
   await askChoose('Yes, send it');

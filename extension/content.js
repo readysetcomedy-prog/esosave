@@ -7306,7 +7306,11 @@
     const flat = [...new Set(Object.entries(val).filter(([ref, x]) => x.err && !x.row && !have.has(ref)).map(([, x]) => x.msg).filter(Boolean))];
     // what ESO flags on an entry already on the run (a time out of sequence, something an entry lacks): one line for each
     // kind, with the time of each entry it is about, so it can be found
-    const by = new Map(); for (const x of (ed.quick.valRows || [])) { if (!x.msg) continue; const g = by.get(x.msg) || { n: 0, at: [] }; g.n++; if (x.when && !g.at.includes(x.when)) g.at.push(x.when); by.set(x.msg, g); }
+    // a crew member's role that ESO wants is not "still wanted" when this form is about to send it (the owner's run, 2026-12-10:
+    // "Role: Required (2 entries)" with both members' roles picked on the form): everyone has a role here, and at least one
+    // differs from what the run holds. Once they are on the run and ESO still asks, it is said again.
+    const crew = all ? [] : quickCrew(), sorted = (v) => [...(v || [])].map(String).sort().join(), rolesGo = crew.length > 0 && crew.every(c => c.roles.length) && crew.some(c => sorted(c.roles) !== sorted(c.onRun));
+    const by = new Map(); for (const x of (ed.quick.valRows || [])) { if (!x.msg) continue; if (rolesGo && (x.ref === 'PERSONNELROLEIDS' || /^Roles?: /i.test(x.msg))) continue; const g = by.get(x.msg) || { n: 0, at: [] }; g.n++; if (x.when && !g.at.includes(x.when)) g.at.push(x.when); by.set(x.msg, g); }
     const rows = [...by.entries()].map(([msg, g]) => `${msg} (${g.at.length === g.n ? g.at.sort().join(', ') : g.at.length ? `${g.n} entries: ${g.at.sort().join(', ')}…` : g.n === 1 ? 'one entry' : `${g.n} entries`})`);
     return flat.concat(rows).slice(0, 30);
   }

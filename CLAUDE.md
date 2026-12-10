@@ -495,6 +495,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.17.4: "ESO still wants" does not list the crew's roles when the form is about to send
+  them** (the owner's run, 2026-12-10: "Role: Required (2 entries)" with both members' roles
+  picked). ESO flags a crew member's role as an entry's item (`valRows`), and only the
+  run-level items were taken off for what the form holds. `quickWants` now leaves the Role
+  rows out while every member has a role on the form and at least one differs from the run's;
+  once they are on the run and ESO still asks, it is listed again. To make the stand-in ESO
+  validate again in a test: a save by its own app (`app.edit` + `flush`), then open the form.
 - **0.17.3: a monitor's printouts are photographed one after another and read once** (the
   owner, 2026-12-10: "this should be a quick process"). After a monitor picture is kept,
   `attKeep` asks "Another monitor picture?" (`qk.attMore = { docId }`): Yes takes the next
