@@ -495,6 +495,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.17.10: a person can take a default narrative button away, for themselves, and bring it
+  back** (the owner, 2026-12-10). "Delete Buttons" (it was "Edit mine") puts a ✕ on every
+  button of a part: on one of their own it deletes it; on a default one it adds its key to
+  `settings.myBubblesOff[part]` (in `ALL_SETTINGS`, never lockable: their own row, so nobody
+  else's buttons change). "Bring back default buttons (n)" lists the ones taken away; a tap
+  brings one back, or all at once. A default button a note already has picked stays on that
+  note, and what the note says does not change (`aiNoteSaid` reads the whole list).
 - **0.17.9: the long-strip tip when Monitor Printout is picked** (the owner, 2026-12-10):
   `STRIP_TIP`, "For long strips, fold the strip into sections and take a separate picture of
   each section for best results." On a phone or tablet taking a photo (`camNativeNow`), it

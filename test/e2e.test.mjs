@@ -4615,6 +4615,22 @@ test('the paperwork reader has a switch of its own: with it off (and the AI chec
     await waitFor(() => twHas('[data-ainote="toScene"] [data-owndel]'), { label: 'a ✕ on one\'s own' });
     await twClick('[data-ainote="toScene"] [data-owndel]');
     await waitFor(async () => !((((await T.storage()).settings || {}).myBubbles || {}).toScene || []).length && !(await twHas('[data-ainote="toScene"] [data-mine]')), { label: 'deleted' });
+    // a default button is taken away the same way, for this person only, and brought back from the list of the ones taken away
+    const offNow = async () => ((((await T.storage()).settings || {}).myBubblesOff || {}).toScene || []).join();
+    assert.ok(await twHas('[data-ainote="toScene"] [data-defoff="weather"]') && !(await twHas('[data-ainote="toScene"] [data-defback]')), 'a ✕ on each default button too; nothing to bring back yet');
+    await twClick('[data-ainote="toScene"] [data-defoff="weather"]');
+    await waitFor(async () => (await offNow()) === 'weather' && !(await twHas('[data-ainote="toScene"] [data-ainotek="weather"]')), { label: 'taken away, for this person' });
+    await twClick('[data-ainote="toScene"] [data-defoff="train"]');
+    await waitFor(async () => (await offNow()) === 'weather,train', { label: 'another' });
+    assert.ok(await twHas('[data-ainote="toScene"] [data-ainotek="train"].on'), 'one that this note already has stays on it');
+    assert.equal(await tw('[data-ainote="toScene"] [data-defback]'), 'Bring back default buttons (2)');
+    await twClick('[data-ainote="toScene"] [data-defback]');
+    await waitFor(() => twHas('[data-ainote="toScene"] [data-defbox] [data-defon="weather"]'), { label: 'the ones taken away, listed' });
+    await twClick('[data-ainote="toScene"] [data-defon="weather"]');
+    await waitFor(async () => (await offNow()) === 'train' && (await twHas('[data-ainote="toScene"] [data-ainotek="weather"]')), { label: 'brought back' });
+    await twClick('[data-ainote="toScene"] [data-defon="train"]');
+    await waitFor(async () => (await offNow()) === '' && !(await twHas('[data-ainote="toScene"] [data-defback]')), { label: 'all back' });
+    await twClick('[data-ainote="toScene"] [data-ownedit]');
     await twClick('.qhead [data-qact=notes]');
     await waitFor(async () => (await tw('.qhead [data-qact=notes]')) === 'Narrative Data' && (await twHas('.qq[data-q="type"]')), { label: 'back on the form' });
     await twClick('.pages [data-step="0"]'); }
