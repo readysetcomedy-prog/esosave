@@ -137,6 +137,13 @@ to bad signal or a hung page.
     when better documentation could change an audit score under 80%; NO otherwise, whether the
     audit score is good or bad. Under a NO it says that incorrect data still has to go back to
     the crew to be corrected; what the AI doubts is in the checklist for a biller to look at.
+  - **The Quick PCR is one page (0.17.0).** Every part of the call is on one scrolling form,
+    each under its own heading with its times. The buttons at the top go to a part and follow
+    the page as it is scrolled; **Red** jumps to the next thing still red. **Vitals /
+    Assessments / Treatments** is one button with a feed of everything entered, in time
+    order, each with Copy. **Narrative Data** holds the notes for the AI narrative, by part of
+    the call, with bubbles in categories and **Add Your Own** for a person's own bubbles
+    (kept for them on every tablet). It only needs filling in when the AI narrative is used.
   - **Monitor printouts: only lines with a blood pressure (0.16.7).** A printed line becomes
     a set of vitals only when it has a blood pressure; a heart rate or SpO₂ on its own is
     left out, and the report says which times. A 12-lead always goes in (0.16.8), blood

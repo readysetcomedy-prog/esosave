@@ -75,10 +75,10 @@
   // every tablet) is itself the agency's choice, made on the Management tab; today's agency block
   // starts locked, the rest open. A person's row carries the open ones; the agency row the locked
   // ones, the lock list, the template locks and the managers.
-  const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'wasteForm', 'quickVitals', 'vitalCopySkip', 'facilitySending', 'facilityDestination', 'signature'];
+  const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'wasteForm', 'quickVitals', 'vitalCopySkip', 'facilitySending', 'facilityDestination', 'signature', 'myBubbles'];
   const DEFAULT_LOCKS = ['purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff'];
   const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features', 'pcsChecks']; // always the agency's: never a person's, never a Settings switch
-  const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k) && k !== 'signature') : DEFAULT_LOCKS.slice();
+  const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k) && k !== 'signature' && k !== 'myBubbles') : DEFAULT_LOCKS.slice();
   const isLocked = (k) => locksIn(settings).includes(k);
   // The open settings follow the ESO login: one row per login in the agency's table, written when
   // the login is first seen and whenever they change something. Only these settings go there
@@ -489,7 +489,9 @@
     .tplwin .pages button.view { border-color: #7c3aed; color: #5b21b6; } .tplwin .pages button.view.need { border-color: #dc2626; color: #b91c1c; } .tplwin .pages button.view.on { background: #7c3aed; color: #fff; }
     .tplwin .feedadd button { flex: 1; min-width: 150px; border: 2px dashed #1d4ed8; background: #eff6ff; color: #1e3a8a; border-radius: 12px; padding: 14px 16px; font: inherit; font-size: 18px; font-weight: 800; cursor: pointer; }
     .tplwin .rednav { display: inline-flex; align-items: center; border: 1px solid #dc2626; border-radius: 20px; overflow: hidden; background: #fff; } .tplwin .rednav.none { border-color: #cbd5e1; opacity: .6; }
-    .tplwin .pages .rednav button { border: 0; border-radius: 0; background: #fff; color: #b91c1c; font-weight: 800; padding: 7px 12px; min-height: 36px; } .tplwin .rednav span { padding: 0 6px; font-weight: 800; color: #b91c1c; font-size: 14px; } .tplwin .rednav.none span, .tplwin .pages .rednav.none button { color: #64748b; }
+    .tplwin .rednav button { border: 0; border-radius: 0; background: #fff; color: #b91c1c; font: inherit; font-weight: 800; padding: 5px 14px; min-height: 34px; cursor: pointer; } .tplwin .rednav span { padding: 0 6px; font-weight: 800; color: #b91c1c; font-size: 14px; } .tplwin .rednav.none span, .tplwin .rednav.none button { color: #64748b; }
+    .tplwin .qhead .qsub { display: flex; align-items: center; gap: 12px; flex: 1 1 100%; flex-wrap: wrap; } .tplwin .qhead .pages { flex: 1 1 100%; }
+    .tplwin .qnow .qtimes b { font-size: 20px; } .tplwin .qnow .qtimes { gap: 8px; }
     .tplwin .qnow { display: flex; align-items: center; gap: 12px; } .tplwin .qnowname { font-weight: 800; color: #1e3a8a; font-size: 15px; }
     .tplwin .qsec { margin: 0 0 30px; } .tplwin .qsech { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: space-between; border-bottom: 3px solid #1d4ed8; padding: 4px 0 6px; margin: 0 0 12px; }
     .tplwin .qsech h2 { margin: 0; font-size: 22px; color: #1e3a8a; } .tplwin .qsech .qtimes b { font-size: 20px; }
@@ -4684,24 +4686,36 @@
   // of his software (the top of `ride` was off the picture, so it is not all of his). `toScene` and `scene` are OURS, written in the
   // same way until his are in hand: replace them with his.
   const NOTHING = ['none', 'Nothing noteworthy happened in this timeframe.'];
+  // What can be said of each part of the call with one tap: [key, the sentence (its keyword between **), its category]. Drafted for
+  // the owner to mark up (2026-12-10): a lot of them, sorted, so the common thing is a tap. A person adds their own beside these
+  // (`settings.myBubbles`, their own row in the database), each in a category of its part, with the keyword they marked.
   const NARR = {
-    toScene: [NOTHING, ['nodelay', 'Responded **without delay**.'], ['weather', 'Response **delayed** by **weather**.'], ['traffic', 'Response **delayed** by **traffic**.'], ['train', 'Response **delayed** by a **train**.'], ['distance', '**Long distance** to the scene.'],
-      ['update', '**Updated information** from dispatch on the way.'], ['staged', '**Staged** until the scene was safe.'], ['locate', 'Trouble **finding the address**.'], ['police', '**Law enforcement** on scene on arrival.'], ['fire', '**Fire department** or first responders on scene on arrival.']],
-    scene: [NOTHING, ['safe', '**Scene safe** on arrival.'], ['sitting', 'Patient found **sitting**.'], ['bed', 'Patient found **in bed**.'], ['floor', 'Patient found **on the floor**.'], ['walking', 'Patient found **up and walking**.'], ['alert', 'Patient **alert and oriented**.'], ['confused', 'Patient **confused**.'],
-      ['family', '**Family** on scene gave the history.'], ['staff', '**Staff** on scene gave report.'], ['consent', 'Patient **consented** to treatment and transport.'], ['coop', 'Patient **cooperative** with care.'], ['lift', '**Lift assist** from additional personnel.'],
-      ['access', '**Extended scene time**: hard to reach or move the patient.'], ['belong', 'Patient **belongings** taken along.'], ['secured', 'Patient secured with available **straps** and **2 rails**.']], // the last is the owner's own
+    toScene: [NOTHING,
+      ['nodelay', 'Responded **without delay**.', 'Response'], ['distance', '**Long distance** to the scene.', 'Response'], ['update', '**Updated information** from dispatch on the way.', 'Response'], ['prearrival', 'Dispatch was giving **pre-arrival instructions** to the caller.', 'Response'], ['second', 'Responded as the **second unit** to the call.', 'Response'],
+      ['weather', 'Response **delayed** by **weather**.', 'Delays'], ['traffic', 'Response **delayed** by **traffic**.', 'Delays'], ['train', 'Response **delayed** by a **train**.', 'Delays'], ['construction', 'Response **delayed** by **road construction**.', 'Delays'], ['locate', 'Trouble **finding the address**.', 'Delays'], ['gate', '**Delayed** at a **locked gate or door**.', 'Delays'], ['clearing', 'Response **delayed**: the crew was **clearing another call**.', 'Delays'],
+      ['staged', '**Staged** until the scene was safe.', 'On arrival'], ['police', '**Law enforcement** on scene on arrival.', 'On arrival'], ['fire', '**Fire department** or first responders on scene on arrival.', 'On arrival'], ['bystanders', '**Bystanders** were with the patient on arrival.', 'On arrival'], ['cpr', '**CPR in progress** on arrival.', 'On arrival'], ['met', 'Crew **met at the door** and led to the patient.', 'On arrival']],
+    scene: [NOTHING,
+      ['safe', '**Scene safe** on arrival.', 'The scene'], ['access', '**Extended scene time**: hard to reach or move the patient.', 'The scene'], ['tight', '**Tight quarters**: little room to work.', 'The scene'], ['stairs', 'Patient brought down **stairs**.', 'The scene'], ['lift', '**Lift assist** from additional personnel.', 'The scene'], ['pets', '**Pets** secured before care.', 'The scene'],
+      ['sitting', 'Patient found **sitting**.', 'How the patient was found'], ['bed', 'Patient found **in bed**.', 'How the patient was found'], ['floor', 'Patient found **on the floor**.', 'How the patient was found'], ['walking', 'Patient found **up and walking**.', 'How the patient was found'], ['chair', 'Patient found **in a chair**.', 'How the patient was found'], ['wheelchair', 'Patient found **in a wheelchair**.', 'How the patient was found'], ['bathroom', 'Patient found **in the bathroom**.', 'How the patient was found'], ['vehicle', 'Patient found **in a vehicle**.', 'How the patient was found'], ['outside', 'Patient found **outside**.', 'How the patient was found'],
+      ['alert', 'Patient **alert and oriented**.', 'The patient'], ['confused', 'Patient **confused**.', 'The patient'], ['nodistress', 'Patient in **no apparent distress**.', 'The patient'], ['distress', 'Patient in **obvious distress**.', 'The patient'], ['anxiousS', 'Patient **anxious**.', 'The patient'], ['coop', 'Patient **cooperative** with care.', 'The patient'], ['consent', 'Patient **consented** to treatment and transport.', 'The patient'], ['unresp', 'Patient **unresponsive**.', 'The patient'], ['combativeS', 'Patient **combative**.', 'The patient'],
+      ['ownhx', 'Patient gave **their own history**.', 'Who gave the history'], ['family', '**Family** on scene gave the history.', 'Who gave the history'], ['staff', '**Staff** on scene gave report.', 'Who gave the history'], ['bystanderHx', 'A **bystander** gave the history.', 'Who gave the history'], ['papers', 'History taken from the facility **paperwork**.', 'Who gave the history'], ['medlist', '**Medication list** obtained.', 'Who gave the history'],
+      ['secured', 'Patient secured with available **straps** and **2 rails**.', 'Leaving the scene'], ['belong', 'Patient **belongings** taken along.', 'Leaving the scene'], ['famride', 'A **family member rode along**.', 'Leaving the scene'], ['famfollow', '**Family** following to the destination.', 'Leaving the scene'], ['dnr', '**DNR / POLST** on hand and taken along.', 'Leaving the scene'], ['locked', 'Residence **secured** on leaving.', 'Leaving the scene']],
     // on scene with no patient (ours too)
-    noPatient: [NOTHING, ['cancelDispatch', '**Canceled by dispatch** after arrival.'], ['cancelPolice', '**Canceled by law enforcement** on scene.'], ['cancelFire', '**Canceled by the fire department** on scene.'], ['otherUnit', '**Another unit** was already caring for the patient.'],
-      ['notFound', '**No patient found** at the scene.'], ['searched', 'Area **searched**: no patient located.'], ['noAnswer', '**No answer** at the door.'], ['left', 'Caller or patient **left the scene** before arrival.'], ['denied', 'Person on scene **denied needing EMS**.'],
-      ['false', '**False alarm**: accidental activation.'], ['standby', '**Standby** only: no patient.']],
-    ride: [NOTHING, ['slept', 'Patient **slept intermittently** en route.'], ['anxious', 'Patient remained **anxious** en route.'], ['anxious2', 'Patient became more **anxious** en route.'], ['agitated', 'Patient became more **agitated** en route.'], ['combative', 'Patient became **combative** en route.'],
-      ['reassure', 'Patient required verbal **reassurance** en route.'], ['observe', 'Patient required **close observation** en route.'], ['vomit', 'Patient **vomited** en route.'], ['urine', 'Patient had urinary **incontinence** en route.'], ['bowel', 'Patient had bowel **incontinence** en route.'],
-      ['pain', 'Patient continued to complain of **pain** en route.'], ['lesspain', 'Patient reported decreased **pain** en route.'], ['noneeds', 'Patient denied additional needs en route.'], ['trafficdelay', '**Traffic** caused minor transport delay.'], ['route', 'Transport route adjusted due to traffic.'],
-      ['destchange', '**Destination changed** while en route.'], ['divert', '**Diverted** to closer appropriate facility.'], ['nocomp', '**No complications** occurred during transport.']],
-    drop: [NOTHING, ['rn', 'Report given to receiving **RN**.'], ['md', 'Report given to receiving **physician**.'], ['staffrep', 'Report given to receiving **staff**.'], ['bed', 'Patient transferred to **hospital bed**.'], ['edstretcher', 'Patient transferred to **ED stretcher**.'],
-      ['triage', 'Patient transferred to **triage chair**.'], ['noincident', 'Patient transferred **without incident**.'], ['assumed', 'Receiving **staff assumed care** on arrival.'], ['questions', 'Care transferred with all **questions answered**.'], ['calllight', 'Patient left with **call light** within reach.'],
-      ['comfort', 'Patient left in **position of comfort**.'], ['rails', 'Patient left with **side rails up**.'], ['belong', 'Patient **belongings** left with patient.'], ['paper', '**Paperwork** left with receiving **staff**.'], ['nodelay', '**No delay** at receiving facility.'],
-      ['brief', '**Brief delay** at receiving facility.'], ['bedassign', '**Delayed bed assignment** at receiving facility.'], ['staffdelay', 'Delay in transfer due to **staff availability**.'], ['signature', '**Signature obtained** from receiving **staff**.'], ['returned', 'Crew **returned to service** without delay.']],
+    noPatient: [NOTHING,
+      ['cancelDispatch', '**Canceled by dispatch** after arrival.', 'Canceled'], ['cancelPolice', '**Canceled by law enforcement** on scene.', 'Canceled'], ['cancelFire', '**Canceled by the fire department** on scene.', 'Canceled'], ['otherUnit', '**Another unit** was already caring for the patient.', 'Canceled'],
+      ['notFound', '**No patient found** at the scene.', 'No patient'], ['searched', 'Area **searched**: no patient located.', 'No patient'], ['noAnswer', '**No answer** at the door.', 'No patient'], ['left', 'Caller or patient **left the scene** before arrival.', 'No patient'], ['denied', 'Person on scene **denied needing EMS**.', 'No patient'],
+      ['false', '**False alarm**: accidental activation.', 'Other'], ['standby', '**Standby** only: no patient.', 'Other']],
+    ride: [NOTHING,
+      ['stable', 'Patient remained **stable** en route.', 'How the patient did'], ['improved', 'Patient **improved** en route.', 'How the patient did'], ['worse', 'Patient **worsened** en route.', 'How the patient did'], ['slept', 'Patient **slept intermittently** en route.', 'How the patient did'], ['talked', 'Patient **conversed normally** en route.', 'How the patient did'], ['noneeds', 'Patient denied additional needs en route.', 'How the patient did'], ['comfortR', 'Patient rode in a **position of comfort**.', 'How the patient did'],
+      ['anxious', 'Patient remained **anxious** en route.', 'Behavior'], ['anxious2', 'Patient became more **anxious** en route.', 'Behavior'], ['agitated', 'Patient became more **agitated** en route.', 'Behavior'], ['combative', 'Patient became **combative** en route.', 'Behavior'], ['reassure', 'Patient required verbal **reassurance** en route.', 'Behavior'], ['observe', 'Patient required **close observation** en route.', 'Behavior'],
+      ['pain', 'Patient continued to complain of **pain** en route.', 'Symptoms'], ['lesspain', 'Patient reported decreased **pain** en route.', 'Symptoms'], ['nausea', 'Patient complained of **nausea** en route.', 'Symptoms'], ['vomit', 'Patient **vomited** en route.', 'Symptoms'], ['sob', 'Patient remained **short of breath** en route.', 'Symptoms'], ['nochange', '**No change** in the complaint en route.', 'Symptoms'], ['urine', 'Patient had urinary **incontinence** en route.', 'Symptoms'], ['bowel', 'Patient had bowel **incontinence** en route.', 'Symptoms'],
+      ['nocomp', '**No complications** occurred during transport.', 'The transport'], ['monitored', 'Patient **monitored** throughout transport.', 'The transport'], ['radio', '**Radio report** given to the receiving facility.', 'The transport'], ['trafficdelay', '**Traffic** caused minor transport delay.', 'The transport'], ['weatherR', 'Transport slowed by **weather**.', 'The transport'], ['route', 'Transport route adjusted due to traffic.', 'The transport'], ['destchange', '**Destination changed** while en route.', 'The transport'], ['divert', '**Diverted** to closer appropriate facility.', 'The transport']],
+    drop: [NOTHING,
+      ['rn', 'Report given to receiving **RN**.', 'Report and hand-over'], ['md', 'Report given to receiving **physician**.', 'Report and hand-over'], ['staffrep', 'Report given to receiving **staff**.', 'Report and hand-over'], ['assumed', 'Receiving **staff assumed care** on arrival.', 'Report and hand-over'], ['questions', 'Care transferred with all **questions answered**.', 'Report and hand-over'], ['signature', '**Signature obtained** from receiving **staff**.', 'Report and hand-over'], ['paper', '**Paperwork** left with receiving **staff**.', 'Report and hand-over'],
+      ['bed', 'Patient transferred to **hospital bed**.', 'How the patient was left'], ['edstretcher', 'Patient transferred to **ED stretcher**.', 'How the patient was left'], ['triage', 'Patient transferred to **triage chair**.', 'How the patient was left'],
+      ['noincident', 'Patient transferred **without incident**.', 'How the patient was left'], ['comfort', 'Patient left in **position of comfort**.', 'How the patient was left'], ['rails', 'Patient left with **side rails up**.', 'How the patient was left'], ['calllight', 'Patient left with **call light** within reach.', 'How the patient was left'], ['belong', 'Patient **belongings** left with patient.', 'How the patient was left'], ['famwith', '**Family** at the bedside on leaving.', 'How the patient was left'], ['unchanged', 'Patient **unchanged** at hand-over.', 'How the patient was left'],
+      ['nodelay', '**No delay** at receiving facility.', 'Delays'], ['brief', '**Brief delay** at receiving facility.', 'Delays'], ['bedassign', '**Delayed bed assignment** at receiving facility.', 'Delays'], ['staffdelay', 'Delay in transfer due to **staff availability**.', 'Delays'], ['wall', 'Crew **held with the patient** waiting for a bed.', 'Delays'],
+      ['returned', 'Crew **returned to service** without delay.', 'Afterwards'], ['cleaned', 'Stretcher and unit **cleaned** before returning to service.', 'Afterwards'], ['restock', 'Unit **restocked** before returning to service.', 'Afterwards']],
   };
   // ESO's Justification for Transfer (a typed box of 255 characters) on a transfer: every reason picked, by its short name, then what
   // was typed, with commas between; whole reasons only, as many as fit
@@ -5435,7 +5449,7 @@
   function quickFrame(content, tabs, modal) {
     const qk = ed.quick, ph = QPCR[qk.step];
     return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button>${isAdmin() ? '<button class="tb sec" data-qact="test" title="Fill the form for a kind of call, to test it">Test call</button>' : ''}<button class="tb pri" data-qact="send">Send to ESO</button><button class="tb sec" data-qact="close">Close</button></div>
-      <div class="qhead"><div class="qcol"><div class="pages">${tabs}${quickFeedButton()}<button type="button" data-qact="att" class="${qk.attView ? 'on' : ''}" title="The paperwork: photograph it or pick a file; it goes onto the run with Send to ESO" style="border-color:#15803d;${qk.attView ? '' : 'color:#166534;'}">${attButton(qk.recordId)}</button><button type="button" data-qact="tip" class="${qk.tip ? 'on' : ''}" title="A tip about the paperwork" style="border-style:dashed">ⓘ Tip</button><span class="rednav none" data-rednav title="Go to the previous or the next thing on the form that is still red"><button type="button" data-qred="prev" aria-label="The previous red one">‹</button><span data-redcount>Red</span><button type="button" data-qred="next" aria-label="The next red one">›</button></span></div>${quickCadHint()}<div class="qnow" data-qnow>${quickNow(qk.step)}</div></div>${qk.tip ? `<div class="qcol" data-qtip style="margin-top:8px"><div style="flex:1;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;font-size:15px;color:#1e3a8a"><b>Tip:</b> ${esc(attachTip())}</div></div>` : ''}</div>
+      <div class="qhead"><div class="qcol"><div class="pages">${tabs}${quickFeedButton()}${featureOn('ai') ? quickNarButton() : ''}<button type="button" data-qact="att" class="${qk.attView ? 'on' : ''}" title="The paperwork: photograph it or pick a file; it goes onto the run with Send to ESO" style="border-color:#15803d;${qk.attView ? '' : 'color:#166534;'}">${attButton(qk.recordId)}</button><button type="button" data-qact="tip" class="${qk.tip ? 'on' : ''}" title="A tip about the paperwork" style="border-style:dashed">ⓘ Tip</button></div><div class="qsub"><span class="rednav none" data-rednav title="Go to the previous or the next thing on the form that is still red"><button type="button" data-qred="prev" aria-label="The previous red one">‹</button><span data-redcount>Red</span><button type="button" data-qred="next" aria-label="The next red one">›</button></span><span style="flex:1"></span>${quickCadHint()}<div class="qnow" data-qnow>${quickNow(qk.step)}</div></div></div>${qk.tip ? `<div class="qcol" data-qtip style="margin-top:8px"><div style="flex:1;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;font-size:15px;color:#1e3a8a"><b>Tip:</b> ${esc(attachTip())}</div></div>` : ''}</div>
       <div class="body"><div class="qcol">${content}</div></div>${modal}${quickMore()}`;
   }
   // the time of an entry: the stretch it belongs to, the time itself, and a few likely ones to tap
@@ -5992,6 +6006,30 @@
   // own heading with its times; the buttons at the top go to a part and follow the page as it is scrolled. Vitals, assessments and
   // treatments are no longer asked inside the parts: they have one button and one feed, in the order of their times, each marked
   // for what it is, with its own Copy. `qk.view`: 'form' (the default), 'feed', 'notes'.
+  // ---- Narrative Data (the owner's design, 2026-12-10): the notes the AI narrative is written from, filled in on the Quick PCR
+  // by the part of the call, with the same buttons at the top. They are the very notes ESO's narrative window keeps
+  // (`ainar:<run>`), so what is put here is there when Generate AI Narrative is pressed: with every part done that window goes
+  // straight to the check; with any still open it comes up with what is here. Nobody has to fill it in: it is for the AI narrative.
+  let quickNar = null, quickNarTimer = null; // { recordId, notes }
+  async function quickNarLoad(recordId) { const k = 'ainar:' + recordId, d = (await sget(k))[k]; quickNar = { recordId, notes: d && d.notes && typeof d.notes === 'object' ? d.notes : {} }; }
+  function quickNarSave(now) { clearTimeout(quickNarTimer); const q = quickNar; if (!q) return; const go = async () => { const k = 'ainar:' + q.recordId, d = (await sget(k))[k] || {}; await sset({ [k]: { ...d, notes: q.notes, at: Date.now() } }); }; if (now) return go(); quickNarTimer = setTimeout(go, 400); }
+  // the parts of the call the notes have, by what the form says of the call, and the part of the form each sits under
+  function quickNarParts() {
+    const a = ed.quick.ans, review = QPCR.findIndex(ph => ph.review), at = (id, d) => { const i = phaseOf(id); return i >= 0 && quickShown(QPCR[i]) ? i : d; };
+    return [['toScene', 0], [qPatient(a) ? 'scene' : 'nopt', at('atPatient', 0)]].concat(qTransport(a) ? [['ride', at('lights2', review)], ['left', at('xfer', review)], ['drop', at('xfer', review)]] : [], [['else', review]]);
+  }
+  const quickNarOpen = () => quickNar ? quickNarParts().filter(([p]) => !aiNoteDone(quickNar.notes[p], p)).length : null;
+  function quickNarButton() {
+    const qk = ed.quick, on = qk.view === 'notes' && !qk.attView && !qk.pick && !qk.testPick, open = quickNarOpen();
+    return `<button type="button" data-qact="notes" class="view ${on ? 'on' : ''}" title="${on ? 'Back to the form' : 'What happened in each part of the call, for the AI narrative. Only needed if you mean to use the AI narrative.'}">${on ? 'Form' : 'Narrative Data'}${!on && open === 0 ? '<span class="cnt" style="background:#86efac">✓</span>' : ''}</button>`;
+  }
+  function quickNotes() {
+    if (!quickNar || quickNar.recordId !== ed.quick.recordId) return '<div class="muted">Opening your notes…</div>';
+    const parts = quickNarParts(), secs = [...new Set(parts.map(x => x[1]))], open = quickNarOpen();
+    return `<div data-nardisc style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;margin:0 0 14px;font-size:15px;color:#1e3a8a"><b>You do not have to fill this out</b> unless you intend to use the AI-generated narrative. It is what the narrative is written from: tap what applies in each part of the call, add your own bubbles for what you always say, type or say the rest, or press Nothing of Note. ${open ? `<span data-narleft>${open === 1 ? 'One part is' : `${open} parts are`} still red.</span>` : '<span data-narleft>Every part is done: the AI narrative will not ask for these again.</span>'}</div>
+      ${secs.map(pi => `<section class="qsec" data-sec="${pi}"><div class="qsech" data-sech><h2>${esc(QPCR[pi].n)}</h2>${quickTimes(pi, true)}</div>${parts.filter(x => x[1] === pi).map(([p]) => aiNoteBox(quickNar.notes, p)).join('')}</section>`).join('')}
+      <div class="stepnav"><button class="tb sec" data-qact="notes">Back to the form</button><span></span></div>`;
+  }
   const quickFeedQ = (q) => !!q.entry && TIMED.includes(catalog.items[q.entry]);
   const quickFeedRoots = () => ['vital', 'assessment', 'treatment'].map(k => Object.keys(catalog.items || {}).find(r => catalog.items[r] === k)).filter(Boolean);
   // what the form or ESO still wants among them
@@ -6034,7 +6072,7 @@
         <button type="button" class="bub" data-copyitem="${i}" ${small} title="A new one like this, without its time or the numbers read off the patient">⧉ Copy</button><button type="button" class="bub" data-openitem="${i}" ${small}>${it.sent ? 'Look' : 'Open'}</button></div>
         <div class="fbody">${quickBreakdown(it).map(([n, v]) => `<span><span class="muted">${esc(n)}</span> <b>${esc(v)}</b></span>`).join('') || '<span class="muted">nothing entered</span>'}</div>${lacks ? '<div style="color:#b91c1c;font-weight:700;margin-top:6px">ESO expects more in this vital: open it, what is missing is outlined in red.</div>' : ''}</div>`; };
     return `<h2>Vitals, assessments and treatments</h2><div class="muted">Add one, then pick when it was done. They stack here in the order of their times. Copy starts a new one like it, without the time or the numbers.</div>
-      <div class="qa feedadd" style="margin:12px 0" data-feedadd>${quickFeedRoots().map(r => `<button type="button" data-qadd="${esc(r)}">＋ ${FEED_NAME[catalog.items[r]]}</button>`).join('')}</div>
+      <div class="qa feedadd" style="margin:12px 0;display:flex;gap:10px;flex-wrap:wrap" data-feedadd>${quickFeedRoots().map(r => `<button type="button" data-qadd="${esc(r)}">＋ ${FEED_NAME[catalog.items[r]]}</button>`).join('')}</div>
       ${need.length ? `<div data-feedneed style="color:#b91c1c;font-weight:700;margin:0 0 12px">Still wanted on this call: ${need.map(k => k === 'vital' ? 'two sets of vitals' : k === 'assessment' ? 'an assessment' : 'a treatment').join(', ')}.</div>` : ''}
       <div data-feed>${list.map(card).join('') || '<div class="muted">Nothing entered yet.</div>'}</div>
       <div class="stepnav"><button class="tb sec" data-qact="feed">Back to the form</button><span></span></div>`;
@@ -6060,6 +6098,7 @@
         <div class="stepnav"><button class="tb sec" data-qact="unpick">Back to the form</button><span></span></div>`;
     }
     if (qk.view === 'feed') return quickFeed();
+    if (qk.view === 'notes') return quickNotes();
     let all = '';
     let next = true;
     const started = sceneStarted();
@@ -7058,7 +7097,74 @@
   const aiNoteDone = (n, part) => { if (!n) return false; const g = part && AI_PARTS[part] && AI_PARTS[part][2]; if (g) return !!norm(n.t || '') || g.every(([k]) => (n.p || []).some(x => String(x).startsWith(k + ':'))); return !!(n.none || (n.p || []).length > 0 || norm(n.t || '')); };
   const aiNoteSaid = (part, n) => { const g = AI_PARTS[part][2];
     if (g) return g.map(([k, , , opts]) => { const got = opts.filter(([o]) => (n.p || []).includes(k + ':' + o)).map(x => x[1]); return got.length ? `${AI_LEFT_SAYS[k]}: ${got.join(', ')}.` : ''; }).filter(Boolean).concat(norm(n.t || '') ? [norm(n.t)] : []).join(' ');
-    return n.none && !(n.p || []).length && !norm(n.t || '') ? 'Nothing of note.' : AI_PARTS[part][1]().filter(([k]) => (n.p || []).includes(k)).map(x => x[1].replace(/\*\*/g, '')).concat(norm(n.t || '') ? [norm(n.t)] : []).join(' '); };
+    const mine = (n.p || []).filter(k => /^my:/.test(String(k))).map(k => (n.mine || {})[k] || (aiBubs(part).find(b => b.k === k) || {}).t || '').filter(Boolean);
+    return n.none && !(n.p || []).length && !norm(n.t || '') ? 'Nothing of note.' : AI_PARTS[part][1]().filter(([k]) => (n.p || []).includes(k)).map(x => x[1]).concat(mine).map(t => t.replace(/\*\*/g, '')).concat(norm(n.t || '') ? [norm(n.t)] : []).join(' '); };
+  // ---- the bubbles of a part of the call: ours, by category, then the person's own in the category they put each in
+  const myBubs = (part) => ((settings.myBubbles && settings.myBubbles[part]) || []).filter(b => b && b.id && b.text);
+  const aiBubs = (part) => AI_PARTS[part][1]().filter(([k]) => k !== 'none').map(([k, t, c]) => ({ k, t, c: c || 'More' })).concat(myBubs(part).map(b => ({ k: 'my:' + b.id, t: b.text, c: b.cat || 'Mine', mine: true })));
+  const aiCats = (part) => [...new Set(aiBubs(part).map(b => b.c))];
+  let ownUi = null; // the "Add your own" box that is open: { part, text, cat, newCat, kw: [word indexes] }; `ownEdit`: the part whose own bubbles show their ✕
+  let ownEdit = null;
+  const ownWords = (t) => String(t || '').replace(/\*/g, '').trim().split(/\s+/).filter(Boolean);
+  const ownText = (u) => { const w = ownWords(u.text); if (!w.length) return ''; let out = '', open = false;
+    w.forEach((x, n) => { const k = (u.kw || []).includes(n); if (k && !open) { out += (n ? ' ' : '') + '**'; open = true; } else if (!k && open) { out += '** '; open = false; } else if (n) out += ' '; out += x; });
+    if (open) out += '**'; out = out.replace(/\s+/g, ' ').trim(); return /[.!?](\*\*)?$/.test(out) ? out : out + '.'; };
+  async function ownSave() { await sset({ settings }); toPage('settings', settings); pushUser(); }
+  // one part's box: Nothing of Note, the bubbles by category, the person's own, a box to type or say the rest
+  function aiNoteBox(notes, part) {
+    const [title, , groups] = AI_PARTS[part], n = notes[part] || {}, done = aiNoteDone(n, part), small = 'style="padding:6px 14px;min-height:36px;font-size:14px"';
+    const frame = `border:2px solid ${done ? '#16a34a' : '#dc2626'};background:${done ? '#f0fdf4' : '#fef2f2'};border-radius:12px;padding:10px 12px;margin:0 0 12px`;
+    if (groups) return `<div data-ainote="${part}" style="${frame}">
+        <div style="margin-bottom:8px"><b style="font-size:16px">${esc(title)}</b></div>
+        ${groups.map(([k, ask, one, opts]) => `<div data-aigroup="${k}" style="margin:0 0 10px"><div style="font-weight:700;margin-bottom:6px">${esc(ask)}</div><div class="qa" style="display:flex;flex-wrap:wrap;gap:8px">${opts.map(([o, label]) => `<button type="button" class="bub ${(n.p || []).includes(k + ':' + o) ? 'on' : ''}" data-ainotek="${k}:${o}"${one ? ' data-aione="1"' : ''}>${esc(label)}</button>`).join('')}</div></div>`).join('')}
+        <textarea data-ainotetext placeholder="The room or bed number, and anything else about how the patient was left (optional once each question above has an answer)." style="width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;margin-top:2px;min-height:52px;display:block">${esc(n.t || '')}</textarea>${aiMicHtml('n:' + part)}</div>`;
+    const bubs = aiBubs(part), cats = aiCats(part), u = ownUi && ownUi.part === part ? ownUi : null, editing = ownEdit === part, hasMine = bubs.some(b => b.mine);
+    const bub = (b) => `<span style="display:inline-flex;align-items:center;gap:2px"><button type="button" class="bub phr ${(n.p || []).includes(b.k) ? 'on' : ''}" data-ainotek="${esc(b.k)}"${b.mine ? ' data-mine="1" title="One of your own"' : ''}>${kwHtml(b.t)}</button>${b.mine && editing ? `<button type="button" data-owndel="${esc(b.k.slice(3))}" title="Delete this bubble of yours" style="border:1px solid #dc2626;background:#fff;color:#b91c1c;border-radius:50%;width:30px;height:30px;font-weight:800;cursor:pointer">✕</button>` : ''}</span>`;
+    const catName = 'font-size:12px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:#64748b;margin:0 0 6px';
+    const editor = !u ? '' : `<div data-ownbox style="border:2px dashed #1d4ed8;background:#eff6ff;border-radius:12px;padding:10px 12px;margin:0 0 10px">
+        <div style="font-weight:700;margin-bottom:6px">Your own bubble for "${esc(title)}"</div>
+        <input type="text" data-owntext maxlength="160" autocomplete="off" placeholder="What it should say, as you would write it: Patient secured with 3 straps and both rails." value="${esc(u.text || '')}" style="width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff">
+        <div style="font-weight:700;margin:10px 0 6px">Tap the word or words to make blue</div><div data-ownwords style="display:flex;flex-wrap:wrap;gap:6px;min-height:36px">${ownWordsHtml(u)}</div>
+        <div style="font-weight:700;margin:10px 0 6px">Which category?</div><div class="qa" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">${cats.map(c => `<button type="button" class="bub ${u.cat === c && !norm(u.newCat || '') ? 'on' : ''}" data-owncat="${esc(c)}" ${small}>${esc(c)}</button>`).join('')}<input type="text" data-ownnewcat maxlength="40" autocomplete="off" placeholder="or a new category" value="${esc(u.newCat || '')}" style="width:190px;font:inherit;font-size:15px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:20px;background:#fff"></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;align-items:center"><button type="button" class="tb pri" data-ownsave>Save my bubble</button><button type="button" class="tb sec" data-owncancel>Cancel</button><span class="muted" data-ownsay></span></div></div>`;
+    return `<div data-ainote="${part}" style="${frame}">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:16px;flex:1;min-width:160px">${esc(title)}</b>${bubs.length || part !== 'else' ? `<button type="button" class="bub" data-ownadd ${small} title="A bubble of your own for this part of the call: what it says, its category, and the word to make blue. It is kept for you on every tablet.">＋ Add Your Own</button>${hasMine ? `<button type="button" class="bub ${editing ? 'on' : ''}" data-ownedit ${small} title="Show a ✕ on your own bubbles, to delete one">${editing ? 'Done' : 'Edit mine'}</button>` : ''}` : ''}<button type="button" class="bub ${n.none ? 'on' : ''}" data-ainone ${small}>Nothing of Note</button></div>
+        ${editor}${cats.map(c => `<div data-aicat="${esc(c)}" style="margin:0 0 10px"><div style="${catName}">${esc(c)}</div><div class="qa" style="display:flex;flex-wrap:wrap;gap:8px">${bubs.filter(b => b.c === c).map(bub).join('')}</div></div>`).join('')}
+        <textarea data-ainotetext placeholder="${esc(AI_NUDGE)}" style="width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;margin-top:4px;min-height:64px;display:block">${esc(n.t || '')}</textarea>${aiMicHtml('n:' + part)}</div>`;
+  }
+  const ownWordsHtml = (u) => ownWords(u.text).map((w, n) => `<button type="button" data-ownword="${n}" style="border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 10px;font:inherit;cursor:pointer;${(u.kw || []).includes(n) ? 'color:#1d4ed8;font-weight:800;font-size:1.12em;border-color:#1d4ed8' : ''}">${esc(w)}</button>`).join('') || '<span class="muted">Type it above first.</span>';
+  // the boxes' taps and typing, wherever they are drawn (ESO's narrative window, the Quick PCR's Narrative Data). `paint(el, part)`:
+  // a box changed (its colour, and whatever else the place it is in keeps); `draw()`: draw the place again
+  function aiNotesWire(root, notes, paint, draw) {
+    root.querySelectorAll('[data-ainote]').forEach(el => { const part = el.dataset.ainote, n = notes[part] || (notes[part] = { p: [], t: '', none: false });
+      const noneBtn = el.querySelector('[data-ainone]'), unNone = () => { n.none = false; if (noneBtn) noneBtn.classList.remove('on'); };
+      if (noneBtn) noneBtn.addEventListener('click', (e) => { n.none = !n.none; e.currentTarget.classList.toggle('on', n.none); paint(el, part); });
+      el.querySelectorAll('[data-ainotek]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.ainotek, was = (n.p || []).includes(k);
+        // one answer to a question that takes one: the others of it go out
+        if (b.dataset.aione) { const pre = k.split(':')[0] + ':'; n.p = (n.p || []).filter(x => !String(x).startsWith(pre)); b.parentNode.querySelectorAll('[data-ainotek]').forEach(x => x.classList.remove('on')); }
+        n.p = was ? (n.p || []).filter(x => x !== k) : (n.p || []).concat(k); b.classList.toggle('on', n.p.includes(k));
+        if (/^my:/.test(k)) { n.mine = n.mine || {}; if (was) delete n.mine[k]; else n.mine[k] = (aiBubs(part).find(x => x.k === k) || {}).t || ''; } // as it read when it was picked
+        if (n.p.length) unNone(); paint(el, part); }));
+      el.querySelector('[data-ainotetext]').addEventListener('input', (e) => { n.t = e.target.value; if (norm(n.t)) unNone(); paint(el, part); });
+      // a bubble of one's own: made, put in a category, a word of it made blue; deleted
+      const add = el.querySelector('[data-ownadd]'); if (add) add.addEventListener('click', () => { ownUi = ownUi && ownUi.part === part ? null : { part, text: '', cat: aiCats(part)[0] || '', newCat: '', kw: [] }; draw(); });
+      const edit = el.querySelector('[data-ownedit]'); if (edit) edit.addEventListener('click', () => { ownEdit = ownEdit === part ? null : part; draw(); });
+      el.querySelectorAll('[data-owndel]').forEach(b => b.addEventListener('click', async () => { const id = b.dataset.owndel; settings.myBubbles = { ...(settings.myBubbles || {}), [part]: myBubs(part).filter(x => x.id !== id) }; if (!settings.myBubbles[part].length) ownEdit = null; await ownSave(); draw(); }));
+      const box = el.querySelector('[data-ownbox]'), u = ownUi && ownUi.part === part ? ownUi : null;
+      if (box && u) {
+        const words = box.querySelector('[data-ownwords]'), wireWords = () => words.querySelectorAll('[data-ownword]').forEach(w => w.addEventListener('click', () => { const i = Number(w.dataset.ownword); u.kw = u.kw.includes(i) ? u.kw.filter(x => x !== i) : u.kw.concat(i); words.innerHTML = ownWordsHtml(u); wireWords(); }));
+        wireWords();
+        box.querySelector('[data-owntext]').addEventListener('input', (e) => { u.text = e.target.value; u.kw = u.kw.filter(i => i < ownWords(u.text).length); words.innerHTML = ownWordsHtml(u); wireWords(); });
+        box.querySelectorAll('[data-owncat]').forEach(c => c.addEventListener('click', () => { u.cat = c.dataset.owncat; u.newCat = ''; box.querySelector('[data-ownnewcat]').value = ''; box.querySelectorAll('[data-owncat]').forEach(x => x.classList.toggle('on', x === c)); }));
+        box.querySelector('[data-ownnewcat]').addEventListener('input', (e) => { u.newCat = e.target.value; box.querySelectorAll('[data-owncat]').forEach(x => x.classList.toggle('on', !norm(u.newCat) && x.dataset.owncat === u.cat)); });
+        box.querySelector('[data-owncancel]').addEventListener('click', () => { ownUi = null; draw(); });
+        box.querySelector('[data-ownsave]').addEventListener('click', async () => { const text = ownText(u), say = box.querySelector('[data-ownsay]');
+          if (!text) { say.textContent = 'Type what it should say first.'; return; }
+          if (myBubs(part).length >= 40) { say.textContent = 'Forty of your own in one part is the most: delete one first.'; return; }
+          const cat = norm(u.newCat || '').slice(0, 40) || u.cat || 'Mine', id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+          settings.myBubbles = { ...(settings.myBubbles || {}), [part]: myBubs(part).concat([{ id, cat, text }]) }; ownUi = null; await ownSave(); draw(); });
+      } });
+  }
   const aiNotesList = (st) => st.parts.filter(p => aiNoteDone(st.notes[p], p)).map(p => [AI_PARTS[p][0], aiNoteSaid(p, st.notes[p])]);
   const aiNotesOpen = (st) => st.parts.filter(p => !aiNoteDone(st.notes[p], p)).length;
   let aiEsoSaveTimer = null;
@@ -7077,11 +7183,15 @@
     }
     aiEso.run = run.incidentNumber || aiEso.run; aiEso.parts = aiPartsOf(run);
     await attLoad(); aiEsoDraw(true);
+    // every part already has its note (filled in on the Quick PCR's Narrative Data, or here before): the notes page is not shown
+    // again, the PCR is checked at once (the owner, 2026-12-10). With any part still open, the page comes up with what is there.
+    { const st = aiEso; if (st && st.step === 'notes' && !st.ai.pre && !st.ai.busy && !aiNotesOpen(st) && st.parts.length) { await aiPre(aiSrcEso(st)); if (aiEso === st && st.ai.pre) { st.step = 'check'; aiEsoSave(); aiEsoDraw(); } } }
   }
   function aiEsoClose() { if (aiMic) { try { aiMic.rec.stop(); } catch (e) { /* stopped */ } aiMic = null; } if (aiEsoWin) { aiEsoWin.remove(); aiEsoWin = null; } aiEsoSave(true); layoutAiEso(); } // Cancel loses nothing: kept at once
   // a box is spoken into: each finished phrase joins it as a sentence (the notes' boxes and the cards' alike)
   let aiMic = null; // { rec, key, interim }
-  const aiMicText = (key) => { const st = aiEso; if (!st) return null; const [kind, id] = [key.slice(0, 1), key.slice(2)]; return kind === 'n' ? (st.notes[id] || (st.notes[id] = { p: [], t: '', none: false })) : (st.ai.ans[id] || (st.ai.ans[id] = { p: [], t: '' })); };
+  const aiMicText = (key) => { const [kind, id] = [key.slice(0, 1), key.slice(2)], st = aiEso, notes = st ? st.notes : quickNar ? quickNar.notes : null; if (kind === 'n') return notes ? (notes[id] || (notes[id] = { p: [], t: '', none: false })) : null; return st ? (st.ai.ans[id] || (st.ai.ans[id] = { p: [], t: '' })) : null; };
+  const aiMicDraw = () => { if (aiEso) aiEsoDraw(); else if (ed && ed.quick && quickNar) { quickNarSave(); renderEditor(); } };
   const aiMicHtml = (key) => { if (!SpeechCtor) return ''; const on = !!aiMic && aiMic.key === key;
     return `<span data-aimicbox style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px"><button type="button" class="bub ${on ? 'on' : ''}" data-aimic="${esc(key)}" style="padding:8px 14px;min-height:40px;font-size:15px;${on ? 'background:#b91c1c;border-color:#b91c1c;color:#fff' : ''}" title="${on ? 'Stop listening' : 'Say it instead of typing it: each thing you say is added to this box'}">${on ? '■ Stop' : '🎤 Speak'}</button>${on ? `<span class="muted" data-aimicsay>${esc(aiMic.interim || 'Listening…')}</span>` : ''}</span>`; };
   function aiMicToggle(key) {
@@ -7093,26 +7203,18 @@
     const commit = (said) => { const add = String(said || '').replace(/\s+/g, ' ').trim(), x = aiMicText(key); if (!add || !x) return; const cur = String(x.t || '').replace(/\s+$/, ''); x.t = (cur ? cur + ' ' : '') + add.charAt(0).toUpperCase() + add.slice(1) + (/[.!?]$/.test(add) ? '' : '.'); if ('none' in x) x.none = false; aiEsoSave(); };
     rec.onresult = (e) => { if (aiMic !== m || !aiEso) return; let interim = '', said = false;
       for (let i = e.resultIndex || 0; i < e.results.length; i++) { const r = e.results[i], t = r && r[0] ? r[0].transcript : ''; if (r.isFinal) { commit(t); said = true; } else interim += t; }
-      m.interim = interim; if (said) aiEsoDraw(); else { const el = aiEsoWin && aiEsoWin.querySelector('[data-aimicsay]'); if (el) el.textContent = interim || 'Listening…'; } };
+      m.interim = interim; if (said) aiMicDraw(); else { const host = aiEsoWin || tplWin, el = host && host.querySelector('[data-aimicsay]'); if (el) el.textContent = interim || 'Listening…'; } };
     rec.onerror = (e) => { const why = e && e.error;
       if (why === 'not-allowed' || why === 'service-not-allowed') alert('ESO Save: the microphone is not allowed for this page. Allow the microphone (and speech recognition) for ESO in the browser\'s settings, then tap Speak again.');
       else if (why === 'audio-capture') alert('ESO Save: no microphone was found.');
       else if (why === 'network') alert('ESO Save: dictation could not reach its service (no signal). Type it, or try again with signal.'); };
-    rec.onend = () => { if (aiMic !== m) return; if (m.interim.trim()) commit(m.interim); aiMic = null; aiEsoDraw(); };
+    rec.onend = () => { if (aiMic !== m) return; if (m.interim.trim()) commit(m.interim); aiMic = null; aiMicDraw(); };
     try { rec.start(); } catch (e) { aiMic = null; alert('ESO Save: dictation could not start. Use the microphone key on the keyboard instead.'); return; }
-    aiEsoDraw();
+    aiMicDraw();
   }
   function aiNotesHtml(st) {
     const open = aiNotesOpen(st), ai = st.ai;
-    const box = (part) => { const [title, list, groups] = AI_PARTS[part], n = st.notes[part] || {}, done = aiNoteDone(n, part);
-      if (groups) return `<div data-ainote="${part}" style="border:2px solid ${done ? '#16a34a' : '#dc2626'};background:${done ? '#f0fdf4' : '#fef2f2'};border-radius:12px;padding:10px 12px;margin:0 0 12px">
-        <div style="margin-bottom:8px"><b style="font-size:16px">${esc(title)}</b></div>
-        ${groups.map(([k, ask, one, opts]) => `<div data-aigroup="${k}" style="margin:0 0 10px"><div style="font-weight:700;margin-bottom:6px">${esc(ask)}</div><div class="qa" style="display:flex;flex-wrap:wrap;gap:8px">${opts.map(([o, label]) => `<button type="button" class="bub ${(n.p || []).includes(k + ':' + o) ? 'on' : ''}" data-ainotek="${k}:${o}"${one ? ' data-aione="1"' : ''}>${esc(label)}</button>`).join('')}</div></div>`).join('')}
-        <textarea data-ainotetext placeholder="The room or bed number, and anything else about how the patient was left (optional once each question above has an answer)." style="width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;margin-top:2px;min-height:52px;display:block">${esc(n.t || '')}</textarea>${aiMicHtml('n:' + part)}</div>`;
-      return `<div data-ainote="${part}" style="border:2px solid ${done ? '#16a34a' : '#dc2626'};background:${done ? '#f0fdf4' : '#fef2f2'};border-radius:12px;padding:10px 12px;margin:0 0 12px">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:16px">${esc(title)}</b><button type="button" class="bub ${n.none ? 'on' : ''}" data-ainone style="padding:6px 14px;min-height:36px;font-size:14px">Nothing of Note</button></div>
-        ${list().filter(([k]) => k !== 'none').length ? `<div class="qa" style="display:flex;flex-wrap:wrap;gap:8px">${list().filter(([k]) => k !== 'none').map(([k, label]) => `<button type="button" class="bub phr ${(n.p || []).includes(k) ? 'on' : ''}" data-ainotek="${esc(k)}">${kwHtml(label)}</button>`).join('')}</div>` : ''}
-        <textarea data-ainotetext placeholder="${esc(AI_NUDGE)}" style="width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;margin-top:10px;min-height:64px;display:block">${esc(n.t || '')}</textarea>${aiMicHtml('n:' + part)}</div>`; };
+    const box = (part) => aiNoteBox(st.notes, part);
     return `<div data-ainotes><div class="muted" style="margin-bottom:10px">Before the PCR is checked: what happened in each part of this call, in your words. Tap what applies, type or say the rest, or press <b>Nothing of Note</b>. Every box has to be green. The check reads these with the run, so it does not ask what you have already said, and the narrative is written from them.</div>
       ${st.parts.map(box).join('')}
       ${ai.busy === 'check' ? '<div class="aihead" data-aibusy><b>Checking the PCR…</b><div class="muted" style="font-weight:400">The run as ESO has it, your notes, the call log and the paperwork. This can take up to a minute.</div></div>' : ''}
@@ -7135,14 +7237,7 @@
     if (notes) {
       const foot = () => { const o = aiNotesOpen(st), btn = aiEsoWin.querySelector('[data-ainotes] [data-ai=check]'), left = aiEsoWin.querySelector('[data-ainotesleft]'); if (btn) { btn.disabled = o > 0; btn.style.opacity = o ? '.45' : ''; btn.style.cursor = o ? 'default' : ''; } if (left && !st.ai.pre) left.textContent = o ? `${o === 1 ? 'One box is' : `${o} boxes are`} still red.` : 'What you put here is kept if you cancel.'; };
       const paint = (el, part) => { const d = aiNoteDone(st.notes[part], part); el.style.borderColor = d ? '#16a34a' : '#dc2626'; el.style.background = d ? '#f0fdf4' : '#fef2f2'; foot(); aiEsoSave(); };
-      aiEsoWin.querySelectorAll('[data-ainote]').forEach(el => { const part = el.dataset.ainote, n = st.notes[part] || (st.notes[part] = { p: [], t: '', none: false });
-        const noneBtn = el.querySelector('[data-ainone]'), unNone = () => { n.none = false; if (noneBtn) noneBtn.classList.remove('on'); };
-        if (noneBtn) noneBtn.addEventListener('click', (e) => { n.none = !n.none; e.currentTarget.classList.toggle('on', n.none); paint(el, part); });
-        el.querySelectorAll('[data-ainotek]').forEach(b => b.addEventListener('click', () => { const k = b.dataset.ainotek, was = (n.p || []).includes(k);
-          // one answer to a question that takes one: the others of it go out
-          if (b.dataset.aione) { const pre = k.split(':')[0] + ':'; n.p = (n.p || []).filter(x => !String(x).startsWith(pre)); b.parentNode.querySelectorAll('[data-ainotek]').forEach(x => x.classList.remove('on')); }
-          n.p = was ? (n.p || []).filter(x => x !== k) : (n.p || []).concat(k); b.classList.toggle('on', n.p.includes(k)); if (n.p.length) unNone(); paint(el, part); }));
-        el.querySelector('[data-ainotetext]').addEventListener('input', (e) => { n.t = e.target.value; if (norm(n.t)) unNone(); paint(el, part); }); });
+      aiNotesWire(aiEsoWin, st.notes, paint, aiEsoDraw);
       const chk = aiEsoWin.querySelector('[data-ainotes] [data-ai=check]'); if (chk) chk.addEventListener('click', async () => { if (aiNotesOpen(st) || st.ai.busy) return; await aiPre(src); if (aiEso === st && st.ai.pre) { st.step = 'check'; aiEsoSave(); aiEsoDraw(); } });
     } else aiPanelWire(aiEsoWin, src);
     const b = aiEsoWin.querySelector('[data-aiesobody]'); if (b && keep) b.scrollTop = keep;
@@ -7242,7 +7337,7 @@
   // to ESO's CAD Import: the form is put away (kept as it is) and the medic is taken to the button; pressing it is theirs
   const cadButton = () => Array.from(document.querySelectorAll('button, a')).find(b => !ours(b) && /^CAD\s*Import$/i.test(norm(b.textContent)) && b.getClientRects().length) || null;
   async function quickToCad() {
-    quickCloseItem(true); await quickSave(); closeTemplates(); usePush();
+    quickCloseItem(true); await quickSave(); if (quickNar) { if (aiMic && !aiEso) { try { aiMic.rec.stop(); } catch (e) { /* stopped */ } aiMic = null; } await quickNarSave(true); } ownUi = null; ownEdit = null; closeTemplates(); usePush();
     if (!cadButton()) { const tab = tabElement('INCIDENT'); if (tab) tab.click(); }
     const t0 = Date.now();
     const tick = setInterval(() => {
@@ -7263,6 +7358,9 @@
     { const b = W.querySelector('.body'); if (b && b.querySelector('[data-sec]')) b.addEventListener('scroll', () => { if (!ed || ed.quick !== qk) return; const top = b.getBoundingClientRect().top; let cur = null;
         b.querySelectorAll('[data-sec]').forEach(sec => { if (sec.getBoundingClientRect().top - top <= 70) cur = Number(sec.dataset.sec); });
         if (cur !== null && cur !== qk.step) { qk.step = cur; W.querySelectorAll('.pages [data-step]').forEach(x => x.classList.toggle('on', Number(x.dataset.step) === cur)); const nw = W.querySelector('[data-qnow]'); if (nw) nw.innerHTML = quickNow(cur); } }, { passive: true }); }
+    if (qk.view === 'notes' && quickNar && W.querySelector('[data-ainote]')) aiNotesWire(W, quickNar.notes, (el, part) => { const d = aiNoteDone(quickNar.notes[part], part); el.style.borderColor = d ? '#16a34a' : '#dc2626'; el.style.background = d ? '#f0fdf4' : '#fef2f2';
+      const left = W.querySelector('[data-narleft]'), o = quickNarOpen(); if (left) left.textContent = o ? `${o === 1 ? 'One part is' : `${o} parts are`} still red.` : 'Every part is done: the AI narrative will not ask for these again.'; quickNarSave(); }, () => { quickNarSave(); renderEditor(); });
+    if (qk.view === 'notes') W.querySelectorAll('.body [data-aimic]').forEach(b => b.addEventListener('click', () => aiMicToggle(b.dataset.aimic))); // the Speak button of a notes box (ESO's own window wires its own)
     // Red: to the next or the previous thing that is still red (the entries' feed, when it is what is wanted)
     W.querySelectorAll('[data-qred]').forEach(bn => bn.addEventListener('click', () => {
       const dir = bn.dataset.qred === 'prev' ? -1 : 1;
@@ -7538,6 +7636,9 @@
       else if (act === 'untest') { qk.testPick = false; renderEditor(); }
       else if (act === 'att') { quickCloseItem(true); await attLoad(); qk.attView = true; qk.pick = false; qk.testPick = false; renderEditor(); }
       else if (act === 'tip') { qk.tip = !qk.tip; renderEditor(); }
+      else if (act === 'notes') { quickCloseItem(true); const on = qk.view === 'notes' && !qk.attView && !qk.pick && !qk.testPick; qk.attView = false; qk.shot = null; qk.cam = null; qk.pick = false; qk.testPick = false; ownUi = null; ownEdit = null;
+        if (on) { if (aiMic) { try { aiMic.rec.stop(); } catch (e) { /* stopped */ } aiMic = null; } await quickNarSave(true); qk.view = 'form'; renderEditor(); toSec(qk.step); }
+        else { if (!quickNar || quickNar.recordId !== qk.recordId) await quickNarLoad(qk.recordId); qk.view = 'notes'; renderEditor(); toSec(qk.step); } }
       else if (act === 'feed') { quickCloseItem(true); const on = qk.view === 'feed' && !qk.attView; qk.attView = false; qk.shot = null; qk.cam = null; qk.pick = false; qk.testPick = false; qk.view = on ? 'form' : 'feed'; renderEditor(); if (on) toSec(qk.step); }
       else if (act === 'unatt') { qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; renderEditor(); }
       else if (act === 'send') { quickCloseItem(true); quickSend(); }

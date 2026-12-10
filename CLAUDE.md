@@ -495,6 +495,46 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.17.0: the Quick PCR is one page, with a feed for the entries and Narrative Data** (the
+  owner's redesign, 2026-12-10; he asked for it built whole and looks at it afterwards).
+  - **One page.** `quickContent` draws every shown part of the call (`QPCR`) as a
+    `<section data-sec="pi">` under a heading with its times; there is no Next/Back.
+    `qk.step` is now "the part the page is at": set by a tap on a part's button (`goto` →
+    `toSec`, which scrolls to it) and by the scroll itself (the listener in `wireQuick`
+    moves `.on` and redraws `[data-qnow]` without a redraw of the form). The top has, by the
+    owner's word, the part's name and two times beside Pull CAD **as well as** on each
+    heading. `tplWin._page` is the view (`q:form`, `q:feed`, `q:notes`, `q:att`…), so a
+    redraw keeps the place. **Red** (`[data-rednav]`): the count of `.qq.need` on the form
+    (plus one when the feed wants something) and a jump to the next or previous.
+  - **The feed.** Vitals, assessments and treatments (`TIMED`) are not asked in the parts any
+    more (`quickFeedQ` questions are skipped in the form and in the parts' counts): one
+    button, `qk.view = 'feed'`, `quickFeed`: three to add, then every entry in the order of
+    its time, marked for what it is, with all that was entered (`quickBreakdown`), where in
+    the call it was, Copy and Open. What ESO or the form still wants among them is said
+    there and turns the button red (`quickFeedNeed`).
+  - **An entry's time.** The parts of the call and their minutes are always offered
+    (`quickWhen` with `all`): for a part whose start is not on the run yet the entry keeps
+    `it.when = { k, m }` and no `at`; `quickWhenSync` makes it a time when that start comes
+    in. An entry with neither still cannot be sent. A new entry starts at "now" only while
+    the call is going on (the last part begun has no end and began within three hours);
+    otherwise it has no time and no part until one is picked.
+  - **Narrative Data** (`qk.view = 'notes'`, shown where the AI feature is on): the notes the
+    AI narrative is written from, on the Quick PCR, in sections under the same buttons. They
+    are the same store ESO's narrative window uses (`ainar:<run>`.notes; `quickNar`,
+    `quickNarSave` merges into it). In ESO, with every part done and no check made yet, the
+    notes page is skipped and the PCR is checked at once; with any part open it comes up
+    with what is there. Nobody has to fill it in: the page says so.
+  - **Bubbles in categories, and one's own.** `NARR` entries are `[key, sentence, category]`
+    (my draft, for him to mark up; old keys kept). `aiNoteBox`/`aiNotesWire` draw and wire a
+    part's box in both places. **Add Your Own**: a person's bubbles are
+    `settings.myBubbles[part] = [{ id, cat, text }]` (in `ALL_SETTINGS`, never lockable, so
+    they go to the person's own row with `pushUser`); the word tapped is kept as `**word**`.
+    A picked own bubble is kept in the note as it read (`n.mine`), so deleting the bubble
+    later does not empty a note. "Edit mine" shows a ✕ on each.
+  - Tests changed with it: the interview test goes to the feed to add entries (`feed()`,
+    `form(n)`), `asked()` reads the section the page is at; the narrative test expects the
+    straight-to-check; the Narrative Data and own-bubble test is in the paperwork-switch
+    test (the one with the AI on).
 - **0.16.8: a 12-lead off a printout always goes in, with or without a blood pressure at its
   minute** (the owner, 2026-12-10). `twelve` on the minute's entry, set when the ECG's type
   (ESO's list name, or what the reader gave) says 12-lead; it goes in with whatever else was

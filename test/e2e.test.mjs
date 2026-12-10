@@ -2782,6 +2782,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   { const reds = await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .body .qq.need').length);
     assert.match(await tw('[data-redcount]'), /^Red \d+$/); assert.ok(Number((await tw('[data-redcount]')).slice(4)) >= reds);
     if (reds) { await twClick('[data-qred="next"]'); await waitFor(() => twHas('.body .qq.need.flash'), { label: 'taken to a red one' }); await twClick('.pages [data-step="0"]'); } }
+  assert.ok(!(await twHas('.qhead [data-qact=notes]')), 'no Narrative Data button where the AI narrative is not switched on');
   // the tabs stay in view (outside what scrolls), with the stretch's two times beside them
   assert.ok(await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; return !r.querySelector('.tplwin .body .pages') && !!r.querySelector('.tplwin .qhead .pages'); }), 'tabs are not in the scrolling part');
   await waitFor(async () => /Dispatched14:02.*On scene14:11/.test(await tw('[data-qtimes]')), { label: 'the stretch\'s times' });
@@ -4196,11 +4197,10 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   await app((i) => window.app.use(i), id); await app(() => window.app.openTab('Narrative')); await app(() => { window.app.openNarrative(); });
   await waitFor(async () => (await q('[data-aieso=open]')) === 'Generate AI Narrative', { label: 'the button again', timeout: 40000 });
   await click('[data-aieso=open]');
-  await waitFor(async () => (await boxes()).length === 3, { label: 'the notes again' });
-  assert.deepEqual([(await boxes()).map(b => b[2]), await boxText('scene')], [[true, true, true], 'The son informed that she has not been taking her insulin for the last 3 days.'], 'kept, on this device, with the run');
-  // Check PCR: the review
-  await click(W + '[data-ainotes] [data-ai=check]');
-  await waitFor(async () => (await q(W + '[data-aiq="f3"]')) !== null, { label: 'the review', timeout: 40000 });
+  assert.equal((await T.storage())['ainar:' + id].notes.scene.t, 'The son informed that she has not been taking her insulin for the last 3 days.', 'kept, on this device, with the run');
+  // every part has its note already (as when they were filled in on the Quick PCR's Narrative Data): the notes are not asked for
+  // again, the PCR is checked at once. Check PCR: the review
+  await waitFor(async () => (await q(W + '[data-aiq="f3"]')) !== null, { label: 'the review, straight away', timeout: 40000 });
   assert.match(await q(W + '[data-aiopen]'), /^3 cards are still red/);
   assert.equal(await q(W + '[data-ai=gen]'), null, 'no Generate narrative until every card is answered');
   assert.equal(await q(W + '[data-ai=check]'), null, 'and no checking again at will');
@@ -4529,6 +4529,43 @@ test('the paperwork reader has a switch of its own: with it off (and the AI chec
   await openRunCard(id); await runClick(id, 'quick');
   await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' });
   const draft = async () => (await T.storage())['qpcr:' + id];
+  // ---- Narrative Data (0.17.0): the notes the AI narrative is written from, on the Quick PCR, by the part of the call. Nobody has
+  // to fill it in. The bubbles are in categories; a person adds their own, in a category, with the word they made blue
+  { const R = () => document.getElementById('esosave-host').shadowRoot;
+    assert.equal(await tw('.qhead [data-qact=notes]'), 'Narrative Data');
+    await twClick('.qhead [data-qact=notes]');
+    await waitFor(() => twHas('[data-nardisc]'), { label: 'the notes' });
+    assert.match(await tw('[data-nardisc]'), /^You do not have to fill this out unless you intend to use the AI-generated narrative\./);
+    assert.equal(await tw('.qhead [data-qact=notes]'), 'Form', 'the same button goes back');
+    assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .body [data-ainote]')).map(b => b.dataset.ainote)), ['toScene', 'scene', 'ride', 'left', 'drop', 'else'], 'a box for each part of this call');
+    assert.deepEqual(await shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-ainote="toScene"] [data-aicat]')).map(c => c.dataset.aicat)), ['Response', 'Delays', 'On arrival'], 'the bubbles are sorted into categories');
+    assert.ok((await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-ainote="scene"] [data-ainotek]').length)) >= 30, 'a lot can be said with a tap');
+    await twClick('[data-ainote="toScene"] [data-ainotek="train"]');
+    await waitFor(async () => (((await T.storage())['ainar:' + id] || {}).notes || {}).toScene?.p?.join() === 'train', { label: 'kept where ESO\'s narrative window reads it' });
+    // a bubble of one's own
+    await twClick('[data-ainote="toScene"] [data-ownadd]');
+    await waitFor(() => twHas('[data-ownbox] [data-owntext]'), { label: 'the box to make one' });
+    await shEval(() => { const i = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-ownbox] [data-owntext]'); i.value = 'Responded from the station with no delay'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+    await waitFor(async () => (await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-ownwords] [data-ownword]').length)) === 7, { label: 'its words, to tap' });
+    await twClick('[data-ownword="5"]'); await twClick('[data-ownword="6"]');
+    await shEval(() => { const i = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-ownbox] [data-ownnewcat]'); i.value = 'My station'; i.dispatchEvent(new Event('input', { bubbles: true })); });
+    await twClick('[data-ownsave]');
+    const mine = await waitFor(async () => ((((await T.storage()).settings || {}).myBubbles || {}).toScene || [])[0] || null, { label: 'kept with the person\'s own settings' });
+    assert.deepEqual([mine.text, mine.cat], ['Responded from the station with **no delay**.', 'My station']);
+    assert.equal(await shEval(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-ainote="toScene"] [data-aicat="My station"] [data-mine]'); return b ? b.innerHTML : null; }), 'Responded from the station with <b class="kw">no delay</b>.', 'in its category, its keyword blue');
+    await twClick('[data-ainote="toScene"] [data-aicat="My station"] [data-mine]');
+    await waitFor(async () => { const n = (((await T.storage())['ainar:' + id] || {}).notes || {}).toScene; return n && n.p.includes('my:' + mine.id) && n.mine['my:' + mine.id] === mine.text; }, { label: 'picked, and kept as it read' });
+    // the buttons at the top go to that part of the notes
+    await twClick('.pages [data-step="1"]');
+    await waitFor(async () => (await tw('.qhead [data-qact=notes]')) === 'Form' && (await twHas('.pages [data-step="1"].on')) && (await twHas('.body [data-sec="1"] [data-ainote="scene"]')), { label: 'still the notes, at that part' });
+    // one's own bubble is deleted again
+    await twClick('[data-ainote="toScene"] [data-ownedit]');
+    await waitFor(() => twHas('[data-ainote="toScene"] [data-owndel]'), { label: 'a ✕ on one\'s own' });
+    await twClick('[data-ainote="toScene"] [data-owndel]');
+    await waitFor(async () => !((((await T.storage()).settings || {}).myBubbles || {}).toScene || []).length && !(await twHas('[data-ainote="toScene"] [data-mine]')), { label: 'deleted' });
+    await twClick('.qhead [data-qact=notes]');
+    await waitFor(async () => (await tw('.qhead [data-qact=notes]')) === 'Narrative Data' && (await twHas('.qq[data-q="type"]')), { label: 'back on the form' });
+    await twClick('.pages [data-step="0"]'); }
   await twClick('[data-qact=tip]');
   await waitFor(() => twHas('[data-qtip]'), { label: 'the tip' });
   assert.match(await tw('[data-qtip]'), /Tip: Adding your paperwork can fill many fields automatically\./);
