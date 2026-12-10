@@ -3081,7 +3081,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.deepEqual((await wrows('.qcard')).map(r => r.split(':')[0]), ['scene', 'ride', 'dest'], 'with its time in, on scene, during transport and at the destination are all still there to move it to');
   await twClick('.qcard [data-qact=closeitem]');
   await waitFor(async () => !(await twHas('.qmodal')), { label: 'closed' });
-  assert.match((await tw('[data-feed] .feed.vital .fhead')).replace(/\s+/g, ' '), /^Vital14:20On scene · 7 min after patient contact/, 'in the feed, with its time and when in the call it was');
+  assert.match((await tw('[data-feed] .feed.vital .fhead')).replace(/\s+/g, ' '), /^Vital 114:20On scene · 7 min after patient contact/, 'in the feed, by its number (its place among the vitals in time), with its time and when in the call it was');
   assert.ok(!(await twHas('[data-feed] .feed.lacks')), 'nothing ESO expects is missing from it');
   await form(1);
   // history: bubbles, all that apply; More lists every choice, to search and tap, with Done in view

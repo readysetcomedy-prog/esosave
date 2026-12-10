@@ -6009,7 +6009,7 @@
   // "Vital 2", "Treatment 1 · Oxygen": an entry by its place among its kind, as it was entered
   function quickName(it) {
     const n = ed.items.filter(x => x.root === it.root).indexOf(it) + 1;
-    if (it.kind === 'vital') return `Vital ${n}`;
+    if (it.kind === 'vital') return `Vital ${quickVitalNo(it)}`;
     if (it.kind === 'treatment') return `Treatment ${n}${it.fields[ITEM_KEY.treatment] ? ' · ' + itemTitle(it) : ''}`;
     return itemTitle(it);
   }
@@ -6103,14 +6103,21 @@
     return Object.keys(S.fields || {}).filter(k => { if (T.fields[k] || VITAL_READ.test(k) || /^cardiacMonitoring\./.test(k)) return false;
       const m = M.find(x => x.rel === k), sp = m && isPN(m) ? pnSpec(m) : null; return !(sp && Object.keys(T.fields).some(x => sp[2].test(x))); });
   }
+  // the entries of the feed in the order of their times (one said as minutes into a part not yet on the run after those with a time)
+  function quickFeedList() {
+    const rows = whenRows(true), order = (it) => it.at ? it.at : it.when ? 9e15 + rows.findIndex(r => r.k === it.when.k) * 1e4 + Number(it.when.m || 0) : 9.9e15;
+    return ed.items.map((it, i) => ({ it, i })).filter(x => TIMED.includes(x.it.kind) && !quickEmpty(x.it)).sort((a, b) => order(a.it) - order(b.it) || a.i - b.i);
+  }
+  // a vital's number: its place among the call's vitals in the order of their times, so "Vital 2" is the second one down the feed,
+  // and when one is deleted the ones after it move up (the owner, 2026-12-10). One with nothing in it yet is the next number.
+  function quickVitalNo(it) { const vs = quickFeedList().filter(x => x.it.kind === 'vital').map(x => x.it), n = vs.indexOf(it); return n >= 0 ? n + 1 : vs.length + 1; }
   function quickFeed() {
     const qk = ed.quick, rows = whenRows(true), need = quickFeedNeed(), small = 'style="padding:8px 14px;min-height:40px;font-size:15px"';
-    const order = (it) => it.at ? it.at : it.when ? 9e15 + rows.findIndex(r => r.k === it.when.k) * 1e4 + Number(it.when.m || 0) : 9.9e15;
-    const list = ed.items.map((it, i) => ({ it, i })).filter(x => TIMED.includes(x.it.kind) && !quickEmpty(x.it)).sort((a, b) => order(a.it) - order(b.it) || a.i - b.i);
+    const list = quickFeedList();
     const where = (it) => { if (it.at) { const r = whenRowOf(rows.filter(x => x.ms !== null), it.at); return r ? `${r.label.replace(/\?$/, '')} · ${Math.max(0, Math.round((it.at - r.ms) / 60000))} min after ${r.from}` : ''; }
       if (it.when) { const r = rows.find(x => x.k === it.when.k); return r ? `${r.label.replace(/\?$/, '')} · ${it.when.m} min after ${r.from} (its time goes in once that time is on the run)` : ''; } return 'no time yet'; };
     const card = ({ it, i }) => { const lacks = !it.sent && it.kind === 'vital' && vitalNeeds(it).length, title = it.kind === 'vital' ? '' : itemTitle(it);
-      return `<div class="feed ${it.kind}${lacks ? ' lacks' : ''}" data-feeditem="${i}"><div class="fhead"><span class="fkind ${it.kind}">${FEED_NAME[it.kind]}</span><b>${it.at ? esc(hhmm(it.at)) : '--:--'}</b>${title ? `<span style="font-weight:700">${esc(title)}</span>` : ''}<span class="muted" data-feedwhere>${esc(where(it))}</span>${it.sent ? '<span class="muted" style="font-weight:700">· sent</span>' : ''}<span style="flex:1"></span>
+      return `<div class="feed ${it.kind}${lacks ? ' lacks' : ''}" data-feeditem="${i}"><div class="fhead"><span class="fkind ${it.kind}">${FEED_NAME[it.kind]}${it.kind === 'vital' ? ' ' + quickVitalNo(it) : ''}</span><b>${it.at ? esc(hhmm(it.at)) : '--:--'}</b>${title ? `<span style="font-weight:700">${esc(title)}</span>` : ''}<span class="muted" data-feedwhere>${esc(where(it))}</span>${it.sent ? '<span class="muted" style="font-weight:700">· sent</span>' : ''}<span style="flex:1"></span>
         <button type="button" class="bub" data-copyitem="${i}" ${small} title="A new one like this, without its time or the numbers read off the patient">⧉ Copy</button><button type="button" class="bub" data-openitem="${i}" ${small}>${it.sent ? 'Look' : 'Open'}</button></div>
         <div class="fbody">${quickBreakdown(it).map(([n, v]) => `<span><span class="muted">${esc(n)}</span> <b>${esc(v)}</b></span>`).join('') || '<span class="muted">nothing entered</span>'}</div>${lacks ? '<div style="color:#b91c1c;font-weight:700;margin-top:6px">ESO expects more in this vital: open it, what is missing is outlined in red.</div>' : ''}${lacks ? (() => { const from = ed.items.map((x, n) => ({ x, n })).filter(({ x }) => x.kind === 'vital' && !quickEmpty(x) && quickVitalGives(it, x).length);
           return from.length ? `<div data-usebox style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><b title="Take the rest from another vital: how each thing was taken and what was observed, never its numbers">Use:</b>${from.map(({ x, n }) => `<button type="button" class="bub" data-usevital="${n}" data-useto="${i}" ${small}>${esc(quickName(x))}${x.at ? ' · ' + esc(hhmm(x.at)) : ''}</button>`).join('')}</div>` : ''; })() : ''}</div>`; };

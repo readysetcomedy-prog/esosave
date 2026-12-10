@@ -495,6 +495,11 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.17.11: a vital is numbered by its place in time** (the owner, 2026-12-10, so that Use
+  says which vital it copies from). `quickVitalNo`: the place among the call's vitals in the
+  feed's order (`quickFeedList`), so "Vital 2" is the second one down, and deleting one moves
+  the later ones up. The feed's badge, Use, and the entry's window all say the same number
+  (`quickName`); it was the order they were entered in before.
 - **0.17.10: a person can take a default narrative button away, for themselves, and bring it
   back** (the owner, 2026-12-10). "Delete Buttons" (it was "Edit mine") puts a ✕ on every
   button of a part: on one of their own it deletes it; on a default one it adds its key to
