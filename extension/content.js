@@ -6167,6 +6167,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.16.8: a 12-lead off a printout always goes in.)
   // ---- (0.16.7: a printout's line becomes vitals only with a blood pressure; a 500 from ESO is narrowed down. See `aiReadDoc`, inject's `saveOpsIsolating`.)
   // ---- (0.16.6: the PCS checks start as the owner's short list; older revisions of the form are read. See `PCS_CHECKS`.)
   // ---- (0.16.5: a paper removed or replaced takes its report with it. See `aiDocsDrop`.)
@@ -6768,12 +6769,15 @@
           const rids = rh ? (Array.isArray(k.rhythm) ? k.rhythm : []).map(n => listOf(rh.l).find(e => String(e.n).trim().toLowerCase() === norm(n).toLowerCase())).filter(Boolean) : []; if (rids.length) { entry(hm).fields[rh.rel] = { r: rh.r, t: rh.t, v: rids.map(e => e.id), l: rh.l }; said.push(rids.map(e => String(e.n).trim()).join(', ')); }
           if (nt && norm(k.notes || '')) { entry(hm).fields[nt.rel] = { r: nt.r, t: nt.t, v: norm(k.notes).slice(0, 1000) }; said.push(norm(k.notes).slice(0, 80)); }
           { const mi = vm('cardiacMonitoring.ecgMethodOfInterpretationIds'), x = mi && mi.l && (rids.length || norm(k.notes || '')) ? listOf(mi.l).find(y => /^computer interpretation$/i.test(String(y.n).trim())) : null; if (x) entry(hm).fields[mi.rel] = { r: mi.r, t: mi.t, v: [x.id], l: mi.l }; } // the monitor's own reading
+          // a 12-lead always goes in, with or without a blood pressure at its time (the owner, 2026-12-10)
+          if (said.length && /12[\s-]*lead/i.test(`${tid ? tid.n : ''} ${k.type || ''}`)) at.get(hm).twelve = true;
           if (said.length) at.get(hm).said.push(`ECG: ${said.join('; ')}`); else if (norm(k.notes || '') || (k.rhythm || []).length) lost.add('an ECG (this ESO has no place for it in the form)'); }
         // Only a printed line with a blood pressure becomes a set of vitals (the owner, 2026-12-10): a monitor prints a heart rate
         // or an SpO₂ every minute or so, and each of those on its own made a dozen entries out of one strip. What was printed
         // at a time with no blood pressure is left out and said so; an ECG among it is named, to be added by hand if wanted.
-        { const bp = (e) => !!(e.fields['bloodPressure.bloodPressureSystolic'] || e.fields['bloodPressure.bloodPressureDiastolic']), out = [...at.entries()].filter(([, e]) => Object.keys(e.fields).length && !bp(e)).sort();
-          if (out.length) { rep.not.push(`${out.length === 1 ? 'A line' : `${out.length} lines`} with no blood pressure ${out.length === 1 ? 'was' : 'were'} left out (${out.map(x => x[0]).join(', ')}): only a line with a blood pressure is entered as vitals`);
+        // A 12-lead is the exception: it always goes in, with whatever else was printed at its minute.
+        { const bp = (e) => !!(e.fields['bloodPressure.bloodPressureSystolic'] || e.fields['bloodPressure.bloodPressureDiastolic']), out = [...at.entries()].filter(([, e]) => Object.keys(e.fields).length && !bp(e) && !e.twelve).sort();
+          if (out.length) { rep.not.push(`${out.length === 1 ? 'A line' : `${out.length} lines`} with no blood pressure ${out.length === 1 ? 'was' : 'were'} left out (${out.map(x => x[0]).join(', ')}): only a line with a blood pressure, or a 12-lead, is entered`);
             for (const [hm, e] of out) { const ecg = e.said.filter(x => /^ECG: /.test(x) && (e.fields['cardiacMonitoring.ecgTypeId'] || e.fields['cardiacMonitoring.ecgRhythm'])); if (ecg.length) { rep.not.push(`${hm} · ${ecg.join(' · ')} (no blood pressure at that time: add it by hand if it is wanted)`); rep.skipped = (rep.skipped || []).concat(`${hm} ${ecg.join(' ')}`); } }
             for (const [hm] of out) at.delete(hm); } }
         if (root) for (const [hm, e] of [...at.entries()].sort()) { if (!Object.keys(e.fields).length) continue; const p = pi(hm), ms = stampFor(hm, p);
@@ -6911,7 +6915,7 @@
       try {
         if (kind === 'pcs') { if (!d.pcs || !d.pcs.reading) await pcsRead(d, pages[0]); rep.says = (d.pcs && d.pcs.says) || ''; } // read when it was attached: not again
         else if (kind === 'strip') { const r = await aiCall('read', { kind, pages, lists: {} }), x = r.data || {};
-          rep.says = (x.vitals || []).map(v => [v.time, v.hr && `HR ${v.hr}`, (v.sys || v.dia) && `BP ${v.sys || '?'}/${v.dia || '?'}`, v.spo2 && `SpO₂ ${v.spo2}`, v.rr && `RR ${v.rr}`, v.etco2 && `EtCO₂ ${v.etco2}`].filter(Boolean).join(' ')).concat((x.ekg || []).map(k => `${k.time || ''} ECG: ${norm(k.notes || '')}`)).filter(Boolean).join('; '); }
+          rep.says = (x.vitals || []).map(v => [v.time, v.hr && `HR ${v.hr}`, (v.sys || v.dia) && `BP ${v.sys || '?'}/${v.dia || '?'}`, v.spo2 && `SpO₂ ${v.spo2}`, v.rr && `RR ${v.rr}`, v.etco2 && `EtCO₂ ${v.etco2}`].filter(Boolean).join(' ')).concat((x.ekg || []).map(k => { const what = [norm(k.type || ''), (Array.isArray(k.rhythm) ? k.rhythm : []).map(r => norm(String(r))).filter(Boolean).join(', '), norm(k.notes || '')].filter(Boolean).join('; '); return what ? `${k.time || ''} ECG: ${what}` : ''; })).filter(Boolean).join('; '); }
         else if (kind !== 'facesheet') { const r = await aiCall('read', { kind: 'notes', pages, lists: {} }); rep.says = norm((r.data || {}).says || ''); }
       } catch (e) { rep.says = ''; }
       if (rep.says) ai.docs.push(rep);

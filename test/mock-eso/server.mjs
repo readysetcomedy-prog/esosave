@@ -304,6 +304,9 @@ export function createMockEso() {
     'vitals.vitalSigns.respiration.respirationRate': { ...F('RESPIRATIONRATE', 'string', 'Rate'), constraints: { numberRange: { max: 100, min: null, precision: null }, regex: { pattern: '^\\d{0,3}$' } } },
     'vitals.vitalSigns.respirationPertinentNegativeId': F('VITALSRESPIRATIONPERTINENTNEGATIVEID', 'pertinentNegative', 'Respiration', 'SL.PNVITAL4'),
     'vitals.vitalSigns.painScale': F('PAINSCALE', 'integer', 'Pain Scale'),
+    'vitals.vitalSigns.cardiacMonitoring.ecgTypeId': F('ECGTYPEID', 'singleselect', 'Type', 'SL.ECGTYPE'),
+    'vitals.vitalSigns.cardiacMonitoring.ecgRhythm': F('ECGRHYTHM', 'multiselect', 'Rhythm', 'SL.ECGRHYTHM'),
+    'vitals.vitalSigns.cardiacMonitoring.ecgNotes': F('ECGNOTES', 'string', 'Notes'),
     'vitals.vitalSigns.bloodPressure.bloodPressureMethodId': F('BLOODPRESSUREMETHODID', 'singleselect', 'Method', 'SL.BPMETHOD'),
     // a vital's Unable to obtain fields sit beside its groups, not under them, as on real ESO
     'vitals.vitalSigns.bloodPressurePertinentNegativeId': F('VITALSBLOODPRESSUREPERTINENTNEGATIVEID', 'pertinentNegative', 'UTO (Unable to Obtain)', 'SL.PNVITAL4'),
@@ -408,6 +411,8 @@ export function createMockEso() {
     'SL.SCENEDELAY': V([[372, 'None/No Delay'], [373, 'Extrication'], [374, 'Crowd']]),
     'SL.ASSESSMENTSUBCATEGORIES': V([[6942, 'Mental Status'], [6944, 'Skin'], [6924, 'Head/Face']]),
     'SL.BPMETHOD': V([[9201, 'Cuff-Automated'], [9202, 'Cuff-Manual Auscultated']]),
+    'SL.ECGTYPE': V([[9301, '3-Lead'], [9302, '12-Lead (Left Sided / Normal)']]),
+    'SL.ECGRHYTHM': V([[9311, 'Sinus Rhythm'], [9312, 'Left Bundle Branch Block'], [9313, 'Atrial Fibrillation']]),
     'SL.PNVITAL4': V([[9311, 'Patient Refused'], [9312, 'Not Indicated'], [9313, 'Other Reason'], [9314, 'Exam Finding Not Present']]),
     'SL.PNVITAL': V([[9301, 'Patient Refused'], [9302, 'Not Indicated'], [9303, 'Other Reason']]),
     'SL.GCSEYES': V([[9401, '4 - Opens Eyes Spontaneously'], [9402, '3 - Opens Eyes to Voice'], [9403, '2 - Opens Eyes to Pain'], [9404, '1 - No Eye Opening']]),
@@ -602,7 +607,7 @@ export function createMockEso() {
         if (b.phase === 'read') { // a piece of paperwork: what a test says it holds, else a plain one of its kind
           const given = control.aiRead && control.aiRead[b.kind];
           const plain = { facesheet: { patient: { last: 'DOE', first: 'JANE', middle: 'Q', dob: '03/14/1952', sex: 'Female', address: '812 N 3rd St', city: 'Beecher City, IL 62414', ssn: 'XXX-XX-1234' }, guarantor: {}, primary: { company: 'Medicare' }, secondary: {}, unreadable: ['the work phone'] },
-            strip: { vitals: [{ time: '14:22', hr: '88', sys: '142', dia: '90', spo2: '96' }, { time: '', hr: '90' }, { time: '14:25', hr: '91' }, { time: '14:27', spo2: '97' }], ekg: [{ time: '14:22', type: '', rhythm: [], notes: 'Sinus rhythm, rate 88' }], unreadable: [] },
+            strip: { vitals: [{ time: '14:22', hr: '88', sys: '142', dia: '90', spo2: '96' }, { time: '', hr: '90' }, { time: '14:25', hr: '91' }, { time: '14:27', spo2: '97' }, { time: '14:31', hr: '69' }], ekg: [{ time: '14:22', type: '', rhythm: [], notes: 'Sinus rhythm, rate 88' }, { time: '14:25', type: '3-Lead', rhythm: ['Sinus Rhythm'], notes: '' }, { time: '14:31', type: '12-Lead (Left Sided / Normal)', rhythm: ['Sinus Rhythm', 'Left Bundle Branch Block'], notes: 'Abnormal ECG' }], unreadable: [] },
             notes: { says: 'Discharge orders: return to the nursing home on 2 L oxygen.' }, pcs: { ...pcsPlain(), ...(control.pcsReading || {}) } }[b.kind];
           const ok = Array.isArray(b.pages) && b.pages.length && b.pages.every(p => /^data:(image\/jpeg|application\/pdf);base64,/.test(p));
           return ok && plain ? send(200, { ok: true, kind: b.kind, data: given || plain }) : send(400, { error: 'no pages' });

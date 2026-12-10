@@ -495,6 +495,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.16.8: a 12-lead off a printout always goes in, with or without a blood pressure at its
+  minute** (the owner, 2026-12-10). `twelve` on the minute's entry, set when the ECG's type
+  (ESO's list name, or what the reader gave) says 12-lead; it goes in with whatever else was
+  printed at that minute. Any other ECG at a minute with no blood pressure is still left out
+  and named. The quiet read for the narrative (`aiPapersQuiet`) now gives an ECG's type and
+  rhythm, not only its notes. The stand-in ESO's field list has the ECG boxes now
+  (`cardiacMonitoring.ecgTypeId`, `ecgRhythm`, `ecgNotes`).
 - **0.16.7: a printout's line becomes vitals only when it has a blood pressure, and a 500
   from ESO is narrowed down** (the owner's run, 2026-12-10: a strip made a dozen entries, one
   per printed minute, and ESO answered the vitals tab with HTTP 500 `{"errorCode":"OTHER"}`

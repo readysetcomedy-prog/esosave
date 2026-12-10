@@ -139,7 +139,8 @@ to bad signal or a hung page.
     the crew to be corrected; what the AI doubts is in the checklist for a biller to look at.
   - **Monitor printouts: only lines with a blood pressure (0.16.7).** A printed line becomes
     a set of vitals only when it has a blood pressure; a heart rate or SpO₂ on its own is
-    left out, and the report says which times. The times go in on the day of the call.
+    left out, and the report says which times. A 12-lead always goes in (0.16.8), blood
+    pressure or not. The times go in on the day of the call.
   - **A tab is no longer lost over one thing (0.16.7).** When ESO answers a save with its
     unexplained error 500, ESO Save finds the one thing ESO would not take, leaves it out,
     writes the rest, and names it.

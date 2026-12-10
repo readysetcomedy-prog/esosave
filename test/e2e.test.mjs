@@ -4413,13 +4413,18 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   await attach('Monitor Printout');
   const st = await waitFor(() => report('Monitor Printout'), { label: 'the printout, read' });
   const d3 = await draft(), vs = d3.items.filter(it => it.kind === 'vital');
-  assert.equal(vs.length, vitals0 + 1, 'one set of vitals more');
-  const v = vs.find(it => it.from);
+  assert.equal(vs.length, vitals0 + 2, 'two sets of vitals more: the line with a blood pressure, and the 12-lead');
+  const v = vs.find(it => it.from && new Date(it.at).getMinutes() === 22);
   assert.deepEqual([v.fields['bloodPressure.bloodPressureSystolic'].v, v.fields['bloodPressure.bloodPressureDiastolic'].v, new Date(v.at).getHours(), new Date(v.at).getMinutes()], ['142', '90', 14, 22]);
   assert.match(st.put[0], /^14:22 · HR 88, BP 142\/90, SpO₂ 96/);
   assert.equal(v.fields['bloodPressure.bloodPressureMethodId']?.v, 9201, 'a monitor\'s pressure is an automated cuff: ticked with it');
   assert.ok(st.not.includes('a set of vitals with no printed time'), 'said, not guessed');
-  assert.ok(st.not.includes('A line with no blood pressure was left out (14:25): only a line with a blood pressure is entered as vitals') && st.put.length === 1, 'a heart rate or an SpO₂ on its own is not a set of vitals');
+  assert.ok(st.not.includes('A line with no blood pressure was left out (14:25): only a line with a blood pressure, or a 12-lead, is entered') && st.put.length === 2, 'a heart rate or an SpO₂ on its own is not a set of vitals');
+  assert.ok(st.not.includes('14:25 · ECG: 3-Lead; Sinus Rhythm (no blood pressure at that time: add it by hand if it is wanted)'), 'an ECG that is not a 12-lead, at a time with no blood pressure, is named for the crew to add');
+  // a 12-lead always goes in, with or without a blood pressure at its time
+  assert.equal(st.put[1], '14:31 · HR 69 · ECG: 12-Lead (Left Sided / Normal); Sinus Rhythm, Left Bundle Branch Block; Abnormal ECG');
+  { const tw = vs.find(it => it.from && new Date(it.at).getMinutes() === 31);
+    assert.deepEqual([tw.fields['cardiacMonitoring.ecgTypeId'].v, tw.fields['cardiacMonitoring.ecgRhythm'].v, tw.fields['pulse.pulseRate'].v, new Date(tw.at).getHours()], [9302, [9311, 9312], '69', 14]); }
   // the reports stay with the draft, and what the paperwork says is in what the narrative is written from
   assert.deepEqual(d3.ai.docs.map(x => [x.type, x.busy]), [['Physician Certification', false], ['Facesheet', false], ['Monitor Printout', false]]);
   // ---- Management (the owner): a tick box for each check. Unticked, that check is no longer made, on a paper already read too,
@@ -4533,7 +4538,7 @@ test('the paperwork reader has a switch of its own: with it off (and the AI chec
   const all = await calls();
   assert.deepEqual(all.filter(c => c.phase === 'read').map(c => c.kind).sort(), ['notes', 'strip'], 'each paper read once, now');
   const asked = all.find(c => c.phase === 'review');
-  assert.match(asked.summary, /--- WHAT THE PAPERWORK SAYS ---\nMonitor Printout: 14:22 HR 88 BP 142\/90 SpO₂ 96; HR 90; 14:25 HR 91; 14:27 SpO₂ 97; 14:22 ECG: Sinus rhythm, rate 88\nOther: Discharge orders: return to the nursing home on 2 L oxygen\./);
+  assert.match(asked.summary, /--- WHAT THE PAPERWORK SAYS ---\nMonitor Printout: 14:22 HR 88 BP 142\/90 SpO₂ 96; HR 90; 14:25 HR 91; 14:27 SpO₂ 97; 14:31 HR 69; 14:22 ECG: Sinus rhythm, rate 88; 14:25 ECG: 3-Lead; Sinus Rhythm; 14:31 ECG: 12-Lead \(Left Sided \/ Normal\); Sinus Rhythm, Left Bundle Branch Block; Abnormal ECG\nOther: Discharge orders: return to the nursing home on 2 L oxygen\./);
   assert.ok(!(await draft()).items.some(it => it.kind === 'vital'), 'still nothing put on the form');
   await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-aiesowin] [data-aiesoclose]').click());
   await app(() => document.querySelector('narrative-entry-shelf35ai .shelf-header-controls button').click());
