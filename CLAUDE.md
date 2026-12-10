@@ -495,6 +495,15 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.17.14: a text is cut to the length ESO's own box holds before it is sent** (2026-12-10).
+  The 500 catcher named "Notes of the 13:31 entry (vitals tab)": the monitor's reading had been
+  written as the ECG notes up to 1,000 characters, and ESO's field list gives that box 255
+  (`c.length.max`). Short notes ("12-Lead 1") had gone in before. `templateOps` (inject.js) now
+  cuts every text to its field's `c.length.max` at a whole word (`fit`), and the strip reader
+  cuts the note the same way so the feed shows what goes in. NOT confirmed on real ESO that the
+  length was the cause: the log line says "sent as EDIT string: a text of N characters"; if a
+  note of 255 or fewer is still refused, look at its characters next. The stand-in ESO answers
+  500 to a text longer than its field's limit.
 - **0.17.13: the Narrative Data button is red until every part has its note** (the owner,
   2026-12-10), with the number of parts still open; a tick when none is. The notes are read
   when the form opens (`quickNarLoad`) so the button knows.

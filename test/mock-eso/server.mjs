@@ -111,6 +111,8 @@ export function createMockEso() {
     if (!Array.isArray(ops)) return [400, { result: 'Failure', message: 'Body must be an array of operations' }];
     // a value real ESO chokes on with no reason given: the whole batch is refused with a 500, and nothing of it is written
     if (control.reject500 != null && ops.some(o => o && o.value === control.reject500)) return [500, { errorCode: 'OTHER', correlationId: randomUUID().replace(/-/g, '') }];
+    // a text longer than the field's own box holds: the same 500 (believed of real ESO, from the ECG notes of 2026-12-10)
+    if (ops.some(o => { const c = o && typeof o.value === 'string' && typeof o.address === 'string' ? FIELD_CONFIGS[o.address.replace(/\.\['[^']*'\]/g, '')] : null, n = c && c.constraints && c.constraints.length && c.constraints.length.max; return n && o.value.length > n; })) return [500, { errorCode: 'OTHER', correlationId: randomUUID().replace(/-/g, '') }];
     const mappings = [];
     const localMap = {};
     const rewrite = (s) => s.replace(/[0-9a-f-]{20,}/gi, k => localMap[k] || k);
@@ -306,7 +308,7 @@ export function createMockEso() {
     'vitals.vitalSigns.painScale': F('PAINSCALE', 'integer', 'Pain Scale'),
     'vitals.vitalSigns.cardiacMonitoring.ecgTypeId': F('ECGTYPEID', 'singleselect', 'Type', 'SL.ECGTYPE'),
     'vitals.vitalSigns.cardiacMonitoring.ecgRhythm': F('ECGRHYTHM', 'multiselect', 'Rhythm', 'SL.ECGRHYTHM'),
-    'vitals.vitalSigns.cardiacMonitoring.ecgNotes': F('ECGNOTES', 'string', 'Notes'),
+    'vitals.vitalSigns.cardiacMonitoring.ecgNotes': { ...F('ECGNOTES', 'string', 'Notes'), constraints: { length: { max: 255 } } },
     'vitals.vitalSigns.bloodPressure.bloodPressureMethodId': F('BLOODPRESSUREMETHODID', 'singleselect', 'Method', 'SL.BPMETHOD'),
     // a vital's Unable to obtain fields sit beside its groups, not under them, as on real ESO
     'vitals.vitalSigns.bloodPressurePertinentNegativeId': F('VITALSBLOODPRESSUREPERTINENTNEGATIVEID', 'pertinentNegative', 'UTO (Unable to Obtain)', 'SL.PNVITAL4'),

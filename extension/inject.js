@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.17.13';
+  const VERSION = '0.17.14';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1859,6 +1859,11 @@
   function templateOps(body, withItems) {
     const byScope = {};
     const push = (op) => { const sc = op.address.split('.')[0]; (byScope[sc] = byScope[sc] || []).push(op); };
+    // ESO's own boxes stop at the length its field list gives (the notes of a vital's ECG: 255 characters). A longer text
+    // sent from here was answered HTTP 500 with no reason (the monitor's reading as the ECG notes, 2026-12-10), so a text is
+    // cut to fit before it goes, at a whole word.
+    const maxLen = new Map(((S.catalog && S.catalog.fields) || []).filter(f => f && f.c && f.c.length && f.c.length.max > 0).map(f => [f.a, f.c.length.max]));
+    const fit = (a, v) => { const n = typeof v === 'string' ? maxLen.get(a) : 0; if (!n || v.length <= n) return v; const cut = v.slice(0, n), sp = cut.lastIndexOf(' '); return (sp > n * 0.6 ? cut.slice(0, sp) : cut).trim(); };
     for (const [a, f] of Object.entries(body.fields || {})) {
       if (!f || !f.r) continue;
       if (f.t === 'multiselect') {
@@ -1868,7 +1873,7 @@
         continue;
       }
       const v = templateValue(f.t, f.v); if (v === null) continue;
-      push({ verb: 'EDIT', address: a, fieldRef: f.r, value: v, dataType: f.t });
+      push({ verb: 'EDIT', address: a, fieldRef: f.r, value: fit(a, v), dataType: f.t });
     }
     // a field that only shows once another is answered (a refusal reason after the disposition) must follow it, as it would from the screen: plain edits first, in ESO's own field order, then the multi-pick adds
     const order = new Map(((S.catalog && S.catalog.fields) || []).map((f, i) => [f.a, i]));
@@ -1898,7 +1903,7 @@
         if (used.has(rel) || !f || !f.r) continue;
         if (f.t === 'multiselect') { for (const v of (Array.isArray(f.v) ? f.v : [f.v])) if (v !== null && v !== '') push({ verb: 'ADD', address: `${base}.${rel}.['${v}']`, fieldRef: f.r, value: v, dataType: 'multiselect' }); continue; }
         const v = templateValue(f.t, f.v); if (v === null) continue;
-        push({ verb: 'EDIT', address: `${base}.${rel}`, fieldRef: f.r, value: v, dataType: f.t });
+        push({ verb: 'EDIT', address: `${base}.${rel}`, fieldRef: f.r, value: fit(`${it.root}.${rel}`, v), dataType: f.t });
       }
       if (it.kind === 'assessment') {
         // the findings as the template carries them (the page side has already added Not Assessed on the areas ESO seeds), one ADD each, as ESO's own screen writes them

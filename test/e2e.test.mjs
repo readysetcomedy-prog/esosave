@@ -2034,6 +2034,16 @@ test('templates: ESO answers 500 with no reason for one thing in a tab: it is fo
     assert.equal(t.vitals.vitalSigns.length, 1, 'the entries went in, once');
     const run = await T.run(id);
     assert.ok((run.log || []).some(l => /ESO would not take Run Type \(incident\.response\.runTypeId; sent as EDIT singleselect: number 326\) on the incident tab: HTTP 500/.test(l.msg || l.text || JSON.stringify(l))), 'and the log says what was sent, to find it again');
+    // a text longer than ESO's own box holds (the ECG notes: 255) is cut to fit at a whole word before it goes, so ESO takes it
+    await T.control({ reject500: null }); dialogs.length = 0;
+    const long = Array.from({ length: 60 }, (_, i) => `reading${i}`).join(' '); assert.ok(long.length > 255);
+    await app(([i, note]) => window.postMessage({ __esosave: 'to-page', type: 'action', payload: { name: 'fillTemplate', recordId: i, tplName: 'Long note', tplId: null, items: true,
+      body: { fields: {}, items: [{ kind: 'vital', root: 'vitals.vitalSigns', r: 'VITALSIGN', t: 'collectionWithData', at: Date.now(), fields: { 'pulse.pulseRate': { r: 'PULSERATE', t: 'string', v: '77' }, 'cardiacMonitoring.ecgNotes': { r: 'ECGNOTES', t: 'string', v: note } } }] } } }, location.origin), [id, long]);
+    await waitFor(async () => (await tree()).vitals.vitalSigns.some(v => v.pulse && v.pulse.pulseRate === '77'), { label: 'the vital went in', timeout: 30000 });
+    await waitFor(async () => (await tree()).vitals.vitalSigns.some(v => v.cardiacMonitoring && v.cardiacMonitoring.ecgNotes), { label: 'with its notes', timeout: 30000 });
+    const kept = (await tree()).vitals.vitalSigns.find(v => v.pulse && v.pulse.pulseRate === '77').cardiacMonitoring.ecgNotes;
+    assert.ok(kept.length <= 255 && kept.length > 200 && long.startsWith(kept) && /reading\d+$/.test(kept) && long[kept.length] === ' ', `the notes were cut to fit, at a whole word (${kept.length})`);
+    assert.equal(dialogs.length, 0, 'and nothing was refused');
   } finally { T.page.off('dialog', onDialog); await T.control({ reject500: null }); }
 });
 
