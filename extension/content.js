@@ -3459,7 +3459,10 @@
   const camNative = () => /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Mac/i.test(navigator.platform || '') && navigator.maxTouchPoints > 1);
   let camFake = null, camStream = null, camWatch = null; // camFake: the tests' stand-in ('on' a camera, 'denied' one the browser will not give)
   if (!ON_ESO) addEventListener('message', (e) => { const d = e.data; if (e.source === window && d && typeof d === 'object' && '__esosaveCam' in d) camFake = d.__esosaveCam || null; });
-  async function camHas() { if (camFake) return true; try { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && (await navigator.mediaDevices.enumerateDevices()).some(d => d.kind === 'videoinput'); } catch (e) { return false; } }
+  const camNativeNow = () => camFake === 'native' ? true : camFake ? false : camNative();
+  // a long strip photographed whole is too small to read: said when Monitor Printout is picked (the owner, 2026-12-10)
+  const STRIP_TIP = 'For long strips, fold the strip into sections and take a separate picture of each section for best results.';
+  async function camHas() { if (camFake && camFake !== 'native') return true; try { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && (await navigator.mediaDevices.enumerateDevices()).some(d => d.kind === 'videoinput'); } catch (e) { return false; } }
   function camStop() { clearInterval(camWatch); camWatch = null; if (camStream) { try { camStream.getTracks().forEach(t => t.stop()); } catch (e) { /* gone already */ } camStream = null; } }
   async function camOpen() {
     if (camFake === 'denied') throw Object.assign(new Error('denied'), { name: 'NotAllowedError' });
@@ -3488,7 +3491,7 @@
     const qk = ed.quick, file = attFrom() === 'file', single = (DOC_TYPES.find(t => t[0] === type) || [])[1];
     // not a phone or a tablet: the picture is taken from the webcam where there is one (asked without waiting on a tablet, whose
     // own camera opens only straight from the tap)
-    if (!file && !noCam && (camFake || !camNative())) { camHas().then(has => { if (!ed || ed.quick !== qk) return; if (has) attWebcam(type, docId, replace); else attCapture(type, docId, replace, true); }); return; }
+    if (!file && !noCam && !camNativeNow()) { camHas().then(has => { if (!ed || ed.quick !== qk) return; if (has) attWebcam(type, docId, replace); else attCapture(type, docId, replace, true); }); return; }
     shadow.querySelectorAll('input[data-attinput]').forEach(x => x.remove());
     const inp = document.createElement('input'); inp.type = 'file'; inp.dataset.attinput = '1'; inp.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
     if (file) { inp.accept = docId ? 'image/*' : 'image/*,application/pdf,.pdf'; if (!single) inp.multiple = true; }
@@ -3725,11 +3728,12 @@
     if (qk.attMore && !s && !qk.cam) { const doc = docs.find(d => d.id === qk.attMore.docId), n = doc ? doc.n : 0;
       return `<h2>Monitor Printout · ${n} picture${n === 1 ? '' : 's'} so far</h2><div style="font-size:20px;font-weight:800;margin:14px 0 10px" data-attmore>Another monitor picture?</div>
         <div style="display:flex;gap:12px;flex-wrap:wrap;margin:0 0 12px"><button type="button" class="tb pri" data-att="moreyes" style="font-size:18px;padding:16px 28px">Yes, take another</button><button type="button" class="tb sec" data-att="moreno" style="font-size:18px;padding:16px 28px">No, that is all</button></div>
-        <div class="muted">They go on the run as one attachment${featureOn('aiPaper') ? ', and are read together once you say that is all' : ''}.</div>`; }
+        <div class="muted">They go on the run as one attachment${featureOn('aiPaper') ? ', and are read together once you say that is all' : ''}.</div>
+        <div data-atttip style="margin-top:12px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;font-size:15px;color:#1e3a8a">${esc(STRIP_TIP)}</div>`; }
     if (qk.cam && !s) { const cam = qk.cam, doc = cam.docId ? docs.find(d => d.id === cam.docId) : null, title = `${esc(cam.type)}${doc ? ` · page ${doc.n + 1}` : ''}`;
       return cam.error ? `<h2>${title}</h2><div data-camerr style="color:#b91c1c;font-weight:600;margin:6px 0">${esc(cam.error)}</div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0"><button type="button" class="tb pri" data-cam="again">Try the camera again</button><button type="button" class="tb sec" data-cam="file">Choose a file instead</button><button type="button" class="tb sec" data-cam="cancel">Cancel</button></div>`
-        : `<h2>${title}: take the picture</h2><div class="muted">Hold the whole page up to the camera, flat and in focus (a darker surface behind the paper helps). The first time, the browser asks to use the camera: allow it.</div>
+        : `<h2>${title}: take the picture</h2>${cam.type === 'Monitor Printout' ? `<div data-atttip style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;font-size:15px;color:#1e3a8a;margin:0 0 8px"><b>${esc(STRIP_TIP)}</b></div>` : ''}<div class="muted">Hold the whole page up to the camera, flat and in focus (a darker surface behind the paper helps). The first time, the browser asks to use the camera: allow it.</div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0"><button type="button" class="tb pri" data-cam="snap">📷 Take the picture</button><button type="button" class="tb sec" data-cam="file">Choose a file instead</button><button type="button" class="tb sec" data-cam="cancel">Cancel</button></div>
         <video data-camview autoplay playsinline muted style="display:block;max-width:100%;max-height:62vh;border:1px solid #cbd5e1;border-radius:8px;background:#0f172a"></video>`; }
     if (s) {
@@ -3756,7 +3760,7 @@
     const eso = run && Array.isArray(run.attachments) ? run.attachments.length : null;
     const from = attFrom();
     return `<h2>Attachments</h2><div class="muted">${from === 'file' ? 'Tap what the paperwork is and pick the file: pictures or a PDF, kept as they are.' : 'Tap what the paperwork is and the camera opens. Each page is straightened.'} They are kept on this device and go onto the run with <b>Send to ESO</b>, named for what they are.</div>
-      <div class="qq" data-atttypes style="margin:12px 0"><div class="qa" style="margin-bottom:12px"><button type="button" class="bub ${from === 'camera' ? 'on' : ''}" data-attfrom="camera" ${small}>📷 Take a photo</button><button type="button" class="bub ${from === 'file' ? 'on' : ''}" data-attfrom="file" ${small}>📁 From a file</button></div><div class="qt">What is this paperwork?</div><div class="qa">${DOC_TYPES.map(([t]) => `<button type="button" class="bub ${ask === t ? 'on' : ''}" data-atttype="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+      <div class="qq" data-atttypes style="margin:12px 0"><div class="qa" style="margin-bottom:12px"><button type="button" class="bub ${from === 'camera' ? 'on' : ''}" data-attfrom="camera" ${small}>📷 Take a photo</button><button type="button" class="bub ${from === 'file' ? 'on' : ''}" data-attfrom="file" ${small}>📁 From a file</button></div><div class="qt">What is this paperwork?</div><div class="qa">${DOC_TYPES.map(([t]) => `<button type="button" class="bub ${ask === t ? 'on' : ''}" data-atttype="${esc(t)}">${esc(t)}</button>`).join('')}</div>${qk.attTip ? `<div data-atttip style="margin-top:10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 14px;font-size:16px;color:#1e3a8a"><b>Monitor Printout.</b> ${esc(STRIP_TIP)}${attFrom() !== 'file' && camNativeNow() ? '<div style="margin-top:10px"><button type="button" class="tb pri" data-att="tipok" style="font-size:17px;padding:12px 22px">OK, open the camera</button></div>' : ''}</div>` : ''}
         ${ask ? `<div style="margin-top:10px"><b>This run already has a ${esc(ask)}.</b><div class="qa" style="margin-top:8px"><button type="button" class="bub" data-attask="replace">Replace it</button><button type="button" class="bub" data-attask="keep">Keep both</button><button type="button" class="bub more" data-attask="cancel">Cancel</button></div></div>` : ''}</div>
       ${fs}${aiDocsUi()}
       ${docs.length ? docs.map(row).join('') : '<div class="muted" style="margin:10px 0">Nothing attached from this form yet.</div>'}
@@ -3803,7 +3807,11 @@
       const type = b.dataset.atttype, single = (DOC_TYPES.find(t => t[0] === type) || [])[1], run = currentRun();
       const has = single && (attOf(qk.recordId).some(d => d.type === type) || (run && (run.attachments || []).some(a => a.description === docLabel(run, type))));
       if (has) { qk.attAsk = qk.attAsk === type ? null : type; renderEditor(); return; }
-      qk.attAsk = null; attCapture(type, null, null);
+      qk.attAsk = null;
+      // a monitor's printout: how to photograph a long strip is said first. On a tablet its own camera covers the screen, so it is
+      // acknowledged before the camera opens; on a computer it drops down under the buttons (and is on the webcam's page).
+      if (type === 'Monitor Printout') { qk.attTip = true; renderEditor(); if (attFrom() !== 'file' && camNativeNow()) return; } else if (qk.attTip) { qk.attTip = false; renderEditor(); }
+      attCapture(type, null, null);
     }));
     W.querySelectorAll('[data-attask]').forEach(b => b.addEventListener('click', () => {
       const how = b.dataset.attask, type = qk.attAsk; if (!type) return;
@@ -3816,6 +3824,7 @@
       const act = b.dataset.att, s = qk.shot;
       if (act === 'fsyes') { attFacesheetApply(); return; }
       if (act === 'fsno') { qk.fs = null; renderEditor(); return; }
+      if (act === 'tipok') { attCapture('Monitor Printout', null, null); return; }
       if (act === 'moreyes') { const m = qk.attMore; if (m) attCapture('Monitor Printout', m.docId, null); return; }
       if (act === 'moreno') { attMoreDone(); renderEditor(); return; }
       if (!s) return;
@@ -7686,7 +7695,7 @@
         if (on) { if (aiMic) { try { aiMic.rec.stop(); } catch (e) { /* stopped */ } aiMic = null; } await quickNarSave(true); qk.view = 'form'; renderEditor(); toSec(qk.step); }
         else { if (!quickNar || quickNar.recordId !== qk.recordId) await quickNarLoad(qk.recordId); qk.view = 'notes'; renderEditor(); toSec(qk.step); } }
       else if (act === 'feed') { quickCloseItem(true); const on = qk.view === 'feed' && !qk.attView; qk.attView = false; qk.shot = null; qk.cam = null; qk.pick = false; qk.testPick = false; qk.view = on ? 'form' : 'feed'; renderEditor(); if (on) toSec(qk.step); }
-      else if (act === 'unatt') { attMoreDone(); qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; renderEditor(); }
+      else if (act === 'unatt') { attMoreDone(); qk.attTip = false; qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; renderEditor(); }
       else if (act === 'send') { quickCloseItem(true); attMoreDone(); quickSend(); }
       else if (act === 'astpl') {
         quickCloseItem(true);

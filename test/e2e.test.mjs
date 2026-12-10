@@ -3577,6 +3577,17 @@ test('Quick PCR: the camera is in the form. A page is photographed, straightened
   await waitFor(() => twHas('.bub.on[data-attfrom=file]'), { label: 'a file instead' });
   await cam(null); await sleep(150);
   await twClick('[data-attfrom=camera]'); await waitFor(() => twHas('.bub.on[data-attfrom=camera]'), { label: 'the camera chosen again' });
+  // ---- a monitor's printout: how to photograph a long strip is said when it is picked. On a tablet (its own camera covers the
+  // screen) it is acknowledged before the camera opens; on a computer it drops down under the buttons and the picker opens
+  await cam('native'); await sleep(150);
+  await twClick('[data-atttype="Monitor Printout"]');
+  await waitFor(() => twHas('[data-atttip] [data-att=tipok]'), { label: 'the tip, to acknowledge' });
+  assert.match(await tw('[data-atttip]'), /^Monitor Printout\. For long strips, fold the strip into sections and take a separate picture of each section for best results\.OK, open the camera$/);
+  { const [chooser] = await Promise.all([T.page.waitForEvent('filechooser'), twClick('[data-att=tipok]')]); await chooser.setFiles([]); }
+  await cam(null); await sleep(150);
+  { const [chooser] = await Promise.all([T.page.waitForEvent('filechooser'), twClick('[data-atttype="Monitor Printout"]')]); await chooser.setFiles([]); }
+  assert.ok(await twHas('[data-atttip]') && !(await twHas('[data-atttip] [data-att=tipok]')), 'on a computer the tip drops down and nothing waits on it');
+  assert.equal((await docs()).length, 1, 'nothing kept by any of that');
   await waitFor(() => twHas('[data-attthumb] canvas'), { label: 'its small picture' });
   assert.equal((await list()).length, 1, 'nothing goes to ESO before Send');
   // a second page: the paper fills the picture, so the whole photo is kept as it is; the corners can be set by hand

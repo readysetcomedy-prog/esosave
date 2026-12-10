@@ -495,6 +495,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.17.9: the long-strip tip when Monitor Printout is picked** (the owner, 2026-12-10):
+  `STRIP_TIP`, "For long strips, fold the strip into sections and take a separate picture of
+  each section for best results." On a phone or tablet taking a photo (`camNativeNow`), it
+  shows with "OK, open the camera" and the camera opens only after that tap (its own camera
+  covers the screen, so it has to be read first). On a computer it drops down under the
+  buttons and nothing waits on it (it is also on the webcam's page). It is on the "Another
+  monitor picture?" page as well. The tests say `__esosaveCam: 'native'` to be a tablet.
 - **0.17.8: "Use" on a vital that lacks things** (the owner, 2026-12-10: vitals read off a
   monitor have their numbers and little else, and each had to be opened and redone). In the
   feed, under "ESO expects more in this vital", `Use:` lists the call's other vitals that
