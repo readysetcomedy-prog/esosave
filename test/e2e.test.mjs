@@ -2773,10 +2773,10 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.ok(!(await twHas('.stepnav [data-qnav]')), 'no Next and Back: it is one page');
   assert.match(await tw('.pages [data-step="0"]'), /^Dispatched → On Scene14:02/, 'a part\'s button carries its time');
   { const at = (n) => shEval((k) => { const r = document.getElementById('esosave-host').shadowRoot, b = r.querySelector('.tplwin .body'), sec = b.querySelector(`[data-sec="${k}"]`); b.scrollTop = k ? b.scrollTop + sec.getBoundingClientRect().top - b.getBoundingClientRect().top : 0; b.dispatchEvent(new Event('scroll')); }, n);
-    const on = () => shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; return [(r.querySelector('.tplwin .pages [data-step].on') || { dataset: {} }).dataset.step, (r.querySelector('.tplwin [data-qnow] .qnowname') || {}).textContent]; });
-    assert.deepEqual(await on(), ['0', 'Dispatched → On Scene']);
-    await at(1); await waitFor(async () => (await on()).join() === '1,On Scene → Transport', { label: 'scrolled to the next part: the top follows' });
-    assert.match(await tw('[data-qnow] [data-qtimes]'), /On scene14:11.*Left scene14:29/);
+    const on = () => shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; return [(r.querySelector('.tplwin .pages [data-step].on') || { dataset: {} }).dataset.step, (r.querySelector('.tplwin [data-qnow] [data-qtimes]') || {}).textContent || '']; });
+    assert.ok((await on())[0] === '0' && /Dispatched14:02.*On scene14:11/.test((await on())[1]), 'the times of the part the page is at, beside Pull CAD');
+    assert.ok(!(await twHas('[data-qnow] .qnowname')), 'the times only: the part\'s name is on its button and its heading already');
+    await at(1); await waitFor(async () => (await on())[0] === '1' && /On scene14:11.*Left scene14:29/.test((await on())[1]), { label: 'scrolled to the next part: the top follows' });
     await at(0); await waitFor(async () => (await on())[0] === '0', { label: 'and back' }); }
   // Red: how many things on the form are still red, and a tap to the next one
   { const reds = await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .body .qq.need').length);

@@ -6041,7 +6041,8 @@
   }
   // the part of the call the page is at, with its two times, beside Pull CAD at the top (the owner, 2026-12-10: there as well as
   // on each part's own heading); it follows the page as it is scrolled
-  function quickNow(pi) { const ph = QPCR[pi]; return ph && quickShown(ph) ? `<span class="qnowname">${esc(ph.n)}</span>${quickTimes(pi, true)}` : ''; }
+  // (only the two times, each under its own label: the part's name beside them said the same thing twice, the owner, 2026-12-10)
+  function quickNow(pi) { const ph = QPCR[pi]; return ph && quickShown(ph) ? quickTimes(pi, true) : ''; }
   function quickCadHint() {
     const T = (currentRun() || {}).times || {}, at = (re) => { const k = Object.keys(T).find(x => re.test(x) && T[x]); return k ? T[k] : ''; };
     const missing = QPCR.some((ph, pi) => ph.times && quickShown(ph) && ph.times.some(([, re]) => !at(re)));
