@@ -3525,9 +3525,16 @@
     const doc = await attPut(s.type, s.docId, s.replace, [jpeg]);
     if (doc.n === 1) attThumbs.set(doc.id, thumbOf(s.out));
     qk.shot = null;
+    // a monitor's printouts are photographed one after another (the owner, 2026-12-10): after each, "Another monitor picture?".
+    // They are the pages of one attachment, and it is read once, when the answer is No (the reader takes eight pages).
+    if (s.type === 'Monitor Printout' && doc.n < MONITOR_PICS) { qk.attMore = { docId: doc.id }; renderEditor(); return; }
+    qk.attMore = null;
     renderEditor();
     if (featureOn('aiPaper')) aiReadDoc(doc); else if (s.type === 'Facesheet') attReadFacesheet(jpeg);
   }
+  const MONITOR_PICS = 8;
+  // the pictures of a monitor's printouts are all taken (No, or the page was left): now it is read, once
+  function attMoreDone() { const qk = ed && ed.quick, m = qk && qk.attMore; if (!m) return; qk.attMore = null; const doc = attOf(qk.recordId).find(d => d.id === m.docId); if (doc && featureOn('aiPaper')) aiReadDoc(doc); }
   // files: the pictures become the pages of one document, as they are (nothing is straightened and nothing is asked); a PDF is
   // a document by itself and goes to ESO as the file it is, under its own name
   async function attFiles(type, docId, replace, files) {
@@ -3712,6 +3719,10 @@
   // the Attachments page of the Quick PCR: what is this paperwork, the camera, and what is here already
   function quickAttView() {
     const qk = ed.quick, run = currentRun(), docs = attOf(qk.recordId), s = qk.shot;
+    if (qk.attMore && !s && !qk.cam) { const doc = docs.find(d => d.id === qk.attMore.docId), n = doc ? doc.n : 0;
+      return `<h2>Monitor Printout · ${n} picture${n === 1 ? '' : 's'} so far</h2><div style="font-size:20px;font-weight:800;margin:14px 0 10px" data-attmore>Another monitor picture?</div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;margin:0 0 12px"><button type="button" class="tb pri" data-att="moreyes" style="font-size:18px;padding:16px 28px">Yes, take another</button><button type="button" class="tb sec" data-att="moreno" style="font-size:18px;padding:16px 28px">No, that is all</button></div>
+        <div class="muted">They go on the run as one attachment${featureOn('aiPaper') ? ', and are read together once you say that is all' : ''}.</div>`; }
     if (qk.cam && !s) { const cam = qk.cam, doc = cam.docId ? docs.find(d => d.id === cam.docId) : null, title = `${esc(cam.type)}${doc ? ` · page ${doc.n + 1}` : ''}`;
       return cam.error ? `<h2>${title}</h2><div data-camerr style="color:#b91c1c;font-weight:600;margin:6px 0">${esc(cam.error)}</div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0"><button type="button" class="tb pri" data-cam="again">Try the camera again</button><button type="button" class="tb sec" data-cam="file">Choose a file instead</button><button type="button" class="tb sec" data-cam="cancel">Cancel</button></div>`
@@ -3802,6 +3813,8 @@
       const act = b.dataset.att, s = qk.shot;
       if (act === 'fsyes') { attFacesheetApply(); return; }
       if (act === 'fsno') { qk.fs = null; renderEditor(); return; }
+      if (act === 'moreyes') { const m = qk.attMore; if (m) attCapture('Monitor Printout', m.docId, null); return; }
+      if (act === 'moreno') { attMoreDone(); renderEditor(); return; }
       if (!s) return;
       if (act === 'keep') attKeep();
       else if (act === 'retake') attCapture(s.type, s.docId, s.replace);
@@ -6280,6 +6293,7 @@
   const aiState = () => { const qk = ed.quick; if (!qk.ai) qk.ai = aiNew(); if (!qk.ai.ans) qk.ai.ans = {}; return qk.ai; };
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
+  // ---- (0.17.3: a monitor's printouts are photographed one after another and read once. See `attKeep`, `attMoreDone`.)
   // ---- (0.17.0: the Quick PCR is one page, with a feed of the vitals, assessments and treatments. See `quickFeed`, `quickContent`.)
   // ---- (0.16.8: a 12-lead off a printout always goes in.)
   // ---- (0.16.7: a printout's line becomes vitals only with a blood pressure; a 500 from ESO is narrowed down. See `aiReadDoc`, inject's `saveOpsIsolating`.)
@@ -7354,7 +7368,7 @@
     const qk = ed.quick;
     // to a part of the call: the page is scrolled to its heading (from the feed or the attachments, back to the form first)
     const toSec = (i) => { const b = tplWin.querySelector('.body'), sec = b && b.querySelector(`[data-sec="${i}"]`); if (b) b.scrollTop = sec ? Math.max(0, b.scrollTop + sec.getBoundingClientRect().top - b.getBoundingClientRect().top - 6) : 0; };
-    const goto = (i) => { micStop(); qk.step = i; if (qk.view !== 'notes') qk.view = 'form'; qk.pick = false; qk.testPick = false; qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; qk.modal = null; qk.more = null; renderEditor(); toSec(i); };
+    const goto = (i) => { micStop(); attMoreDone(); qk.step = i; if (qk.view !== 'notes') qk.view = 'form'; qk.pick = false; qk.testPick = false; qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; qk.modal = null; qk.more = null; renderEditor(); toSec(i); };
     // the buttons at the top follow the page as it is scrolled
     { const b = W.querySelector('.body'); if (b && b.querySelector('[data-sec]')) b.addEventListener('scroll', () => { if (!ed || ed.quick !== qk) return; const top = b.getBoundingClientRect().top; let cur = null;
         b.querySelectorAll('[data-sec]').forEach(sec => { if (sec.getBoundingClientRect().top - top <= 70) cur = Number(sec.dataset.sec); });
@@ -7641,8 +7655,8 @@
         if (on) { if (aiMic) { try { aiMic.rec.stop(); } catch (e) { /* stopped */ } aiMic = null; } await quickNarSave(true); qk.view = 'form'; renderEditor(); toSec(qk.step); }
         else { if (!quickNar || quickNar.recordId !== qk.recordId) await quickNarLoad(qk.recordId); qk.view = 'notes'; renderEditor(); toSec(qk.step); } }
       else if (act === 'feed') { quickCloseItem(true); const on = qk.view === 'feed' && !qk.attView; qk.attView = false; qk.shot = null; qk.cam = null; qk.pick = false; qk.testPick = false; qk.view = on ? 'form' : 'feed'; renderEditor(); if (on) toSec(qk.step); }
-      else if (act === 'unatt') { qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; renderEditor(); }
-      else if (act === 'send') { quickCloseItem(true); quickSend(); }
+      else if (act === 'unatt') { attMoreDone(); qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; renderEditor(); }
+      else if (act === 'send') { quickCloseItem(true); attMoreDone(); quickSend(); }
       else if (act === 'astpl') {
         quickCloseItem(true);
         const items = ed.items.filter(it => !quickEmpty(it)).map(it => { const { _open, _cat, sent, src, ph, at, alert, ui, ...rest } = it; return rest; });

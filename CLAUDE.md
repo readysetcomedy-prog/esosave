@@ -495,6 +495,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.17.3: a monitor's printouts are photographed one after another and read once** (the
+  owner, 2026-12-10: "this should be a quick process"). After a monitor picture is kept,
+  `attKeep` asks "Another monitor picture?" (`qk.attMore = { docId }`): Yes takes the next
+  as a page of the same attachment, No reads it, once (`attMoreDone`, also on leaving the
+  page, going to a part of the form, or Send). Up to eight pictures, which is what the
+  reader takes. Files were already this way: several picked at once are the pages of one
+  attachment, read once (`attFiles`; Monitor Printout is not a one-per-run kind).
 - **0.17.2: a facesheet's race or ethnicity printed as a code is matched to ESO's own** (the
   owner's facesheet, 2026-12-10: race "W" was reported as "not one of ESO's"). `raceOf` in
   `facesheet.js`: the words first, then the registration codes (`RACE_CODES`: W/WHT/CAU,

@@ -4515,6 +4515,21 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
   await waitFor(async () => !(await titles()).includes('Facesheet') && !(await kinds()).includes('Facesheet'), { label: 'the facesheet\'s report went with it' });
   assert.ok((await titles()).includes('Physician Certification') && (await titles()).includes('Monitor Printout'), 'the others stay');
   assert.equal((await draft()).ans.pLast, 'DOE', 'what it put on the form stays: it is the medic\'s to change');
+  // ---- a monitor's printouts by camera: one picture after another ("Another monitor picture?"), one attachment, read once at the end
+  { const strips = async () => (await calls()).filter(c => c.phase === 'read' && c.kind === 'strip'), n0 = (await strips()).length, docs0 = (((await T.storage()).qpcrAtt || {})[id] || []).length;
+    const snap = async (sel) => { const [chooser] = await Promise.all([T.page.waitForEvent('filechooser'), twClick(sel)]); await chooser.setFiles([{ name: 'photo.png', mimeType: 'image/png', buffer: png }]); await waitFor(() => twHas('[data-att=keep]'), { label: 'the picture, to keep' }); await twClick('[data-att=keep]'); };
+    await twClick('[data-attfrom=camera]'); await waitFor(() => twHas('.bub.on[data-attfrom=camera]'), { label: 'the camera' });
+    await snap('[data-atttype="Monitor Printout"]');
+    await waitFor(async () => (await tw('[data-attmore]')) === 'Another monitor picture?', { label: 'asked for another' });
+    assert.match(await tw('.body h2'), /^Monitor Printout · 1 picture so far$/);
+    assert.equal((await strips()).length, n0, 'not read yet');
+    await snap('[data-att=moreyes]');
+    await waitFor(async () => /2 pictures so far/.test((await tw('.body h2')) || ''), { label: 'the second, and asked again' });
+    await twClick('[data-att=moreno]');
+    await waitFor(async () => (await strips()).length === n0 + 1, { label: 'read now, once' });
+    assert.equal((await strips())[n0].pages.length, 2, 'both pictures, together');
+    const all = ((await T.storage()).qpcrAtt || {})[id] || [];
+    assert.ok(all.length === docs0 + 1 && all[all.length - 1].n === 2 && all[all.length - 1].type === 'Monitor Printout', 'one attachment of two pages'); }
 });
 
 test('the paperwork reader has a switch of its own: with it off (and the AI check and narrative on) nothing is read when it is attached and nothing is put on the form; the papers are read only when a narrative is being made, for what they say', async () => {
