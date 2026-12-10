@@ -6050,7 +6050,8 @@
   const quickNarOpen = () => quickNar ? quickNarParts().filter(([p]) => !aiNoteDone(quickNar.notes[p], p)).length : null;
   function quickNarButton() {
     const qk = ed.quick, on = qk.view === 'notes' && !qk.attView && !qk.pick && !qk.testPick, open = quickNarOpen();
-    return `<button type="button" data-qact="notes" class="view ${on ? 'on' : ''}" title="${on ? 'Back to the form' : 'What happened in each part of the call, for the AI narrative. Only needed if you mean to use the AI narrative.'}">${on ? 'Form' : 'Narrative Data'}${!on && open === 0 ? '<span class="cnt" style="background:#86efac">✓</span>' : ''}</button>`;
+    // red until every part has its note (the owner, 2026-12-10); a tick once they all do
+    return `<button type="button" data-qact="notes" class="view ${on ? 'on' : ''} ${!on && open !== 0 ? 'need' : ''}" title="${on ? 'Back to the form' : 'What happened in each part of the call, for the AI narrative. Only needed if you mean to use the AI narrative.'}">${on ? 'Form' : 'Narrative Data'}${!on && open === 0 ? '<span class="cnt" style="background:#86efac">✓</span>' : !on && open ? `<span class="cnt" style="background:#fecaca">${open}</span>` : ''}</button>`;
   }
   function quickNotes() {
     if (!quickNar || quickNar.recordId !== ed.quick.recordId) return '<div class="muted">Opening your notes…</div>';
@@ -6116,10 +6117,21 @@
     const list = quickFeedList();
     const where = (it) => { if (it.at) { const r = whenRowOf(rows.filter(x => x.ms !== null), it.at); return r ? `${r.label.replace(/\?$/, '')} · ${Math.max(0, Math.round((it.at - r.ms) / 60000))} min after ${r.from}` : ''; }
       if (it.when) { const r = rows.find(x => x.k === it.when.k); return r ? `${r.label.replace(/\?$/, '')} · ${it.when.m} min after ${r.from} (its time goes in once that time is on the run)` : ''; } return 'no time yet'; };
-    const card = ({ it, i }) => { const lacks = !it.sent && it.kind === 'vital' && vitalNeeds(it).length, title = it.kind === 'vital' ? '' : itemTitle(it);
+    // What a vital still lacks is said by name, in red, where the rest of it is: "Respirations __" (the owner, 2026-12-10: no more
+    // opening it and scrolling for the one thing). A tap on a red one puts the number pad (or, for a pick, its choices) at the top
+    // of the card; the number is punched, it turns into an ordinary line, done.
+    const MISS = { 'respiration.respirationRate': 'Respirations', 'bloodPressure.bloodPressureSystolic': 'Systolic', 'bloodPressure.bloodPressureDiastolic': 'Diastolic', 'bloodPressure.bloodPressureMethodId': 'Blood pressure method', avpuId: 'AVPU' };
+    const card = ({ it, i }) => { const needs = !it.sent && it.kind === 'vital' ? vitalNeeds(it) : [], lacks = needs.length, title = it.kind === 'vital' ? '' : itemTitle(it);
+      const M = it.kind === 'vital' ? memberFields(it.root) : [], missName = (rel) => MISS[rel] || (M.find(m => m.rel === rel) || {}).n || rel;
+      const pad = qk.feedPad && qk.feedPad.i === i && !it.sent ? qk.feedPad : null, pm = pad ? M.find(m => m.rel === pad.rel) : null, cur = !pm ? '' : pm.l ? (it.fields[pm.rel] ? it.fields[pm.rel].v : '') : String(pad.v || ''); // a number is held on the pad until Done
+      const padHtml = !pm ? '' : `<div data-feedpad="${esc(pm.rel)}" style="border:2px solid #1d4ed8;background:#eff6ff;border-radius:12px;padding:10px 12px;margin:8px 0 0">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:17px">${esc(missName(pm.rel))}</b>${pm.l ? '' : `<b data-feedval style="font-size:24px;min-width:56px;text-align:center;border-bottom:3px solid #1d4ed8;color:#1d4ed8">${esc(String(cur)) || '&nbsp;'}</b>`}<span style="flex:1"></span><button type="button" class="tb ${pm.l || cur ? 'pri' : 'sec'}" data-feedkey="done" data-fi="${i}" style="${pm.l || cur ? '' : 'opacity:.5'}"${pm.l || cur ? ' data-feedlit="1"' : ''}>✓ Done</button></div>
+          ${pm.l ? `<div class="qa" style="display:flex;flex-wrap:wrap;gap:8px">${listOf(pm.l).filter(e => !e.off).map(e => `<button type="button" class="bub ${String(cur) === String(e.id) ? 'on' : ''}" data-feedopt="${esc(e.id)}" data-fi="${i}">${esc(String(e.n).trim())}</button>`).join('')}</div>`
+            : `<div class="npad">${'1234567890'.split('').map(x => `<button type="button" data-feedkey="${x}" data-fi="${i}">${x}</button>`).join('')}<button type="button" class="fn" data-feedkey="back" data-fi="${i}" title="Delete the last digit">←</button><button type="button" class="fn" data-feedkey="clear" data-fi="${i}" title="Clear">C</button></div>`}</div>`;
+      const missHtml = needs.map(rel => `<button type="button" data-feedmiss="${esc(rel)}" data-fi="${i}" title="Still missing: tap to put it in here" style="border:2px solid #dc2626;background:${pad && pad.rel === rel ? '#fee2e2' : '#fef2f2'};color:#b91c1c;border-radius:10px;padding:5px 12px;font:inherit;font-weight:800;cursor:pointer">${esc(missName(rel))} ${pad && pad.rel === rel && !pm.l && pad.v ? esc(String(pad.v)) : '__'}</button>`).join('');
       return `<div class="feed ${it.kind}${lacks ? ' lacks' : ''}" data-feeditem="${i}"><div class="fhead"><span class="fkind ${it.kind}">${FEED_NAME[it.kind]}${it.kind === 'vital' ? ' ' + quickVitalNo(it) : ''}</span><b>${it.at ? esc(hhmm(it.at)) : '--:--'}</b>${title ? `<span style="font-weight:700">${esc(title)}</span>` : ''}<span class="muted" data-feedwhere>${esc(where(it))}</span>${it.sent ? '<span class="muted" style="font-weight:700">· sent</span>' : ''}<span style="flex:1"></span>
-        <button type="button" class="bub" data-copyitem="${i}" ${small} title="A new one like this, without its time or the numbers read off the patient">⧉ Copy</button><button type="button" class="bub" data-openitem="${i}" ${small}>${it.sent ? 'Look' : 'Open'}</button></div>
-        <div class="fbody">${quickBreakdown(it).map(([n, v]) => `<span><span class="muted">${esc(n)}</span> <b>${esc(v)}</b></span>`).join('') || '<span class="muted">nothing entered</span>'}</div>${lacks ? '<div style="color:#b91c1c;font-weight:700;margin-top:6px">ESO expects more in this vital: open it, what is missing is outlined in red.</div>' : ''}${lacks ? (() => { const from = ed.items.map((x, n) => ({ x, n })).filter(({ x }) => x.kind === 'vital' && !quickEmpty(x) && quickVitalGives(it, x).length);
+        <button type="button" class="bub" data-copyitem="${i}" ${small} title="A new one like this, without its time or the numbers read off the patient">⧉ Copy</button><button type="button" class="bub" data-openitem="${i}" ${small}>${it.sent ? 'Look' : 'Open'}</button></div>${padHtml}
+        <div class="fbody" style="align-items:center">${quickBreakdown(it).map(([n, v]) => `<span><span class="muted">${esc(n)}</span> <b>${esc(v)}</b></span>`).join('') || (missHtml ? '' : '<span class="muted">nothing entered</span>')}${missHtml}</div>${lacks ? '<div style="color:#b91c1c;font-weight:700;margin-top:6px" data-feedlacks>ESO expects more in this vital: tap a red one to put it in here.</div>' : ''}${lacks ? (() => { const from = ed.items.map((x, n) => ({ x, n })).filter(({ x }) => x.kind === 'vital' && !quickEmpty(x) && quickVitalGives(it, x).length);
           return from.length ? `<div data-usebox style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><b title="Take the rest from another vital: how each thing was taken and what was observed, never its numbers">Use:</b>${from.map(({ x, n }) => `<button type="button" class="bub" data-usevital="${n}" data-useto="${i}" ${small}>${esc(quickName(x))}${x.at ? ' · ' + esc(hhmm(x.at)) : ''}</button>`).join('')}</div>` : ''; })() : ''}</div>`; };
     return `<h2>Vitals, assessments and treatments</h2><div class="muted">Add one, then pick when it was done. They stack here in the order of their times. Copy starts a new one like it, without the time or the numbers.</div>
       <div class="qa feedadd" style="margin:12px 0;display:flex;gap:10px;flex-wrap:wrap" data-feedadd>${quickFeedRoots().map(r => `<button type="button" data-qadd="${esc(r)}">＋ ${FEED_NAME[catalog.items[r]]}</button>`).join('')}</div>
@@ -6335,6 +6347,7 @@
   const aiAnswers = (ai) => (ai.qs || []).map(q => { const x = ai.ans[q.id] || {}, said = (x.applied ? [`Corrected on the PCR: ${x.applied}`] : (x.p || [])).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
     return { question: q.question, answer: !aiDone(q, x) ? '' : x.ack ? (said ? `ACKNOWLEDGED BY THE CREW: ${said}` : 'ACKNOWLEDGED BY THE CREW, NOTHING TO ADD') : said }; }).filter(x => x.answer);
   // ---- (0.17.10: a person can take a default narrative button away for themselves and bring it back. See `offBubs`.)
+  // ---- (0.17.12: what a vital lacks is named in red on its card and put in there. See `quickFeed`.)
   // ---- (0.17.8: Use, on a vital that lacks things in the feed: the rest from another vital. See `quickVitalGives`.)
   // ---- (0.17.5: an alert's own details drop in under its time on the form; a provider is said by name in the feed.)
   // ---- (0.17.3: a monitor's printouts are photographed one after another and read once. See `attKeep`, `attMoreDone`.)
@@ -7601,6 +7614,17 @@
     quickPaint(W);
     // what is typed counts as it is typed, and stops counting when it is erased
     if (!W._paint) { W._paint = true; for (const ev of ['input', 'change']) W.addEventListener(ev, () => setTimeout(() => { if (ed && ed.quick && tplWin === W) quickPaint(W); }, 0), true); }
+    // what a vital lacks, put in on its card in the feed: a number by the pad, a pick by its choices
+    W.querySelectorAll('[data-feedmiss]').forEach(b => b.addEventListener('click', () => { const i = Number(b.dataset.fi), same = qk.feedPad && qk.feedPad.i === i && qk.feedPad.rel === b.dataset.feedmiss; qk.feedPad = same ? null : { i, rel: b.dataset.feedmiss, v: '' }; renderEditor(); }));
+    W.querySelectorAll('[data-feedkey]').forEach(b => b.addEventListener('click', () => { const p = qk.feedPad, it = p && ed.items[p.i]; if (!it || it.sent) return; const k = b.dataset.feedkey;
+      const m = memberFields(it.root).find(x => x.rel === p.rel); if (!m) return;
+      // the number stays on the pad, and its box stays red, until Done: Done puts it on the vital and takes the keys away
+      if (k === 'done') { if (!m.l && p.v) it.fields[m.rel] = { r: m.r, t: m.t, v: String(p.v) }; qk.feedPad = null; renderEditor(); return; }
+      const lim = quickLimit(m), was = String(p.v || ''), next = k === 'clear' ? '' : k === 'back' ? was.slice(0, -1) : was + k;
+      if (next !== '' && (next.length > 3 || !limitOk(next, lim.max, lim.re))) return; // no further than ESO takes
+      p.v = next; renderEditor(); }));
+    W.querySelectorAll('[data-feedopt]').forEach(b => b.addEventListener('click', () => { const p = qk.feedPad, it = p && ed.items[p.i]; if (!it || it.sent) return; const m = memberFields(it.root).find(x => x.rel === p.rel), e = m && m.l ? listOf(m.l).find(x => String(x.id) === b.dataset.feedopt) : null; if (!e) return;
+      it.fields[m.rel] = { r: m.r, t: m.t, v: e.id, l: m.l }; const left = vitalNeeds(it); qk.feedPad = left.length ? { i: p.i, rel: left[0] } : null; renderEditor(); })); // on to the next thing it lacks
     W.querySelectorAll('[data-usevital]').forEach(b => b.addEventListener('click', () => { const T = ed.items[Number(b.dataset.useto)], S = ed.items[Number(b.dataset.usevital)]; for (const k of quickVitalGives(T, S)) T.fields[k] = JSON.parse(JSON.stringify(S.fields[k])); renderEditor(); }));
     W.querySelectorAll('[data-copyitem]').forEach(b => b.addEventListener('click', () => { const src = ed.items[Number(b.dataset.copyitem)]; if (src) quickNewItem(src.root, src); renderEditor(); }));
     W.querySelectorAll('[data-newitem]').forEach(b => b.addEventListener('click', () => { quickNewItem(qk.modal.choose); renderEditor(); }));
@@ -7757,6 +7781,8 @@
     tplView = 'edit'; renderEditor();
     tplLoad().catch(() => {});
     quickValidation();
+    // the notes for the AI narrative are read now, so the Narrative Data button can say whether they are all done
+    if (featureOn('ai')) { const rid = ed.quick.recordId; quickNarLoad(rid).then(() => { if (tplWin && ed && ed.quick && ed.quick.recordId === rid && !ed.quick.modal) renderEditor(); }).catch(() => {}); }
   }
   async function quickSend() {
     const run = currentRun();

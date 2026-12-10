@@ -4565,7 +4565,19 @@ test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts i
     const after = await waitFor(async () => { const f = (await items())[mi].fields; return Object.keys(f).length > Object.keys(before).length ? f : null; }, { label: 'the rest, taken from the other vital' });
     const READ = /^(bloodPressure\.(bloodPressureSystolic|bloodPressureDiastolic|shockIndex)|pulse\.pulseRate|respiration\.respirationRate|etCO2SPO2CO\.|glucoseAndTemp\.|revisedTraumaScore\.|cardiacMonitoring\.)/, added = Object.keys(after).filter(k => !(k in before));
     assert.ok(added.length > 0 && added.every(k => !READ.test(k) && JSON.stringify(after[k].v) === JSON.stringify(src[k].v)), 'what was observed and how it was taken: ' + added.join(', '));
-    assert.ok(Object.keys(before).every(k => JSON.stringify(after[k].v) === JSON.stringify(before[k].v)) && after['pulse.pulseRate'].v === '88', 'nothing the monitor gave is changed'); }
+    assert.ok(Object.keys(before).every(k => JSON.stringify(after[k].v) === JSON.stringify(before[k].v)) && after['pulse.pulseRate'].v === '88', 'nothing the monitor gave is changed');
+    // what it still lacks is named in red on its card (the monitor printed no respirations): a tap, the pad, the number, done
+    const R = 'respiration.respirationRate', miss = `[data-feeditem="${mi}"] [data-feedmiss="${R}"]`;
+    assert.equal(await tw(miss), 'Respirations __');
+    await twClick(miss);
+    await waitFor(() => twHas(`[data-feeditem="${mi}"] [data-feedpad="${R}"] .npad`), { label: 'the number pad, on the card' });
+    assert.ok(!(await twHas(`[data-feeditem="${mi}"] [data-feedkey="done"][data-feedlit]`)), 'Done is not lit with nothing typed');
+    await twClick(`[data-feeditem="${mi}"] [data-feedkey="1"]`); await twClick(`[data-feeditem="${mi}"] [data-feedkey="4"]`);
+    await waitFor(async () => (await tw(`[data-feeditem="${mi}"] [data-feedval]`)) === '14' && (await tw(miss)) === 'Respirations 14', { label: 'punched in: still in its red box' });
+    assert.ok(await twHas(`[data-feeditem="${mi}"] [data-feedkey="done"][data-feedlit]`) && !(await items())[mi].fields[R], 'Done is lit now; nothing is on the vital until it is pressed');
+    await twClick(`[data-feeditem="${mi}"] [data-feedkey="done"]`);
+    await waitFor(async () => ((await items())[mi].fields[R] || {}).v === '14', { label: 'Done: on the vital' });
+    await waitFor(async () => !(await twHas(miss)) && !(await twHas(`[data-feeditem="${mi}"] [data-feedpad]`)) && /Respiration rate 14/.test(await tw(`[data-feeditem="${mi}"] .fbody`)), { label: 'no longer red: an ordinary line of the vital' }); }
 });
 
 test('the paperwork reader has a switch of its own: with it off (and the AI check and narrative on) nothing is read when it is attached and nothing is put on the form; the papers are read only when a narrative is being made, for what they say', async () => {
@@ -4584,7 +4596,8 @@ test('the paperwork reader has a switch of its own: with it off (and the AI chec
   // ---- Narrative Data (0.17.0): the notes the AI narrative is written from, on the Quick PCR, by the part of the call. Nobody has
   // to fill it in. The bubbles are in categories; a person adds their own, in a category, with the word they made blue
   { const R = () => document.getElementById('esosave-host').shadowRoot;
-    assert.equal(await tw('.qhead [data-qact=notes]'), 'Narrative Data');
+    await waitFor(async () => (await tw('.qhead [data-qact=notes]')) === 'Narrative Data6', { label: 'Narrative Data, with how many parts are still open' });
+    assert.ok(await twHas('.qhead [data-qact=notes].need'), 'red until every part has its note');
     await twClick('.qhead [data-qact=notes]');
     await waitFor(() => twHas('[data-nardisc]'), { label: 'the notes' });
     assert.match(await tw('[data-nardisc]'), /^You do not have to fill this out unless you intend to use the AI-generated narrative\./);
@@ -4632,7 +4645,8 @@ test('the paperwork reader has a switch of its own: with it off (and the AI chec
     await waitFor(async () => (await offNow()) === '' && !(await twHas('[data-ainote="toScene"] [data-defback]')), { label: 'all back' });
     await twClick('[data-ainote="toScene"] [data-ownedit]');
     await twClick('.qhead [data-qact=notes]');
-    await waitFor(async () => (await tw('.qhead [data-qact=notes]')) === 'Narrative Data' && (await twHas('.qq[data-q="type"]')), { label: 'back on the form' });
+    await waitFor(async () => (await tw('.qhead [data-qact=notes]')) === 'Narrative Data5' && (await twHas('.qq[data-q="type"]')), { label: 'back on the form: one part is done, five are not' });
+    assert.ok(await twHas('.qhead [data-qact=notes].need'), 'still red');
     await twClick('.pages [data-step="0"]'); }
   // ---- a vital, an assessment or a treatment never opens with a time: when it happened is always asked, with on scene, during
   // transport and at the destination all offered, though nothing of the call's times or its ending is in yet

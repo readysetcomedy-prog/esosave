@@ -495,6 +495,16 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.17.13: the Narrative Data button is red until every part has its note** (the owner,
+  2026-12-10), with the number of parts still open; a tick when none is. The notes are read
+  when the form opens (`quickNarLoad`) so the button knows.
+- **0.17.12: what a vital lacks is named in red on its card in the feed, and put in there**
+  (the owner, 2026-12-10: "Respirations __", not Open and scroll). Each thing `vitalNeeds`
+  finds missing is a red box in the card's lines. A tap opens, at the top of the card, the
+  number pad for a number or the choices for a pick (`qk.feedPad = { i, rel, v }`). **A number
+  is held on the pad and its box stays red, showing what is typed, until Done**; Done is lit
+  only once something is typed, puts it on the vital and takes the keys away (his words).
+  A pick is taken at the tap and the next missing thing opens.
 - **0.17.11: a vital is numbered by its place in time** (the owner, 2026-12-10, so that Use
   says which vital it copies from). `quickVitalNo`: the place among the call's vitals in the
   feed's order (`quickFeedList`), so "Vital 2" is the second one down, and deleting one moves
