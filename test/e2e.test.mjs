@@ -3078,6 +3078,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   assert.ok(await twHas('.qcard [data-needtime]'), 'still open: the time is asked for');
   await twClick('.qcard [data-wrow="scene"] [data-wmin="7"]');
   await waitFor(async () => (await val('.qcard [data-itemtime]')) === '14:20', { label: 'the time, from one tap' });
+  assert.deepEqual((await wrows('.qcard')).map(r => r.split(':')[0]), ['scene', 'ride', 'dest'], 'with its time in, on scene, during transport and at the destination are all still there to move it to');
   await twClick('.qcard [data-qact=closeitem]');
   await waitFor(async () => !(await twHas('.qmodal')), { label: 'closed' });
   assert.match((await tw('[data-feed] .feed.vital .fhead')).replace(/\s+/g, ' '), /^Vital14:20On scene · 7 min after patient contact/, 'in the feed, with its time and when in the call it was');

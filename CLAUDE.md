@@ -495,6 +495,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.17.6: an entry's time picker always offers every part of the call** (the owner,
+  2026-12-10, for the second time: a new vital that started at "now" showed only "During
+  transport", with no way to say on scene or at the destination). `quickWhen` used to keep
+  only the part a time falls in once there was one; an entry passes `keepRows`, so on scene,
+  during transport and at the destination all stay, whatever times are on the run and
+  whether or not the disposition is answered. (Only a refusal or no patient has no
+  transport and destination parts.) An alert's time question still folds to its one part.
 - **0.17.5: an alert's own details drop in on the form under its time** (the owner,
   2026-12-10: the STEMI choice asked only when it was called). After a `q.when` question the
   form draws the alert's own entry's boxes (`quickTreatBody(it, i, fieldRow, bare)`: the

@@ -4992,6 +4992,8 @@
   const stampMs = (v) => { const m = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})/.exec(String(v || '')); return m ? new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]), Number(m[4]), Number(m[5]), 0, 0).getTime() : null; };
   // `how`: the attribute that says what the time is of (a field, an entry, an alert). `o.hidden`: the field's value box.
   // `o.time: false`: no clock box (an entry has its own). `o.bare`: drawn with no part known yet, as the clock box alone.
+  // `o.keepRows`: every part of the call stays offered once there is a time (an entry: on scene, during transport and at the
+  // destination are always all there to move it to, whatever is on the run so far; the owner, 2026-12-10).
   function quickWhen(ms, how, o) {
     o = o || {}; const rows = whenRows(!!o.all); if (!rows.length && !o.bare) return null;
     const rel = o.v && o.v.k ? o.v : null, has = (ms !== null && ms !== undefined) || !!rel; let hit = rel ? rows.find(r => r.k === rel.k) || null : has ? whenRowOf(rows, ms) : null;
@@ -5005,7 +5007,7 @@
     // still going (the last part known has no end yet): now is one tap
     const open = !has && (!rows.length || rows.every(r => r.L === null));
     const timeLine = o.time === false ? '' : `<div class="wrow"><span style="font-weight:700">${rows.length && !(has && !hit) ? 'or the time' : 'Time'}</span><div class="wopts"><input type="text" data-wtime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time: 13:23" value="${known ? esc(hhmm(ms)) : ''}" style="width:92px;${box}">${open ? `<button type="button" class="bub" data-wnow>Now ${esc(hhmm(Date.now()))}</button>` : ''}${has ? '<button type="button" class="tb sec" data-wclear title="Take the time out and pick again">Change</button>' : ''}${has && !known ? '<span class="muted wnote">The time is filled in once the call\'s times are on the run.</span>' : ''}</div></div>`;
-    return `<div class="when" ${how}>${o.hidden !== undefined ? `<input type="hidden" data-in value="${esc(o.hidden)}">` : ''}${(has ? (hit ? [hit] : []) : rows).map(line).join('')}${timeLine}</div>`;
+    return `<div class="when" ${how}>${o.hidden !== undefined ? `<input type="hidden" data-in value="${esc(o.hidden)}">` : ''}${(has && !o.keepRows ? (hit ? [hit] : []) : rows).map(line).join('')}${timeLine}</div>`;
   }
   // an alert's entry on the Flowchart goes at the time its question was given: the stroke exam's, or when the STEMI alert was called
   function alertAt(name, ms) { if (!name || ms === null || ms === undefined) return; const rows = whenRows(); for (const it of ed.items) if (it.alert === name && !it.sent) { it.at = ms; const r = whenRowOf(rows, ms); if (r && r.L !== null) it.ph = r.pi; } }
@@ -5487,7 +5489,7 @@
   }
   function quickTimeBlock(it) {
     if (it.kind === 'treatment' && !it.sent && it.fields.priorToArrival && (it.fields.priorToArrival.v === true || it.fields.priorToArrival.v === 'true')) return quickPtaBlock(it);
-    const w = phaseWindow(it.ph), parts = it.sent ? null : quickWhen(it.at || null, `data-witem="${ed.items.indexOf(it)}"`, { time: false, pi: it.ph, all: true, v: it.at ? null : it.when });
+    const w = phaseWindow(it.ph), parts = it.sent ? null : quickWhen(it.at || null, `data-witem="${ed.items.indexOf(it)}"`, { time: false, pi: it.ph, all: true, keepRows: true, v: it.at ? null : it.when });
     // the part of the call it is in is said once it has a time (or is said to be so many minutes into one): until then no part is its
     return `<div class="qtime" data-qtimeblock>${w && (it.at || it.when || it.sent) ? `<span class="muted" style="font-weight:700" data-qwindow>${esc(w[0].label)} ${esc(w[0].hm || '--:--')} → ${esc(w[1].label)} ${esc(w[1].hm || '--:--')}</span>` : ''}<label style="font-weight:700">Time <input type="text" data-itemtime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time, as ESO shows it: 13:23" style="width:92px;text-align:center" class="${it.at ? '' : 'need'}" value="${esc(hhmm(it.at))}" ${it.sent ? 'disabled' : ''}></label>${it.at || it.sent ? '' : it.when ? '<span class="muted" style="font-weight:700" data-latertime>Its time goes in once that part of the call has its time</span>' : '<span style="color:#b91c1c;font-weight:700" data-needtime>Pick the time</span>'}</div>${parts ? `<div class="qtime">${parts}</div>` : ''}`;
   }
