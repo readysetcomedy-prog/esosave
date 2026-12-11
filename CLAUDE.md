@@ -495,6 +495,23 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.18.5: who has a feature is a checklist, and the owner has nothing by being the owner** (the
+  owner, 2026-12-11: the old switches were "very confusing": a button that said Off, a dropdown
+  with "On for them / Off for them", names that "just sit in there"; he pointed at the website's
+  access list, `AccessManagementModal.tsx`, where the tick is who has it and a tag says why).
+  Management > New features: two buttons, "Off for everyone" and "On for everyone", the one with
+  the tick is how it stands (`seg`, `[data-featall]`, `data-now`); under it People, everyone by
+  name with a checkbox: ticked has it (`[data-featp]`). A name that is the exception carries a
+  tag ("on by name", "off by name"; "manager: Try new features" for a manager who has what is
+  off for everyone), and the line above the list names the exceptions. Ticking a name to what
+  everyone has anyway takes it off the list (`featureBase`). The same two-button form for "Only
+  for this organization" (`[data-orgset]`: Not required / Required, with "Now: …").
+  `featureOn` no longer gives the owner everything: he is in the list like anyone ("if I turn it
+  off for everyone and I have not turned it on for myself the default isn't that it's still on
+  for me"). `featuresMove` runs once on the owner's device (`features.v = 2`) and names him in
+  each feature that was off for everyone, so nothing he had went away; until it has run the
+  owner still has everything. **A control here shows how it stands, never what a press would
+  do. Do not bring back a single button whose label is ambiguous between the two.**
 - **0.18.4: only for this organization** (the owner, 2026-12-11). ESO loads the agency's setup
   from `/ehr/api/configurationBundle/{id}/{version}/root`; the `{id}` was the same in every
   capture (two people, several ESO versions) and is taken to be the organization's. NOT proven:

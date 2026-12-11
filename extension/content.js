@@ -125,17 +125,21 @@
   // New features are off for the crews until the owner turns each on under Management (`features` in the agency row);
   // off, a feature is there only for the owner and for a manager given "Try new features", so it can be tried before it is released
   const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs'], ['ai', 'AI check and narrative', 'Check PCR before Narrative and Generate narrative (D-CHART-MS), in the Quick PCR and in ESO\'s own narrative box; the check list goes to the billers'], ['aiPaper', 'AI paperwork', 'in the Quick PCR: a facesheet, PCS or monitor printout is read as soon as it is attached and put on the form, with the tip that explains it (each paper read costs money; with this off, papers are only read when a narrative is being made)']];
-  // The owner can also turn a feature on or off for a person by name (`features.people[<feature>][<person id>] = { on, name }`),
-  // whatever it is for everyone: a few can have it first, or a few can be left without it. The owner has every feature,
-  // unless they turned one on or off for themselves by name (the owner, 2026-12-11: "I should be in the list as well so I can
-  // give myself permissions and take it away", to see that the switch works as it does for others). Management is the
-  // owner's whatever these say, so it can always be taken back.
+  // Who has a feature (the owner, 2026-12-11, after the website's own access list): it is off for everyone or on for everyone,
+  // and a person named in its list is the exception (`features.people[<feature>][<person id>] = { on, name }`): on for them
+  // while it is off for everyone, off for them while it is on. The owner is in the list like anyone else and has nothing by
+  // being the owner ("if I turn it off for everyone and I have not turned it on for myself the default isn't that it's still
+  // on for me"). A manager given "Try new features" has what is off for everyone, unless taken off by name. `features.v` is 2
+  // once the owner's device has put the owner in the lists of what was off for everyone (`featuresMove`), so nothing he had
+  // went away with this change; until then the owner still has everything.
+  const previewer = (id) => { const m = managers()[id]; return !!(m && m.perms && m.perms.preview); };
+  const featureBase = (F, k, id) => F[k] === true || previewer(id);
   const featureOn = (k) => {
     const F = settings.features && typeof settings.features === 'object' ? settings.features : {};
     const mine = userId && F.people && F.people[k] ? F.people[k][userId] : null;
     if (mine && typeof mine.on === 'boolean') return mine.on;
-    if (isAdmin()) return true;
-    return can('preview') || F[k] === true;
+    if (F.v !== 2 && isAdmin()) return true;
+    return featureBase(F, k, userId);
   };
   // New Record is the one grant the owner does not hold by being the owner: it is off for them too
   const canNewRecord = () => !!(myManager() && myManager().perms && myManager().perms.newRecord);
@@ -754,8 +758,8 @@
     wireTl();
     const tlIn = panel.querySelector('.mgmt [data-tlq]');
     if (tlIn) tlIn.addEventListener('input', () => { tlq = tlIn.value; const box = panel.querySelector('.mgmt .tlbody'); if (box) { box.innerHTML = templateLocksBody(); wireTl(); } });
-    panel.querySelectorAll('.mgmt [data-act], .mgmt [data-slock], .mgmt [data-feature]').forEach(el => el.addEventListener('click', onManagement));
-    panel.querySelectorAll('.mgmt [data-perm], .mgmt [data-pcscheck]').forEach(el => el.addEventListener('change', onManagement));
+    panel.querySelectorAll('.mgmt [data-act], .mgmt [data-slock], .mgmt [data-featall], .mgmt [data-orgset]').forEach(el => el.addEventListener('click', onManagement));
+    panel.querySelectorAll('.mgmt [data-perm], .mgmt [data-pcscheck], .mgmt [data-featp]').forEach(el => el.addEventListener('change', onManagement));
     panel.querySelectorAll('[data-act]').forEach(el => { if (!el.closest('.mgmt')) el.addEventListener('click', onPanelAction); });
   }
   // ---- the waste form (the owner's design, 2026-12-07): ESO's Controlled Substances form (Signatures tab) gets a "Send to
@@ -1187,6 +1191,18 @@
       syncedUser = who; syncDirty = false;
     } catch (e) { syncDirty = true; }
   }
+  // Once, on the owner's own device: the owner had every feature by being the owner; from now it is by name like anyone's. So
+  // nothing he had goes away, he is put in the list of each feature that is off for everyone (and can untick himself there).
+  let featuresMoving = false;
+  async function featuresMove() {
+    const F = settings.features && typeof settings.features === 'object' ? settings.features : {};
+    if (featuresMoving || F.v === 2 || !isAdmin() || !userId) return;
+    featuresMoving = true;
+    try { const people = { ...(F.people || {}) };
+      for (const [k] of FEATURES) if (F[k] !== true && !(people[k] && people[k][userId])) people[k] = { ...(people[k] || {}), [userId]: { on: true, name: user || userId } };
+      settings.features = { ...F, v: 2, people }; await saveAgency(['features']); if (panelOpen) renderPanel();
+    } catch (e) { /* tried again at the next loading */ } finally { featuresMoving = false; }
+  }
   // the page side is told whether this ESO is another organization's, whenever that changes; the card follows
   function orgSync() { const b = orgBlocked(); if (b === orgSent) return; orgSent = b; toPage('orgBlock', { blocked: b }); try { renderBar(); if (panelOpen) renderPanel(); layoutQuick(); } catch (e) { /* not drawn yet */ } }
   // the agency row: locked settings for every tablet, read at start and with each login
@@ -1198,6 +1214,7 @@
       settings.locks = locksIn(src); settings.managers = src.managers && typeof src.managers === 'object' ? src.managers : {};
       Object.assign(settings, lockedSettings(src));
       if (!('org' in src)) delete settings.org; // the requirement is whatever the row says
+      featuresMove();
       await sset({ settings }); toPage('settings', settings); orgSync(); renderTimes(); layoutQuick();
       if (panelOpen) { if (can('approveTemplates') || can('deleteTemplates')) mgmtLoad(); renderPanel(); }
     } catch (e) { /* no signal: the tablet's copy stands */ }
@@ -1279,15 +1296,28 @@
     } else parts.push(locked('Managers'));
     if (isAdmin()) {
       const F = (settings.features && typeof settings.features === 'object') ? settings.features : {};
-      parts.push(`<div class="msec"><div class="mh">New features</div><div class="muted">Off, a feature is there only for you and for a manager given "Try new features", so it can be tried before the crews have it. On, everyone has it. You are in each list too: turn one off for yourself to see ESO Save as someone without it does, and Remove puts you back to having everything.</div>` +
-        FEATURES.map(([k, name, what]) => { const ppl = Object.entries((F.people || {})[k] || {}), all = ((facilityTypes && facilityTypes.crew) || []).filter(c => c.name && c.id !== userId).concat(userId ? [{ id: userId, name: `${user || 'You'} (you)` }] : []).sort((a, b) => a.name.localeCompare(b.name));
-          return `<div class="slk"><span><b>${esc(name)}</b> <span class="muted">· ${esc(what)}</span></span><button class="a ${F[k] === true ? '' : 'sec'}" data-feature="${k}">${F[k] === true ? 'On for everyone' : 'Off for the crews'}</button></div>
-            <div class="featppl" data-fk="${k}" style="margin:2px 0 12px 12px">${ppl.map(([pid, x]) => `<div class="slk" data-fpid="${esc(pid)}"><span>${esc(x.name || pid)}${pid === userId ? ' (you)' : ''} <span class="muted">· ${pid === userId ? (x.on ? 'on for you' : 'off for you: you see ESO Save as someone without it does') : `${x.on ? 'on for them' : 'off for them'}, whatever it is for everyone`}</span></span><button class="a sec" data-act="feat-clear">Remove</button></div>`).join('')}
-            ${all.length ? `<div class="mgradd"><select data-featsel><option value="">A person by name…</option>${all.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button class="a" data-act="feat-on">On for them</button><button class="a sec" data-act="feat-off">Off for them</button></div>` : ''}</div>`; }).join('') + '</div>');
+      // The tick is what is so now, never what a press would do (as on the website's access list): of the two buttons the one
+      // with the tick is how it stands for everyone, and a ticked person has it. A tag says when a person is an exception.
+      const seg = (attr, on, offLabel, onLabel, extra) => `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0"><button class="a ${on ? 'sec' : ''}" ${attr}="off" data-now="${on ? '' : '1'}">${on ? '' : '✓ '}${offLabel}</button><button class="a ${on ? '' : 'sec'}" ${attr}="on" data-now="${on ? '1' : ''}" ${extra || ''}>${on ? '✓ ' : ''}${onLabel}</button></div>`;
+      const tagCss = (bg, fg) => `style="font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;margin-left:6px;background:${bg};color:${fg}"`;
+      parts.push(`<div class="msec"><div class="mh">New features</div><div class="muted">Each feature is off for everyone or on for everyone: the button with the tick is how it stands. Under it is everyone by name, and a ticked name has it. Off for everyone: tick the people who should have it anyway. On for everyone: untick the people who should not. You are in the list like anyone else.</div>` +
+        FEATURES.map(([k, name, what]) => { const on = F[k] === true, P = (F.people || {})[k] || {};
+          const crew = ((facilityTypes && facilityTypes.crew) || []).filter(c => c.name && c.id).map(c => ({ id: c.id, name: c.name }));
+          if (userId && !crew.some(c => c.id === userId)) crew.push({ id: userId, name: user || 'You' });
+          for (const [pid, x] of Object.entries(P)) if (!crew.some(c => c.id === pid)) crew.push({ id: pid, name: x.name || pid }); // named once, no longer on ESO's list
+          const named = (id) => P[id] && typeof P[id].on === 'boolean', base = (id) => featureBase(F, k, id), has = (id) => named(id) ? P[id].on : base(id), odd = (id) => named(id) && P[id].on !== base(id);
+          crew.sort((x, y) => ((y.id === userId) - (x.id === userId)) || x.name.localeCompare(y.name)); // you first, then by name: a name stays where it is when it is ticked
+          const exOn = crew.filter(c => odd(c.id) && has(c.id)), exOff = crew.filter(c => odd(c.id) && !has(c.id)), nHas = crew.filter(c => has(c.id)).length, names = (l) => l.slice(0, 8).map(c => c.name).join('; ') + (l.length > 8 ? `; and ${l.length - 8} more` : '');
+          const tag = (id) => odd(id) ? (has(id) ? `<span data-feattag="on" ${tagCss('#dcfce7', '#166534')}>on by name</span>` : `<span data-feattag="off" ${tagCss('#fee2e2', '#991b1b')}>off by name</span>`) : !on && previewer(id) && has(id) ? `<span data-feattag="mgr" ${tagCss('#dbeafe', '#1e40af')}>manager: Try new features</span>` : '';
+          return `<div data-fk="${k}" style="border-top:1px solid #e2e8f0;padding:10px 0 4px"><div><b>${esc(name)}</b> <span class="muted">· ${esc(what)}</span></div>
+            ${seg('data-featall', on, 'Off for everyone', 'On for everyone')}
+            <div class="muted" data-featsum>${on ? `Everyone has it${exOff.length ? `, except ${exOff.length} taken off by name: ${esc(names(exOff))}` : ''}.` : `No one has it${exOn.length ? `, except ${exOn.length} added by name: ${esc(names(exOn))}` : ''}.`}</div>
+            <details class="fold sub" data-fold="m:feat:${k}" ${openFold.has('m:feat:' + k) ? 'open' : ''}><summary>People<span class="cnt">${nHas} of ${crew.length} have it</span></summary><div class="foldb">${crew.map(c => `<label class="s" data-featperson="${esc(c.id)}"><input type="checkbox" data-featp="${esc(c.id)}" ${has(c.id) ? 'checked' : ''}> ${esc(c.name)}${c.id === userId ? ' <b>(you)</b>' : ''}${tag(c.id)}</label>`).join('') || '<div class="muted">Open a run once so ESO\'s list of people is loaded.</div>'}</div></details></div>`; }).join('') + '</div>');
       { const o = settings.org && typeof settings.org === 'object' ? settings.org : {}, on = o.on === true && !!o.id, tail = (x) => (x ? '…' + String(x).slice(-6) : 'not seen yet'), differs = !!(o.id && orgSeen && String(o.id).toLowerCase() !== orgSeen);
-        parts.push(`<div class="msec" data-orgsec><div class="mh">Only for this organization</div><div class="muted">On, ESO Save works only where ESO is signed in to your organization: anyone else gets "ESO Save cannot be used with your organization" and nothing more. Your organization is told apart by an id ESO itself uses for it; turning this on saves the id this device sees. You are never shut out, so if people of your own are being shut out, turn it off here.</div>
-          <div class="slk"><span><b>Required</b> <span class="muted" data-orgstate>· this device sees ${esc(tail(orgSeen))}${o.id ? ` · saved as yours: ${esc(tail(o.id))}` : ''}</span></span><button class="a ${on ? '' : 'sec'}" data-act="org-toggle" ${!on && !orgSeen ? 'disabled title="Open a run once so ESO\'s id for the organization is seen"' : ''}>${on ? 'On' : 'Off'}</button></div>
-          ${on && differs ? '<div data-orgdiffers style="color:#b91c1c;font-weight:700;margin-top:4px">This device sees a different id than the one saved. If this is your own organization, the id is not the same on every device: turn this off.</div>' : ''}</div>`); }
+        parts.push(`<div class="msec" data-orgsec><div class="mh">Only for this organization</div><div class="muted">Required, ESO Save works only where ESO is signed in to your organization: anyone else gets "ESO Save cannot be used with your organization" and nothing more. The button with the tick is how it stands now. Your organization is told apart by an id ESO itself uses for it; choosing Required saves the id this device sees. You are never shut out, so if people of your own are being shut out, choose Not required.</div>
+          ${seg('data-orgset', on, 'Not required', 'Required', !on && !orgSeen ? 'disabled title="Open a run once so ESO\'s id for the organization is seen"' : '')}
+          <div class="muted" data-orgstate>${on ? 'Now: required. Only your organization can use ESO Save.' : 'Now: not required. Any organization can use ESO Save.'} This device sees ${esc(tail(orgSeen))}${o.id ? ` · saved as yours: ${esc(tail(o.id))}` : ''}.</div>
+          ${on && differs ? '<div data-orgdiffers style="color:#b91c1c;font-weight:700;margin-top:4px">This device sees a different id than the one saved. If this is your own organization, the id is not the same on every device: choose Not required.</div>' : ''}</div>`); }
       // which checks a Physician Certification is put through: the agency's own list, changed here for every tablet at once
       parts.push(`<div class="msec" data-pcschecks><div class="mh">PCS checks (HFS 2270)</div><div class="muted">What a Physician Certification is checked for when it is attached. Ticked, the crew is told to have it changed ("Per HFS 2270 rules, …") and the billers see it; unticked, it is not looked at. A change here reaches every tablet. The three marked as the AI's judgment are its opinion of the wording, not a reading of the form.</div>` +
         PCS_GROUPS.map(([g, title]) => { const cs = PCS_CHECKS.filter(c => c[1] === g); return fold('m:pcs:' + g, `${esc(title)}<span class="cnt">${cs.filter(c => pcsOn(c[0])).length} of ${cs.length} checked</span>`, cs.map(c => `<label class="s"><input type="checkbox" data-pcscheck="${c[0]}" ${pcsOn(c[0]) ? 'checked' : ''}> ${esc(c[3])}</label>`).join(''), true); }).join('') + '</div>');
@@ -1356,24 +1386,25 @@
         if (!isAdmin()) return;
         settings.pcsChecks = { ...(settings.pcsChecks && typeof settings.pcsChecks === 'object' ? settings.pcsChecks : {}), [el.dataset.pcscheck]: !!el.checked };
         await saveAgency(['pcsChecks']);
-      } else if (act === 'org-toggle') {
+      } else if (el.dataset.orgset) {
         if (!isAdmin()) return;
-        const o = settings.org && typeof settings.org === 'object' ? settings.org : {}, on = o.on === true && !!o.id;
-        if (!on && !orgSeen) return;
-        settings.org = on ? { ...o, on: false } : { on: true, id: orgSeen, at: Date.now() }; // turned on: the id this device sees is the organization's
+        const o = settings.org && typeof settings.org === 'object' ? settings.org : {}, on = o.on === true && !!o.id, want = el.dataset.orgset === 'on';
+        if (want === on || (want && !orgSeen)) return;
+        settings.org = want ? { on: true, id: orgSeen, at: Date.now() } : { ...o, on: false }; // required: the id this device sees is the organization's
         await saveAgency(['org']); orgSync();
-      } else if (act === 'feat-on' || act === 'feat-off' || act === 'feat-clear') {
+      } else if (el.dataset.featall) {
         if (!isAdmin()) return;
-        const box = el.closest('[data-fk]'), k = box.dataset.fk, cur = (settings.features && typeof settings.features === 'object') ? settings.features : {};
-        const ppl = { ...((cur.people || {})[k] || {}) };
-        if (act === 'feat-clear') delete ppl[el.closest('[data-fpid]').dataset.fpid];
-        else { const id = box.querySelector('[data-featsel]').value; if (!id) return; const c = ((facilityTypes && facilityTypes.crew) || []).find(x => x.id === id); ppl[id] = { on: act === 'feat-on', name: c ? c.name : id === userId && user ? user : id }; }
-        settings.features = { ...cur, people: { ...(cur.people || {}), [k]: ppl } };
+        const k = el.closest('[data-fk]').dataset.fk, cur = (settings.features && typeof settings.features === 'object') ? settings.features : {}, want = el.dataset.featall === 'on';
+        if ((cur[k] === true) === want) return;
+        settings.features = { ...cur, v: 2, [k]: want };
         await saveAgency(['features']);
-      } else if (el.dataset.feature) {
+      } else if (el.dataset.featp) {
         if (!isAdmin()) return;
-        const cur = (settings.features && typeof settings.features === 'object') ? settings.features : {};
-        settings.features = { ...cur, [el.dataset.feature]: cur[el.dataset.feature] !== true };
+        // a name ticked or unticked: where that is how it stands for everyone anyway the name comes off the list, otherwise it is the exception
+        const k = el.closest('[data-fk]').dataset.fk, id = el.dataset.featp, cur = (settings.features && typeof settings.features === 'object') ? settings.features : {}, want = !!el.checked;
+        const ppl = { ...((cur.people || {})[k] || {}) }, c = ((facilityTypes && facilityTypes.crew) || []).find(x => x.id === id);
+        if (want === featureBase(cur, k, id)) delete ppl[id]; else ppl[id] = { on: want, name: c ? c.name : (ppl[id] && ppl[id].name) || (id === userId && user ? user : id) };
+        settings.features = { ...cur, v: 2, people: { ...(cur.people || {}), [k]: ppl } };
         await saveAgency(['features']);
       } else if (el.dataset.slock) {
         if (!can('lockSettings')) return;

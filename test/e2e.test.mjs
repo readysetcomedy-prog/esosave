@@ -4174,16 +4174,18 @@ test('only for this organization: with the requirement on (Management, the owner
   const start = async () => { await T.page.goto(T.url); await waitFor(() => T.page.evaluate(() => !!window.__esosave), { label: 'the page' }); return app(() => window.app.start()); };
   const asOwner = () => T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0' }), asMedic = () => T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
   const org = async (id) => { if (!T.page.url().startsWith(T.base)) await T.page.goto(T.url); await T.page.evaluate((x) => { if (x) localStorage.setItem('mockOrg', x); else localStorage.removeItem('mockOrg'); }, id); };
-  const mgmt = async () => { await waitFor(async () => { await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; const p = r.querySelector('.panel'); if (!p || p.style.display === 'none') r.querySelector('.bar [data-act=open]').click(); else if (!r.querySelector('.mgmt [data-orgsec]') && r.querySelector('.panel [data-act=management]')) r.querySelector('.panel [data-act=management]').click(); }); return shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-orgsec] [data-act=org-toggle]')); }, { label: 'the switch under Management' }); };
+  const mgmt = async () => { await waitFor(async () => { await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; const p = r.querySelector('.panel'); if (!p || p.style.display === 'none') r.querySelector('.bar [data-act=open]').click(); else if (!r.querySelector('.mgmt [data-orgsec]') && r.querySelector('.panel [data-act=management]')) r.querySelector('.panel [data-act=management]').click(); }); return shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-orgsec] [data-orgset]')); }, { label: 'the switch under Management' }); };
   const sec = (sel) => shEval((s) => { const e = document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-orgsec] ' + s); return e ? e.textContent : null; }, sel);
   try {
     // ---- the owner turns it on: the id this device sees is saved as the organization's
     await asOwner(); await org(null); await freshRun();
     await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'owner on the card' });
     await mgmt();
-    await waitFor(async () => /this device sees …aaaaaa/.test((await sec('[data-orgstate]')) || ''), { label: 'the id ESO uses for the organization, seen' });
-    assert.equal(await sec('[data-act=org-toggle]'), 'Off', 'off until the owner turns it on');
-    await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-orgsec] [data-act=org-toggle]').click());
+    await waitFor(async () => /This device sees …aaaaaa/.test((await sec('[data-orgstate]')) || ''), { label: 'the id ESO uses for the organization, seen' });
+    assert.equal(await sec('[data-orgset][data-now="1"]'), '✓ Not required', 'the tick is how it stands: not required until the owner says so');
+    assert.match(await sec('[data-orgstate]'), /^Now: not required\. Any organization can use ESO Save\./);
+    await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-orgsec] [data-orgset="on"]').click());
+    await waitFor(async () => (await sec('[data-orgset][data-now="1"]')) === '✓ Required', { label: 'the tick moved to Required' });
     await waitFor(async () => { const o = ((await dbRow()).settings || {}).org; return o && o.on === true && o.id === MINE; }, { label: 'saved for the agency, with the id' });
     // ---- a medic of this organization: as ever
     await asMedic(); const id = await freshRun();
@@ -4207,8 +4209,8 @@ test('only for this organization: with the requirement on (Management, the owner
     assert.equal((await bar())[0], false, 'the owner is not shut out');
     await mgmt();
     await waitFor(async () => /This device sees a different id than the one saved\./.test((await sec('[data-orgdiffers]')) || ''), { label: 'the owner is told the ids differ' });
-    assert.equal(await sec('[data-act=org-toggle]'), 'On');
-    await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-orgsec] [data-act=org-toggle]').click());
+    assert.equal(await sec('[data-orgset][data-now="1"]'), '✓ Required');
+    await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-orgsec] [data-orgset="off"]').click());
     await waitFor(async () => ((await dbRow()).settings || {}).org?.on === false, { label: 'turned off for the agency' });
     // ---- off: the other sign-in is let back in
     await asMedic(); await start();
@@ -4280,61 +4282,75 @@ test('new features are off for the crews until the owner turns them on under Man
   assert.equal((await T.record(id)).tree.patient?.demographics?.lastName, undefined, 'what the form wrote to the baseline run is not pulled');
   assert.notEqual((await T.record(id)).incidentNumber, (await T.record(base)).incidentNumber, 'the run keeps its own number');
   await twClick('[data-qact=close]');
-  // by name: on for one medic while it is off for the crews
-  const mgmt = async () => { await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; if (!r.querySelector('.mgmt [data-feature=quickPcr]')) r.querySelector('.panel [data-act=management]').click(); }); await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-fk=quickPcr] [data-featsel]')), { label: 'the switches' }); };
-  const byName = (act) => shEval((a) => { const box = document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-fk=quickPcr]'); if (a !== 'feat-clear') box.querySelector('[data-featsel]').value = 'person-1'; box.querySelector(`[data-act=${a}]`).click(); }, act);
-  const forMedic = async () => ((((await dbRow()).settings.features || {}).people || {}).quickPcr || {})['person-1'];
+  // by name: the button with the tick is how it stands for everyone, and a ticked name has it
+  const OWNER = 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0';
+  const R = () => document.getElementById('esosave-host').shadowRoot;
+  const mgmt = async () => { await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; if (!r.querySelector('.mgmt [data-fk=quickPcr] [data-featall]')) r.querySelector('.panel [data-act=management]').click(); }); await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-fk=quickPcr] [data-featall]')), { label: 'the switches' }); };
+  const toRuns = async () => { await shEval(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-act=runs]'); if (b) b.click(); }); await waitFor(() => shEval((i) => !!document.getElementById('esosave-host').shadowRoot.querySelector(`.panel .run[data-id="${i}"] [data-act=toggle-log]`), id), { label: 'back on the runs' }); };
+  const all = (v) => shEval((x) => document.getElementById('esosave-host').shadowRoot.querySelector(`.mgmt [data-fk=quickPcr] [data-featall="${x}"]`).click(), v);
+  const now = () => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-fk=quickPcr] [data-featall][data-now="1"]') || {}).textContent);
+  const sum = () => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-fk=quickPcr] [data-featsum]') || {}).textContent);
+  const tick = (pid, on) => shEval(([p, v]) => { const c = document.getElementById('esosave-host').shadowRoot.querySelector(`.mgmt [data-fk=quickPcr] [data-featp="${p}"]`); if (!c) throw new Error('not in the list: ' + p); if (c.checked !== v) c.click(); }, [pid, on]);
+  const person = (pid) => shEval((p) => { const l = document.getElementById('esosave-host').shadowRoot.querySelector(`.mgmt [data-fk=quickPcr] [data-featperson="${p}"]`); return l ? [l.querySelector('input').checked, (l.querySelector('[data-feattag]') || {}).textContent || '', /\(you\)/.test(l.textContent)] : null; }, pid);
+  const named = async (pid) => ((((await dbRow()).settings.features || {}).people || {}).quickPcr || {})[pid];
   const asMedic = async () => { await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' }); id = await freshRun(); };
-  const asOwner = async () => { await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0' }); id = await freshRun(); await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'owner on the card' }); await card(id); };
+  const asOwner = async () => { await T.control({ userName: 'GASTON, MICHAEL', userId: OWNER }); id = await freshRun(); await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'owner on the card' }); await card(id); };
+  const medicSees = (want) => waitFor(async () => { const f = ((await T.storage()).settings || {}).features || {}; return JSON.stringify([f.quickPcr === true, f.people?.quickPcr?.['person-1']?.on ?? null]) === JSON.stringify(want); }, { label: 'it reached the tablet: ' + JSON.stringify(want) });
   await asOwner(); await mgmt();
-  assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-feature=quickPcr]').textContent), 'Off for the crews');
-  await byName('feat-on');
-  await waitFor(async () => (await forMedic())?.on === true, { label: 'on for one medic by name' });
-  await asMedic();
-  await waitFor(async () => ((((await T.storage()).settings || {}).features || {}).people || {}).quickPcr?.['person-1']?.on === true, { label: 'it reached the tablet' });
+  // the owner had it by being the owner; that is by name now, like anyone's: put in the list once, so nothing went away
+  await waitFor(async () => (await dbRow()).settings.features?.v === 2 && (await named(OWNER))?.on === true, { label: 'the owner, named once in what is off for everyone' });
+  await waitFor(async () => JSON.stringify(await person(OWNER)) === JSON.stringify([true, 'on by name', true]), { label: 'the owner in the list, ticked, as "you"' });
+  assert.equal(await now(), '✓ Off for everyone', 'the tick is how it stands');
+  assert.deepEqual(await person('person-1'), [false, '', false], 'the medic: not ticked');
+  assert.equal(await sum(), 'No one has it, except 1 added by name: GASTON, MICHAEL.');
+  // off for everyone, on for one medic: tick the name
+  await tick('person-1', true);
+  await waitFor(async () => (await named('person-1'))?.on === true, { label: 'on for one medic by name' });
+  await waitFor(async () => JSON.stringify(await person('person-1')) === JSON.stringify([true, 'on by name', false]), { label: 'ticked, and tagged' });
+  assert.equal(await sum(), 'No one has it, except 2 added by name: GASTON, MICHAEL; TEST, MEDIC.', 'who the exceptions are is said above the list');
+  await asMedic(); await medicSees([false, true]);
   await card(id);
-  await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR', { label: 'Quick PCR for that medic, off for the crews' });
+  await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR', { label: 'Quick PCR for that medic, off for everyone' });
   assert.equal(await runBtn(id, 'mktpl'), null, 'no Make a Template');
-  // on for everyone, and off for that one by name
+  // on for everyone, and off for that one: untick the name
   await asOwner(); await mgmt();
-  await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-feature=quickPcr]').click());
+  await all('on');
   await waitFor(async () => ((await dbRow()).settings.features || {}).quickPcr === true, { label: 'turned on for the agency' });
+  await waitFor(async () => (await now()) === '✓ On for everyone', { label: 'the tick moved' });
   assert.ok(!((await dbRow()).settings.features || {}).runTemplates, 'the other one stays off');
-  await mgmt(); await byName('feat-off');
-  await waitFor(async () => (await forMedic())?.on === false, { label: 'off for one medic by name' });
-  await asMedic();
-  await waitFor(async () => { const f = ((await T.storage()).settings || {}).features || {}; return f.quickPcr === true && f.people?.quickPcr?.['person-1']?.on === false; }, { label: 'it reached the tablet' });
+  assert.deepEqual(await person('person-1'), [true, '', false], 'ticked like everyone: no exception to show');
+  await tick('person-1', false);
+  await waitFor(async () => (await named('person-1'))?.on === false, { label: 'off for one medic by name' });
+  await waitFor(async () => JSON.stringify(await person('person-1')) === JSON.stringify([false, 'off by name', false]), { label: 'unticked, and tagged' });
+  assert.equal(await sum(), 'Everyone has it, except 1 taken off by name: TEST, MEDIC.');
+  await asMedic(); await medicSees([true, false]);
   await card(id);
   assert.equal(await runBtn(id, 'quick'), null, 'off for that medic, on for everyone');
-  // the name taken off: as for everyone
-  await asOwner(); await mgmt(); await byName('feat-clear');
-  await waitFor(async () => (await forMedic()) === undefined, { label: 'the name removed' });
-  await asMedic();
-  await waitFor(async () => { const f = ((await T.storage()).settings || {}).features || {}; return f.quickPcr === true && !f.people?.quickPcr?.['person-1']; }, { label: 'it reached the tablet' });
+  // ticked again: as for everyone, and the name is off the list
+  await asOwner(); await mgmt(); await tick('person-1', true);
+  await waitFor(async () => (await named('person-1')) === undefined, { label: 'no longer an exception' });
+  await asMedic(); await medicSees([true, null]);
   await card(id);
   await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR', { label: 'Quick PCR for the medic' });
   assert.equal(await runBtn(id, 'mktpl'), null, 'still no Make a Template');
-  // the owner is in each list too (the owner, 2026-12-11): off for themselves, they see it as someone without it does; on
-  // again, or their name removed, they have it; Management stays theirs throughout
-  const OWNER = 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0';
-  const toRuns = async () => { await shEval(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-act=runs]'); if (b) b.click(); }); await waitFor(() => shEval((i) => !!document.getElementById('esosave-host').shadowRoot.querySelector(`.panel .run[data-id="${i}"] [data-act=toggle-log]`), id), { label: 'back on the runs' }); };
-  const self = (act) => shEval(([a, me]) => { const box = document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-fk=quickPcr]'); if (a === 'feat-clear') box.querySelector(`[data-fpid="${me}"] [data-act=feat-clear]`).click(); else { box.querySelector('[data-featsel]').value = me; box.querySelector(`[data-act=${a}]`).click(); } }, [act, OWNER]);
-  const forOwner = async () => ((((await dbRow()).settings.features || {}).people || {}).quickPcr || {})[OWNER];
-  await asOwner(); await mgmt();
-  assert.ok(await shEval((me) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.mgmt [data-fk=quickPcr] [data-featsel] option')).some(o => o.value === me && /GASTON, MICHAEL \(you\)/.test(o.textContent)), OWNER), 'the owner is in the list');
-  await toRuns(); assert.equal(await runBtn(id, 'quick'), 'Quick PCR', 'the owner has it without being named');
-  await mgmt(); await self('feat-off');
-  await waitFor(async () => (await forOwner())?.on === false, { label: 'off for the owner, by their own hand' });
+  // the owner is in the list like anyone else: unticked, it is gone for them; Management stays theirs
+  await asOwner();
+  assert.equal(await runBtn(id, 'quick'), 'Quick PCR', 'the owner has it while it is on for everyone');
+  await mgmt(); await tick(OWNER, false);
+  await waitFor(async () => (await named(OWNER))?.on === false, { label: 'off for the owner, by their own hand' });
   await toRuns(); await waitFor(async () => (await runBtn(id, 'quick')) === null, { label: 'no Quick PCR for the owner now' });
   await mgmt();
-  assert.match(await shEval((me) => document.getElementById('esosave-host').shadowRoot.querySelector(`.mgmt [data-fk=quickPcr] [data-fpid="${me}"]`).textContent, OWNER), /GASTON, MICHAEL \(you\) · off for you/, 'Management is still theirs, and says so');
-  await self('feat-on');
-  await waitFor(async () => (await forOwner())?.on === true, { label: 'on for the owner again' });
+  assert.deepEqual(await person(OWNER), [false, 'off by name', true], 'Management is still theirs, and says how it stands');
+  await tick(OWNER, true);
+  await waitFor(async () => (await named(OWNER)) === undefined, { label: 'ticked again: as for everyone' });
   await toRuns(); await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR', { label: 'Quick PCR is back' });
-  await mgmt(); await self('feat-off'); await waitFor(async () => (await forOwner())?.on === false, { label: 'off once more' });
-  await mgmt(); await self('feat-clear');
-  await waitFor(async () => (await forOwner()) === undefined, { label: 'the owner\'s name removed' });
-  await toRuns(); await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR', { label: 'back to having everything' });
+  // off for everyone, and the owner not named: it is not the owner's either
+  await mgmt(); await all('off');
+  await waitFor(async () => ((await dbRow()).settings.features || {}).quickPcr === false, { label: 'off for everyone' });
+  await toRuns(); await waitFor(async () => (await runBtn(id, 'quick')) === null, { label: 'not the owner\'s by being the owner' });
+  await mgmt(); await tick(OWNER, true);
+  await waitFor(async () => (await named(OWNER))?.on === true, { label: 'the owner named' });
+  await toRuns(); await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR', { label: 'on for the owner by name' });
 });
 
 test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative beside its OK once the report is finished; first the notes of each part of the call (red until filled or Nothing of Note, spoken or typed), then Check PCR, then the cards to answer, then Generate narrative into ESO\'s box and the billers\' list; nothing that names the patient goes to the AI', async () => {
