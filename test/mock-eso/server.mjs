@@ -678,7 +678,10 @@ export function createMockEso() {
         const pq = /^eq\.(.*)$/.exec(u.searchParams.get('person_id') || '');
         const byPid = pq ? [...dbUsers.values()].find(r => r.person_id === pq[1]) : null;
         const like = /^like\.(.*)\*$/.exec(u.searchParams.get('name') || '');
-        if (req.method === 'GET') return send(200, pq ? [byPid].filter(Boolean) : eq ? [dbUsers.get(eq[1])].filter(Boolean) : like ? [...dbUsers.values()].filter(r => String(r.name).startsWith(like[1])) : [...dbUsers.values()]);
+        // The tests were written for a form that sends when Send to ESO is pressed: the agency's row says so (quickAuto: false)
+        // unless a test turns sending by itself on (control.quickAuto, or the row's own value).
+        const served = (r) => (r && r.name === '__agency__' && !control.quickAuto && !(r.settings && 'quickAuto' in r.settings) ? { ...r, settings: { ...(r.settings || {}), quickAuto: false } } : r);
+        if (req.method === 'GET') return send(200, (pq ? [byPid].filter(Boolean) : eq ? [dbUsers.get(eq[1]) || (eq[1] === '__agency__' && !control.quickAuto ? { name: '__agency__', settings: {} } : null)].filter(Boolean) : like ? [...dbUsers.values()].filter(r => String(r.name).startsWith(like[1])) : [...dbUsers.values()]).map(served));
         const b = JSON.parse(body || '{}');
         if (req.method === 'PATCH' && pq) {
           if (!byPid) return send(200, []);

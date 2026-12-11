@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.18.7';
+  const VERSION = '0.19.0';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1965,7 +1965,7 @@
   const SCOPE_ORDER = ['incident', 'patient', 'vitals', 'flowchartTreatments', 'assessments', 'narrative', 'forms', 'billing', 'signatures'];
   async function fillTemplate(a) {
     const run = S.runs[a.recordId];
-    const fail = (error) => post('event', { name: 'templateFilled', recordId: a.recordId, ok: false, error });
+    const fail = (error) => post('event', { name: 'templateFilled', recordId: a.recordId, ok: false, error, auto: a.auto || null });
     if (!run) return fail('Run not found.');
     if (run.locked) return fail('The run is locked.');
     const byScope = templateOps(a.body || {}, a.items !== false);
@@ -1976,10 +1976,10 @@
     if (!total && !extra.length && !rem.length) return fail('The template is empty.');
     let done = 0, held = false; const refused = [], written = [];
     const fieldName = (op) => { const addr = op.address.replace(/\.\['[^']*'\]/g, ''); const f = ((S.catalog && S.catalog.fields) || []).find(x => x.a === addr || x.a === addr.replace(/\.[^.]+$/, '')); return f ? f.n : addr; };
-    post('event', { name: 'templateProgress', recordId: a.recordId, done, total, scope: scopes[0] });
+    if (!a.auto) post('event', { name: 'templateProgress', recordId: a.recordId, done, total, scope: scopes[0] });
     for (const sc of scopes) {
       const r = await saveOpsIsolating(run, sc, byScope[sc], sc + ' tab', 'template');
-      if (!r.ok) { log(run, `Template "${a.tplName || ''}": could not fill the ${sc} tab. ${r.error}${r.body ? ' Body: ' + String(r.body).slice(0, 1000) : ''}`, 'error'); return post('event', { name: 'templateFilled', recordId: a.recordId, ok: false, error: r.error, written, refused }); }
+      if (!r.ok) { log(run, `Template "${a.tplName || ''}": could not fill the ${sc} tab. ${r.error}${r.body ? ' Body: ' + String(r.body).slice(0, 1000) : ''}`, 'error'); return post('event', { name: 'templateFilled', recordId: a.recordId, ok: false, error: r.error, written, refused, auto: a.auto || null }); }
       if (r.held) held = true;
       // what the fill wrote of the call's own (a time, a crew member's role) is the run's now, as it would be from ESO's own save
       { const took = byScope[sc].filter(op => !r.refused.some(x => x.op === op)); noteTimes(run, took); noteListOps(run, took.filter(op => /^incident\.crew\./.test(op.address || ''))); }
@@ -1992,7 +1992,7 @@
       for (const x of r.refused) { const name = fieldName(x.op) + entryOf(x.op); refused.push({ scope: sc, name, address: x.op.address, error: x.error }); log(run, `Template "${a.tplName || ''}": ESO would not take ${name} (${x.op.address}; sent as ${sentAs(x.op)}) on the ${sc} tab: ${x.error}. Left out.`, 'warn'); }
       written.push(sc);
       done += byScope[sc].length;
-      post('event', { name: 'templateProgress', recordId: a.recordId, done, total, scope: sc, held });
+      if (!a.auto) post('event', { name: 'templateProgress', recordId: a.recordId, done, total, scope: sc, held });
     }
     if (a.tplId) { run.tplFilled = run.tplFilled || {}; run.tplFilled[a.tplId] = Date.now(); persist(run); }
     if (extra.length) { // as the facesheet fill always wrote them: one save, a phone with its number and its kind together
@@ -2041,7 +2041,7 @@
       else if (r.held) held = true;
     }
     log(run, `Template "${a.tplName || ''}": filled ${total - refused.length} fields across ${scopes.length} tab${scopes.length === 1 ? '' : 's'}${refused.length ? `; ${refused.length} refused by ESO and left out` : ''}${held ? '; held until ESO answers' : ''}.`, refused.length || held ? 'warn' : 'good');
-    post('event', { name: 'templateFilled', recordId: a.recordId, ok: true, held, total: total - refused.length, scopes, refused });
+    post('event', { name: 'templateFilled', recordId: a.recordId, ok: true, held, total: total - refused.length, scopes, refused, auto: a.auto || null });
   }
 
   // The chart as ESO holds it now, every tab (re-read with signal, the saved copy otherwise, held

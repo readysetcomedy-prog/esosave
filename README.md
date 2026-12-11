@@ -709,7 +709,9 @@ to bad signal or a hung page.
   answered and sent again, and an entry already sent is not sent twice. The form and the run say
   the same: when it opens, the form shows what this browser knows of the run (what was done in
   ESO as well as here), an entry or a document that went to ESO can still be changed or removed
-  on the form, and the next **Send to ESO** carries only that change. **Use a template** brings
+  on the form, and the next **Send to ESO** carries only that change. Unless the agency turns it
+  off under Management, the form sends by itself: what is entered goes onto the run a few
+  seconds later, in the background. **Use a template** brings
   one onto the form; **Save as template** makes one from it. The agency's template locks do not
   apply to what a medic enters here. The narrative is typed by hand for now; the answers are kept
   with the draft as the facts an AI writer will be given. The questions are one list (`QPCR` in

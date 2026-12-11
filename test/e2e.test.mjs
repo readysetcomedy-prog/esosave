@@ -3594,6 +3594,90 @@ test('Quick PCR and the run say the same: an entry that went to ESO can still be
   assert.deepEqual((await draft()).items.filter(x => x.kind === 'vital').map(x => x.fields['pulse.pulseRate'].v), ['77'], 'the vital deleted in ESO is off the form');
 });
 
+test('Quick PCR sends by itself: what is entered goes onto the run a few seconds later with the form still open and nothing pressed; an entry goes once its window is shut and it has its time, a change to it as a change, a removal as a removal; what ESO would not take is said and not asked again; closing sends what is left', async () => {
+  await featuresOn();
+  { const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+    await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, quickAuto: true } }) }); } // as it is for real: the other tests turn it off
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', reject500: null });
+  const id = await freshRun();
+  await featuresReached();
+  try {
+    await app(() => { for (const [k, v] of [['dispatched', '14:02'], ['onScene', '14:11'], ['departScene', '14:29']]) window.app.edit('incident', `incident.incidentTimes.${k}Time`, `09/15/2026 ${v}:00`, 'datetime'); });
+    await waitFor(async () => !!(await T.record(id)).tree.incident?.incidentTimes?.departSceneTime, { label: 'times on the run' });
+    await app(() => window.app.openTab('Incident'));
+    await waitFor(async () => !!(await T.storage()).catalog && ((await T.storage()).settings || {}).quickAuto === true, { label: 'catalog, and sending by itself on' });
+    const draft = async () => (await T.storage())['qpcr:' + id];
+    const tree = async () => (await T.record(id)).tree;
+    const vitals = () => T.record(id).then(r => Object.values(r.tree.vitals?.vitalSigns || {}));
+    const val = (sel) => shEval((x) => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + x).value, sel);
+    const bub = (q, label) => shEval(([qid, l]) => { const b = Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll(`.tplwin .qq[data-q="${qid}"] .bub`)).find(x => x.textContent.trim() === l); if (!b) throw new Error(`no bubble ${qid} ${l}`); b.click(); }, [q, label]);
+    const noAsk = async () => assert.ok(!(await shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.veil'))), 'nothing is asked and nothing covers the form');
+    await openRunCard(id); await runClick(id, 'quick');
+    await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' });
+    assert.equal(await tw('[data-qauto]'), 'What you enter goes to ESO by itself');
+    // ---- an answer: on the run a few seconds later, nothing pressed, the form still open
+    await bub('type', '911 call');
+    await waitFor(async () => (await tree()).incident?.response?.runTypeId === 326, { label: 'the answer is on the run, by itself', timeout: 20000 });
+    await noAsk(); assert.ok(await twHas('.qq[data-q="type"]'), 'the form is still open');
+    await waitFor(async () => /^✓ In ESO \d\d:\d\d$/.test((await tw('[data-qauto]')) || ''), { label: 'the form says it is in ESO' });
+    assert.ok(Object.keys((await draft()).pushed || {}).includes('incident.response.runTypeId'), 'what went is remembered, so it does not go again');
+    // changed: the change goes
+    await bub('type', 'Emergency transfer');
+    await waitFor(async () => (await tree()).incident.response.runTypeId === 325, { label: 'the change, by itself', timeout: 20000 });
+    // ---- an entry: not while its window is open, not before it has its time; then by itself
+    await twClick('.qhead [data-qact=feed]'); await waitFor(() => twHas('[data-feedadd]'), { label: 'the feed' });
+    await twClick('[data-qadd="vitals.vitalSigns"]');
+    await waitFor(() => twHas('.qmodal .qcard[data-item]'), { label: 'a vital' });
+    const vi = await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qmodal .qcard[data-item]').dataset.item);
+    await twType(`.qcard ${rowSel(vi + '|pulse.pulseRate')} [data-in]`, '88');
+    await sleep(6000);
+    assert.equal((await vitals()).length, 0, 'an entry whose window is open, with no time yet, has not gone');
+    await twType('.qcard [data-itemtime]', '1420'); await waitFor(async () => (await val('.qcard [data-itemtime]')) === '14:20', { label: 'its time' });
+    await twClick('.qcard [data-qact=closeitem]'); await waitFor(async () => !(await twHas('.qmodal')), { label: 'window shut' });
+    await waitFor(async () => { const v = await vitals(); return v.length === 1 && v[0].pulse?.pulseRate === '88'; }, { label: 'the vital, by itself', timeout: 20000 });
+    const first = (await vitals())[0];
+    await waitFor(async () => { const it = ((await draft()).items || []).find(x => x.kind === 'vital'); return it && it.sent && it.eso && !it.key; }, { label: 'the form knows it is on the run' });
+    // a change to it goes as a change to that entry
+    await twClick(`[data-openitem="${vi}"]`); await waitFor(() => twHas(`.qmodal .qcard[data-item="${vi}"]`), { label: 'its window' });
+    await twType(`.qcard ${rowSel(vi + '|pulse.pulseRate')} [data-in]`, '90');
+    await twClick('.qcard [data-qact=closeitem]'); await waitFor(async () => !(await twHas('.qmodal')), { label: 'window shut' });
+    await waitFor(async () => { const v = await vitals(); return v.length === 1 && v[0].pulse?.pulseRate === '90' && v[0].itemId === first.itemId; }, { label: 'changed in place, by itself', timeout: 20000 });
+    // taken off the form: off the run
+    await twClick(`[data-openitem="${vi}"]`); await waitFor(() => twHas(`.qmodal .qcard[data-item="${vi}"]`), { label: 'its window' });
+    await twClick('.qcard [data-remove]');
+    await waitFor(async () => (await vitals()).length === 0, { label: 'off the run, by itself', timeout: 20000 });
+    await noAsk();
+    // ---- what ESO would not take is said on the review and not asked again; changed, it goes
+    await twClick('.pages [data-step="0"]');
+    await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form again' });
+    await T.control({ reject500: 328 });
+    await bub('type', 'Mutual aid');
+    await twClick('[data-step="5"]');
+    await waitFor(async () => /ESO would not take \(1\)[\s\S]*Run Type \(incident tab\): HTTP 500/.test((await tw('[data-qrefused]')) || ''), { label: 'said on the review', timeout: 30000 });
+    assert.equal((await tree()).incident.response.runTypeId, 325, 'the run keeps what it had');
+    assert.match(await tw('[data-qautonote]'), /What you enter goes onto .* by itself, a few seconds after you enter it\./);
+    { const before = ((await T.run(id)).log || []).length; await sleep(8000);
+      const after = ((await T.run(id)).log || []).slice(before).filter(l => /would not take Run Type/.test(l.msg || ''));
+      assert.equal(after.length, 0, 'ESO is not asked the same thing again every few seconds'); }
+    await T.control({ reject500: null });
+    await twClick('[data-step="0"]'); await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the first part' });
+    await bub('type', '911 call');
+    await waitFor(async () => (await tree()).incident.response.runTypeId === 326, { label: 'changed: it goes', timeout: 20000 });
+    await twClick('[data-step="5"]');
+    await waitFor(async () => !(await twHas('[data-qrefused]')), { label: 'and it is off the list of what ESO would not take' });
+    await twClick('[data-step="0"]'); await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the first part' });
+    // ---- shut right after an answer: what is left goes first
+    await bub('lights', 'Yes');
+    await twClick('.tophead [data-qact=close]');
+    await waitFor(async () => (await tree()).incident.response.priorityId === 330, { label: 'the last answer went as the form was shut', timeout: 20000 });
+    await waitFor(async () => !(await twHas('.qhead')), { label: 'the form is shut' });
+  } finally {
+    await T.control({ reject500: null });
+    const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} }; const { quickAuto, ...rest } = row.settings || {};
+    await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: rest }) });
+  }
+});
+
 test('Quick PCR: a hospital\'s designation and department are asked where the scene is a hospital and where the destination is one: the likeliest as bubbles, More for the rest, a bubble tapped again un-picked; they go to ESO\'s own fields, and one un-picked that is on the run is cleared there', async () => {
   await featuresOn();
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });

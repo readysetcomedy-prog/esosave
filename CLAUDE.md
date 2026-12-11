@@ -495,6 +495,42 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.19.0: the Quick PCR sends by itself** (the owner, 2026-12-11: he put a hospital's designation
+  on the form, ESO still wanted it, and "it did not automatically put it into eso without me
+  having to send it. I thought we decided to put everything in automatically because the browser
+  knows the last thing that was done in both". 0.18.0 had only made Send to ESO send the
+  difference; sending in the background was left out then. It is in now.)
+  - `quickSave` ends with `quickAutoKick`: 3.5 s after the last change `quickAutoPush` sends what
+    changed (`quickAutoBody`): the fields whose value is not the one last sent (`qk.pushed`,
+    compared with `canonF`), new entries that are not empty, have their time and whose window is
+    shut, changes to entries on the run (`edits`), removals (`gone`). The same `fillTemplate`
+    on the page side, with `auto: <id>`: no progress, no prompt, the answer carries the id
+    (`onAutoFilled`). Nothing is redrawn under the medic's hands: only the line beside Send to
+    ESO (`[data-qauto]`: "Sending to ESO…", "✓ In ESO 13:42").
+  - `quickApplySent(items, q, info, p)` puts a send's result onto the form, IN PLACE (entry
+    windows hold on to their entry): in memory while the form is open, onto the saved copy when
+    it is not (`quickSent`, and `onAutoFilled` when the form was shut meanwhile). `info.snaps`
+    is each entry as it was SENT, so what is typed while a send is under way is still a change.
+  - Not asked twice: a field ESO refused (`qk.refusedF`), an entry it refused (`it.bad`), a
+    change it refused (`it.badEdit`), a removal (`g.bad`) are left alone until they are changed;
+    when something else goes in, what was refused before is tried once more (it may have waited
+    on that). A whole tab refused (one thing with no reason, HTTP 500) is tried once more 6 s
+    on; refused twice it is treated as refused. Any other failure waits 45 s. `qk.refusedSay`
+    (`[{k, t}]`) is the list on the review, "ESO would not take (n)", and a line goes when its
+    field or entry has gone in.
+  - Shut (Close, Pull CAD) or Send to ESO: `quickAutoFlush` waits for a send under way, then
+    sends what is left. Send to ESO still sends everything at once. The paperwork goes when the
+    Attachments page is left and when the form is shut (`quickAttAuto`).
+  - Management > "Quick PCR: sending to ESO": By itself / Only with Send to ESO
+    (`settings.quickAuto`, the agency's, on unless turned off). THE TESTS RUN WITH IT OFF: the
+    stand-in's settings table serves `quickAuto: false` for the agency unless a test sets it
+    (`control.quickAuto` or the row), because they were written for a form that sends on Send.
+    "Quick PCR sends by itself" is the test with it on.
+  - Also: `quickWants` takes off what the form holds for the call's own fields (a designation,
+    a name), and a hospital's designation or department is red while ESO's validation asks for
+    it (`quickMust`).
+  - NOT tried on real ESO. Not known there: how ESO behaves when the form sends a field before
+    the one it depends on (the refused one is tried again when something else goes in).
 - **0.18.7: a hospital's designation and department, on the Quick PCR** (the owner, 2026-12-11).
   They are ESO's own fields under the scene and the destination on the Incident tab
   (`incident.<scene|destination>.predefinedAddress.hospitalDesignationID` and `.departmentID`),

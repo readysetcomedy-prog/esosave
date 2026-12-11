@@ -77,7 +77,7 @@
   // ones, the lock list, the template locks and the managers.
   const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'wasteForm', 'quickVitals', 'vitalCopySkip', 'facilitySending', 'facilityDestination', 'signature', 'myBubbles', 'myBubblesOff'];
   const DEFAULT_LOCKS = ['purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff'];
-  const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features', 'pcsChecks', 'org']; // always the agency's: never a person's, never a Settings switch
+  const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features', 'pcsChecks', 'org', 'quickAuto']; // always the agency's: never a person's, never a Settings switch
   const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k) && k !== 'signature' && k !== 'myBubbles' && k !== 'myBubblesOff') : DEFAULT_LOCKS.slice();
   const isLocked = (k) => locksIn(settings).includes(k);
   // The open settings follow the ESO login: one row per login in the agency's table, written when
@@ -265,7 +265,7 @@
     } else if (type === 'event' && payload && payload.name === 'templateProgress') {
       onTemplateProgress(payload);
     } else if (type === 'event' && payload && payload.name === 'templateFilled') {
-      onTemplateFilled(payload);
+      if (payload.auto) onAutoFilled(payload); else onTemplateFilled(payload);
     } else if (type === 'event' && payload && payload.name === 'sendPrompt') {
       showSendPrompt(payload);
     } else if (type === 'event' && payload && payload.name === 'sent') {
@@ -777,7 +777,7 @@
     wireTl();
     const tlIn = panel.querySelector('.mgmt [data-tlq]');
     if (tlIn) tlIn.addEventListener('input', () => { tlq = tlIn.value; const box = panel.querySelector('.mgmt .tlbody'); if (box) { box.innerHTML = templateLocksBody(); wireTl(); } });
-    panel.querySelectorAll('.mgmt [data-act], .mgmt [data-slock], .mgmt [data-featall], .mgmt [data-orgset]').forEach(el => el.addEventListener('click', onManagement));
+    panel.querySelectorAll('.mgmt [data-act], .mgmt [data-slock], .mgmt [data-featall], .mgmt [data-orgset], .mgmt [data-autoset]').forEach(el => el.addEventListener('click', onManagement));
     panel.querySelectorAll('.mgmt [data-perm], .mgmt [data-pcscheck], .mgmt [data-featp]').forEach(el => el.addEventListener('change', onManagement));
     panel.querySelectorAll('[data-act]').forEach(el => { if (!el.closest('.mgmt')) el.addEventListener('click', onPanelAction); });
   }
@@ -1221,6 +1221,7 @@
       settings.locks = locksIn(src); settings.managers = src.managers && typeof src.managers === 'object' ? src.managers : {};
       Object.assign(settings, lockedSettings(src));
       if (!('org' in src)) delete settings.org; // the requirement is whatever the row says
+      if (!('quickAuto' in src)) delete settings.quickAuto; // by itself, unless the row says otherwise
       await sset({ settings }); toPage('settings', settings); orgSync(); renderTimes(); layoutQuick();
       if (panelOpen) { if (can('approveTemplates') || can('deleteTemplates')) mgmtLoad(); renderPanel(); }
     } catch (e) { /* no signal: the tablet's copy stands */ }
@@ -1231,7 +1232,7 @@
   let agencyQueue = Promise.resolve();
   function pushAgency(keys) { const run = () => pushAgencyNow(keys); agencyQueue = agencyQueue.then(run, run); return agencyQueue; }
   async function pushAgencyNow(keys) {
-    const allowed = (k) => isAdmin() || (k === 'managers' || k === 'features' || k === 'pcsChecks' || k === 'org' ? false : k === 'tplLocks' ? can('lockTemplates') : can('lockSettings'));
+    const allowed = (k) => isAdmin() || (k === 'managers' || k === 'features' || k === 'pcsChecks' || k === 'org' || k === 'quickAuto' ? false : k === 'tplLocks' ? can('lockTemplates') : can('lockSettings'));
     const want = (keys || AGENCY_ONLY.concat(locksIn(settings))).filter(allowed);
     if (!want.length) return;
     try {
@@ -1319,6 +1320,9 @@
             ${seg('data-featall', on, 'Off for everyone', 'On for everyone')}
             <div class="muted" data-featsum>${on ? `Everyone has it${exOff.length ? `, except ${exOff.length} taken off by name: ${esc(names(exOff))}` : ''}.` : `No one has it${exOn.length ? `, except ${exOn.length} added by name: ${esc(names(exOn))}` : ''}.`}</div>
             <details class="fold sub" data-fold="m:feat:${k}" ${openFold.has('m:feat:' + k) ? 'open' : ''}><summary>People<span class="cnt">${nHas} of ${crew.length} have it</span></summary><div class="foldb">${crew.map(c => `<label class="s" data-featperson="${esc(c.id)}"><input type="checkbox" data-featp="${esc(c.id)}" ${has(c.id) ? 'checked' : ''}> ${esc(c.name)}${c.id === userId ? ' <b>(you)</b>' : ''}${tag(c.id)}</label>`).join('') || '<div class="muted">Open a run once so ESO\'s list of people is loaded.</div>'}</div></details></div>`; }).join('') + '</div>');
+      { const on = autoOn();
+        parts.push(`<div class="msec" data-autosec><div class="mh">Quick PCR: sending to ESO</div><div class="muted">By itself: what is entered on the Quick PCR goes onto the run in ESO a few seconds later, in the background, and the paperwork goes when its page is left. Only with Send to ESO: nothing goes until Send to ESO is pressed. The button with the tick is how it stands now, for everyone.</div>
+          ${seg('data-autoset', on, 'Only with Send to ESO', 'By itself')}</div>`); }
       { const o = settings.org && typeof settings.org === 'object' ? settings.org : {}, on = o.on === true && !!o.id, tail = (x) => (x ? '…' + String(x).slice(-6) : 'not seen yet'), differs = !!(o.id && orgSeen && String(o.id).toLowerCase() !== orgSeen);
         parts.push(`<div class="msec" data-orgsec><div class="mh">Only for this organization</div><div class="muted">Required, ESO Save works only where ESO is signed in to your organization: anyone else gets "ESO Save cannot be used with your organization" and nothing more. The button with the tick is how it stands now. Your organization is told apart by an id ESO itself uses for it; choosing Required saves the id this device sees. You are never shut out, so if people of your own are being shut out, choose Not required.</div>
           ${seg('data-orgset', on, 'Not required', 'Required', !on && !orgSeen ? 'disabled title="Open a run once so ESO\'s id for the organization is seen"' : '')}
@@ -1392,6 +1396,11 @@
         if (!isAdmin()) return;
         settings.pcsChecks = { ...(settings.pcsChecks && typeof settings.pcsChecks === 'object' ? settings.pcsChecks : {}), [el.dataset.pcscheck]: !!el.checked };
         await saveAgency(['pcsChecks']);
+      } else if (el.dataset.autoset) {
+        if (!isAdmin()) return;
+        const want = el.dataset.autoset === 'on'; if (want === autoOn()) return;
+        settings.quickAuto = want;
+        await saveAgency(['quickAuto']);
       } else if (el.dataset.orgset) {
         if (!isAdmin()) return;
         const o = settings.org && typeof settings.org === 'object' ? settings.org : {}, on = o.on === true && !!o.id, want = el.dataset.orgset === 'on';
@@ -5445,6 +5454,7 @@
     return qPatient(a) && (['als', 'bls', 'refused'].includes(a.end) || quickOn(pi).some(q => q.id !== 'end' && !q.flag && !!quickAnswered(q)));
   }
   function quickMust(pi, q, started) {
+    if (q.fac) { const f = facDef(q.fac[0], q.fac[1]), v = f && (ed.quick.val || {})[f.r]; return !!(v && v.err); } // asked for by ESO's own validation: red until answered
     if (q.entry || q.text || q.check || q.flag || q.optional || q.id === 'narrative' || q.id === 'complaint2') return false;
     if (q.id === 'reqBy' || q.id === 'firstUnit') return true;
     const a = ed.quick.ans;
@@ -5680,7 +5690,7 @@
     for (const [a, { f, q, ph }] of quickDirect()) {
       if (!have(a)) continue;
       const now = valOf(a), moved = a in known ? now !== known[a] : false;
-      if (quickShown(ph, q) && !Object.values(qk.set || {}).flat().includes(a) && (moved || (!ed.fields[a] && now && !(f.t === 'multiselect' && qk.multi && qk.multi[a])))) { /* (an all-that-apply answer that is on the run and empty here was un-picked here: that waits for the send) */ if (F[a]) ed.fields[a] = F[a]; else delete ed.fields[a]; }
+      if (quickShown(ph, q) && !Object.values(qk.set || {}).flat().includes(a) && (moved || (!ed.fields[a] && now && !(f.t === 'multiselect' && qk.multi && qk.multi[a])))) { /* (an all-that-apply answer that is on the run and empty here was un-picked here: that waits for the send) */ if (F[a]) { ed.fields[a] = F[a]; (qk.pushed = qk.pushed || {})[a] = canonF(F[a]); } else delete ed.fields[a]; }
       if (f.t === 'multiselect') { qk.multi = qk.multi || {}; if (F[a]) qk.multi[a] = { r: f.r, v: (Array.isArray(F[a].v) ? F[a].v : [F[a].v]).filter(v => v !== null && v !== '') }; else delete qk.multi[a]; }
       known[a] = now;
     }
@@ -5722,6 +5732,145 @@
       qk.attGone = (qk.attGone || []).filter(g => on.has(String(g.itemId)));
     }
   }
+  // ---- The form sends by itself (the owner, 2026-12-11: "it did not automatically put it into eso without me having to send
+  // it. I thought we decided to put everything in automatically because the browser knows the last thing that was done in both").
+  // A few seconds after the last change, what changed goes onto the run in the background: the fields whose value is not the
+  // one last sent (`qk.pushed`), new entries that have their time and whose window is shut, changes to entries on the run,
+  // what was taken off. Nothing is asked and the form stays open. Send to ESO still sends everything at once. The agency can
+  // turn it off under Management (`settings.quickAuto`), and then only Send to ESO sends.
+  //   An entry with no time waits for its time. A value ESO would not take is not sent again until it is changed
+  //   (`qk.refusedF`, `it.bad`), so ESO is not asked the same thing every few seconds. With no signal the page side holds
+  //   the changes like any save.
+  const autoOn = () => settings.quickAuto !== false;
+  const canonF = (f) => JSON.stringify([canon(f.v), (Array.isArray(f.del) ? f.del : []).map(String).sort(), f.clear === true]);
+  const goneKey = (g) => `${g.root}|${g.eso || ''}|${g.key || ''}|${g.id == null ? '' : g.id}`;
+  const quickAutoInfo = new Map(); let quickAutoTimer = null, quickAutoN = 0;
+  // What a send did, put onto the form: in memory while the form is open, onto its saved copy when it is not. In place: the
+  // entry windows hold on to their entry. `info` is what was sent (the ids new entries went under, the entries changed, each
+  // as it was at that moment, the fields as sent); `p` is the page side's answer (what ESO refused).
+  function quickApplySent(items, q, info, p) {
+    const refused = (p && p.refused) || [];
+    const bad = refused.map(x => /^(.*?)\.\['([^']+)'\](?:\.(.+))?$/.exec(String(x.address || ''))).filter(Boolean).map(m => ({ root: m[1], id: m[2], rel: (m[3] || '').replace(/\.\['[^']*'\]$/, '') }));
+    const badAddr = new Set(refused.map(x => String(x.address || ''))), keys = new Set(info.keys || []), edits = new Set(info.edits || []), snaps = info.snaps || {}, okItems = [];
+    for (const it of (items || [])) {
+      const id = it.key || it.eso; if (!((it.key && keys.has(it.key)) || (it.eso && edits.has(it.eso)))) continue;
+      if (bad.some(b => b.root === it.root && b.id === id && !b.rel)) { delete it.key; it.bad = snapKey(itemSnap(it)); continue; } // ESO refused the entry itself: it stays, and goes again once it is changed
+      const snap = snaps[id] ? { f: { ...snaps[id].f }, g: (snaps[id].g || []).slice(), at: snaps[id].at } : itemSnap(it);
+      if (it.key && keys.has(it.key)) { it.eso = it.key; delete it.key; delete it.base; delete it.bad; it.sent = true; }
+      delete it.badEdit; okItems.push(`it:${it.root}:${Math.floor((it.at || 0) / 60000)}`, `${it.root}.['${it.eso}']`);
+      // a value of the entry ESO refused is not on the run: taken off the entry here too when it is still what was sent
+      for (const b of bad) if (b.root === it.root && b.id === id && b.rel) { if (it.fields && it.fields[b.rel] && canon(it.fields[b.rel].v) === snap.f[b.rel]) delete it.fields[b.rel]; delete snap.f[b.rel]; }
+      it.was = snap;
+    }
+    q.pushed = q.pushed && typeof q.pushed === 'object' ? q.pushed : {}; q.refusedF = q.refusedF && typeof q.refusedF === 'object' ? q.refusedF : {};
+    let took = 0;
+    for (const [a, c] of Object.entries(info.fields || {})) { if (badAddr.has(a)) q.refusedF[a] = c; else { q.pushed[a] = c; delete q.refusedF[a]; took++; } }
+    if (took) for (const a of Object.keys(q.refusedF)) if (!(a in (info.fields || {}))) delete q.refusedF[a]; // something else went in: what ESO would not take before is tried once more (it may have been waiting on that)
+    if (info.multi) { q.multi = { ...(q.multi || {}) }; for (const [a, m] of Object.entries(info.multi)) { if (m.v.length) q.multi[a] = m; else delete q.multi[a]; } }
+    { const sent = new Set(info.gone || []), still = new Set(refused.filter(x => x.name === 'Taking an entry off the run').map(x => String(x.address || '')));
+      q.gone = (q.gone || []).filter(g => !sent.has(goneKey(g)) || (g.eso && still.has(`${g.root}.['${g.eso}']`))).map(g => (g.eso && still.has(`${g.root}.['${g.eso}']`) ? { ...g, bad: true } : g)); }
+    if (info.extra) q.fsExtra = [];
+    if (info.protocolAge != null) q.pushedAge = info.protocolAge;
+    if (info.place) q.pushedPlace = JSON.stringify(info.place);
+    // the list of what ESO would not take: a line goes when its field or its entry has gone in since
+    q.refusedSay = (q.refusedSay || []).map(x => (typeof x === 'string' ? { k: '', t: x } : x)).filter(x => !(x.k && (x.k in (info.fields || {}) && !badAddr.has(x.k))) && !okItems.some(k => x.k === k || (x.k && x.k.startsWith(k + '.'))) && !refused.some(r => String(r.address || '') === x.k))
+      .concat(refused.map(r => ({ k: String(r.address || ''), t: `${r.name} (${r.scope} tab): ${String(r.error || '').slice(0, 160)}` }))).slice(-8);
+    q.sentAt = Date.now();
+  }
+  // what a send carries, made ready the way ESO takes it: an assessment's areas completed, the blanks of a text filled
+  function quickFinish(body, run) {
+    for (const it of body.items) if (it.kind === 'assessment') it.findings = axComplete(it.findings);
+    const blank = (f) => f && f.t === 'string' && typeof f.v === 'string' ? { ...f, v: fillBlanks(f.v, run) } : f;
+    for (const a of Object.keys(body.fields)) body.fields[a] = blank(body.fields[a]);
+    for (const it of body.items) { it.fields = { ...it.fields }; for (const k of Object.keys(it.fields)) it.fields[k] = blank(it.fields[k]); }
+    for (const e of (body.edits || [])) for (const k of Object.keys(e.set)) e.set[k] = e.set[k].t === 'string' && typeof e.set[k].v === 'string' ? { ...e.set[k], v: fillBlanks(e.set[k].v, run) } : e.set[k];
+    return body;
+  }
+  // what a send is remembered by, for `quickApplySent`
+  function quickSendInfo(recordId, body, remove, extra, protocolAge, place, canonOf) {
+    const snaps = {}; for (const it of ed.items) { if (it.key && body.items.some(x => x.key === it.key)) snaps[it.key] = itemSnap(it); else if (it.eso && (body.edits || []).some(e => e.id === it.eso)) snaps[it.eso] = itemSnap(it); }
+    return { recordId, keys: body.items.map(it => it.key).filter(Boolean), edits: (body.edits || []).map(e => e.id), snaps, fields: canonOf, gone: remove.map(goneKey), extra: extra.length, protocolAge, place,
+      multi: Object.fromEntries(Object.entries(body.fields).filter(([, f]) => f && f.t === 'multiselect' && f.r).map(([a, f]) => [a, { r: f.r, v: (Array.isArray(f.v) ? f.v : [f.v]).filter(v => v !== null && v !== '') }])) };
+  }
+  // what has changed since the last send and can go now; null when nothing has
+  function quickAutoBody() {
+    const qk = ed.quick, run = currentRun(), openIt = qk.modal && qk.modal.item != null ? ed.items[qk.modal.item] : null;
+    const ready = (it) => it !== openIt && !quickEmpty(it) && !utoSet(ed.fields, it.root) && (!TIMED.includes(it.kind) || !!it.at) && !(it.bad && it.bad === snapKey(itemSnap(it)));
+    const replaced = ed.items.filter(it => ready(it) && quickReplaces(it)), go = new Set();
+    for (const it of ed.items) if ((!it.sent || replaced.includes(it)) && ready(it)) { if (!it.key) it.key = newKey(); go.add(it.key); }
+    const b = quickBody();
+    b.items = b.items.filter(x => x.key && go.has(x.key));
+    b.edits = (b.edits || []).filter(e => { if (openIt && openIt.eso === e.id) return false; const it = ed.items.find(x => x.eso === e.id); return !(it && it.badEdit && it.badEdit === snapKey(itemSnap(it))); });
+    const pushed = qk.pushed || {}, refusedF = qk.refusedF || {}, fields = {}, canonOf = {};
+    for (const [a, f] of Object.entries(b.fields)) { const c = canonF(f); if (pushed[a] !== c && refusedF[a] !== c) { fields[a] = f; canonOf[a] = c; } }
+    b.fields = fields;
+    const remove = (qk.gone || []).filter(g => !g.bad).concat(replaced.filter(it => it.eso).map(it => ({ root: it.root, kind: it.kind, r: it.r || rootRef(it.root), t: it.t || rootType(it.kind), eso: it.eso, n: '' })));
+    const extra = (qk.fsExtra || []).slice();
+    const pa = quickProtocolAge(), age = pa && pa.e ? pa.e.id : null, protocolAge = age != null && qk.pushedAge !== age ? age : null;
+    const zq = quickAll().find(x => x.q.zip), zip = zq && quickShown(zq.ph, zq.q) ? String(qk.ans.zip || '') : '', pl = zip.length === 5 ? qk.ans.place || null : null, place = pl && JSON.stringify(pl) !== qk.pushedPlace ? pl : null;
+    if (!Object.keys(fields).length && !b.items.length && !b.edits.length && !remove.length && !extra.length && protocolAge == null && !place) return null;
+    const info = quickSendInfo(qk.recordId, b, remove, extra, protocolAge, place, canonOf);
+    return { body: quickFinish(b, run), remove, extra, protocolAge, place, info };
+  }
+  function quickAutoSay() {
+    if (!ed || !ed.quick) return; const qk = ed.quick;
+    qk.autoSay = !autoOn() ? '' : qk.autoBusy ? 'Sending to ESO…' : qk.autoFailAt && Date.now() - qk.autoFailAt < (qk.autoFailWait || 45000) ? 'ESO did not take the last change: trying again shortly' : qk.autoSent ? `✓ In ESO ${hhmm(qk.autoSent)}${qk.autoHeld ? ' (held: no signal)' : ''}` : 'What you enter goes to ESO by itself';
+    if (autoOn() && !qk.autoBusy && (qk.refusedSay || []).length) qk.autoSay += ` · ESO would not take ${qk.refusedSay.length}: see the end of the form`;
+    const el = tplWin && tplWin.querySelector('[data-qauto]'); if (el) el.textContent = qk.autoSay;
+  }
+  function quickAutoKick() { if (!autoOn() || !ed || !ed.quick) return; clearTimeout(quickAutoTimer); quickAutoTimer = setTimeout(() => { quickAutoPush().catch(() => {}); }, 3500); }
+  async function quickAutoPush() {
+    clearTimeout(quickAutoTimer); quickAutoTimer = null;
+    if (!ed || !ed.quick || !autoOn() || off() || !featureOn('quickPcr')) return false;
+    const qk = ed.quick, run = currentRun();
+    if (!run || run.recordId !== qk.recordId || run.locked || qk.autoBusy || tplFilling) return false;
+    { const wait = qk.autoFailWait || 45000; if (qk.autoFailAt && Date.now() - qk.autoFailAt < wait) { quickAutoTimer = setTimeout(() => { quickAutoPush().catch(() => {}); }, wait + 500 - (Date.now() - qk.autoFailAt)); return false; } }
+    const x = quickAutoBody(); if (!x) { quickAutoSay(); return false; }
+    const id = `a${++quickAutoN}${Date.now().toString(36)}`;
+    quickAutoInfo.set(id, x.info); qk.autoBusy = id; quickAutoSay();
+    await quickSave(); // the ids the new entries go under are kept before they go
+    toPage('action', { name: 'fillTemplate', recordId: x.info.recordId, body: x.body, tplName: 'Quick PCR', tplId: null, items: true, place: x.place || null, extra: x.extra, protocolAge: x.protocolAge, remove: x.remove, auto: id });
+    setTimeout(() => { if (!quickAutoInfo.has(id)) return; quickAutoInfo.delete(id); if (ed && ed.quick && ed.quick.autoBusy === id) { ed.quick.autoBusy = null; ed.quick.autoFailAt = Date.now(); quickAutoSay(); quickAutoKick(); } }, 180000); // no answer from the page side
+    return true;
+  }
+  // before the form is shut (Close, Pull CAD, Send to ESO): a send under way is waited for, then what is left goes
+  async function quickAutoFlush() {
+    if (!ed || !ed.quick || !autoOn()) return;
+    const mine = ed.quick, t0 = Date.now();
+    while (ed && ed.quick === mine && mine.autoBusy && Date.now() - t0 < 10000) await new Promise(r => setTimeout(r, 150));
+    if (ed && ed.quick === mine) await quickAutoPush();
+  }
+  async function onAutoFilled(p) {
+    const info = quickAutoInfo.get(p.auto); if (!info) return; quickAutoInfo.delete(p.auto);
+    if (ed && ed.quick && ed.quick.recordId === info.recordId) {
+      const qk = ed.quick; if (qk.autoBusy === p.auto) qk.autoBusy = null;
+      const said = (qk.refusedSay || []).length;
+      if (p.ok) { quickApplySent(ed.items, qk, info, p); qk.autoFailAt = 0; qk.autoFailSig = null; qk.autoSent = Date.now(); qk.autoHeld = !!p.held; }
+      else {
+        // ESO refused a whole tab (it gave no reason for one thing, or it is failing): tried once more a few seconds on. The same
+        // change refused twice is ESO's answer: what was for that tab is left out, said on the review, and not asked again
+        // until it is changed. Anything else (no answer, the run not found) is tried again later.
+        const m = /^ESO refused the (\w+) tab: (HTTP \d+)/.exec(p.error || ''), sig = JSON.stringify([Object.keys(info.fields || {}).sort(), info.keys || [], info.edits || []]);
+        if (m && qk.autoFailSig === sig) {
+          const sc = m[1], say = [];
+          qk.refusedF = qk.refusedF || {};
+          for (const [a, c] of Object.entries(info.fields || {})) if (a.split('.')[0] === sc) { qk.refusedF[a] = c; const f = (catalog.fields || []).find(x => x.a === a); say.push({ k: a, t: `${f ? f.n : a.split('.').pop()} (${sc} tab): ${m[2]}` }); }
+          for (const it of ed.items) { if (it.root.split('.')[0] !== sc) continue;
+            if (it.key && (info.keys || []).includes(it.key)) { it.bad = snapKey(itemSnap(it)); delete it.key; say.push({ k: `it:${it.root}:${Math.floor((it.at || 0) / 60000)}`, t: `${quickName(it)}${it.at ? ' ' + hhmm(it.at) : ''} (${sc} tab): ${m[2]}` }); }
+            else if (it.eso && (info.edits || []).includes(it.eso)) { it.badEdit = snapKey(itemSnap(it)); say.push({ k: `${it.root}.['${it.eso}']`, t: `The change to ${quickName(it)}${it.at ? ' ' + hhmm(it.at) : ''} (${sc} tab): ${m[2]}` }); } }
+          qk.refusedSay = (qk.refusedSay || []).filter(x => !say.some(y => y.k === x.k)).concat(say).slice(-8); qk.autoFailSig = null; qk.autoFailAt = 0;
+        } else { qk.autoFailSig = m ? sig : null; qk.autoFailAt = Date.now(); qk.autoFailWait = m ? 6000 : 45000; }
+      }
+      quickAutoSay(); await quickSave(); // (the save looks for what changed meanwhile)
+      // something ESO would not take is shown at once, unless the medic is in the middle of typing or in an entry's window
+      if ((qk.refusedSay || []).length !== said && tplWin && ed && ed.quick === qk && !qk.modal) { const a = shadow && shadow.activeElement; if (!a || !/^(INPUT|TEXTAREA)$/.test(a.tagName)) renderEditor(); }
+    } else {
+      if (p.ok) { const key = 'qpcr:' + info.recordId, d = (await sget(key))[key]; if (d) { quickApplySent(d.items, d, info, p); await sset({ [key]: d }); } }
+      const run = currentRun(); if (run && run.recordId === info.recordId && !tplWin) reReadOpenTab(); // ESO's own page shows what went
+    }
+  }
+  // the paperwork goes by itself too: when the Attachments page is left and when the form is shut
+  function quickAttAuto(recordId) { if (!autoOn() || !recordId) return; quickAttSend(recordId).then(() => quickAttOff(recordId)).catch(() => { /* it stays queued */ }); }
   function quickBody() {
     const fields = {}; for (const [a, f] of Object.entries(ed.fields)) if (fieldShown(a, ed.fields)) fields[a] = f;
     // an all-that-apply answer that went to ESO and has been un-picked since: ESO's own delete of that choice goes with the send,
@@ -5748,7 +5897,7 @@
   }
   function quickFrame(content, tabs, modal) {
     const qk = ed.quick, ph = QPCR[qk.step];
-    return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button>${isAdmin() ? '<button class="tb sec" data-qact="test" title="Fill the form for a kind of call, to test it">Test call</button>' : ''}<button class="tb pri" data-qact="send">Send to ESO</button><button class="tb sec" data-qact="close">Close</button></div>
+    return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button>${isAdmin() ? '<button class="tb sec" data-qact="test" title="Fill the form for a kind of call, to test it">Test call</button>' : ''}<button class="tb pri" data-qact="send">Send to ESO</button><span class="muted" data-qauto style="font-weight:700;font-size:13px;margin:0 6px">${esc(qk.autoSay || (autoOn() ? 'What you enter goes to ESO by itself' : ''))}</span><button class="tb sec" data-qact="close">Close</button></div>
       <div class="qhead"><div class="qcol"><div class="pages">${tabs}${quickFeedButton()}${featureOn('ai') ? quickNarButton() : ''}<button type="button" data-qact="att" class="${qk.attView ? 'on' : ''}" title="The paperwork: photograph it or pick a file; it goes onto the run with Send to ESO" style="border-color:#15803d;${qk.attView ? '' : 'color:#166534;'}">${attButton(qk.recordId)}</button><button type="button" data-qact="tip" class="${qk.tip ? 'on' : ''}" title="A tip about the paperwork" style="border-style:dashed">ⓘ Tip</button></div><div class="qsub"><span class="rednav none" data-rednav title="Go to the previous or the next thing on the form that is still red"><button type="button" data-qred="prev" aria-label="The previous red one">‹</button><span data-redcount>Red</span><button type="button" data-qred="next" aria-label="The next red one">›</button></span><span style="flex:1"></span>${quickCadHint()}<div class="qnow" data-qnow>${quickNow(qk.step)}</div></div></div>${qk.tip ? `<div class="qcol" data-qtip style="margin-top:8px"><div style="flex:1;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;font-size:15px;color:#1e3a8a"><b>Tip:</b> ${esc(attachTip())}</div></div>` : ''}</div>
       <div class="body"><div class="qcol">${content}</div></div>${modal}${quickMore()}`;
   }
@@ -6579,7 +6728,8 @@
     if (ph.review) {
       const b = quickBody(); const nf = Object.keys(b.fields).length, ni = b.items.length, ne = (b.edits || []).length, sent = ed.items.filter(it => it.sent && !itemChanged(it)).length, ng = (qk.gone || []).length;
       const miss = Object.values(qk.miss).flat();
-      html += `<h2>Ready to send</h2><div data-qsummary>${nf} field${nf === 1 ? '' : 's'}${ni ? ` and ${ni} entr${ni === 1 ? 'y' : 'ies'} (vitals, treatments, history…)` : ''} to write onto ${esc(qk.incident || 'the open run')}${ne ? `; <b data-qedits>${ne} entr${ne === 1 ? 'y' : 'ies'} on the run changed here</b>` : ''}${sent ? `; ${sent} entr${sent === 1 ? 'y' : 'ies'} already on the run` : ''}.${ng ? ` <b data-qgone>${ng} to take off the run in ESO: ${esc((qk.gone || []).map(x => String(x.n || '').trim() || 'an entry').join(', '))}.</b>` : ''}</div>
+      const waitT = ed.items.filter(it => !it.sent && !quickEmpty(it) && TIMED.includes(it.kind) && !it.at).length;
+      html += `<h2>${autoOn() ? 'On the run in ESO' : 'Ready to send'}</h2>${autoOn() ? `<div data-qautonote style="margin:0 0 6px">What you enter goes onto ${esc(qk.incident || 'the open run')} by itself, a few seconds after you enter it. <b>Send to ESO</b> sends everything again at once.${waitT ? ` <b>${waitT} entr${waitT === 1 ? 'y is' : 'ies are'} waiting for a time</b> before ${waitT === 1 ? 'it' : 'they'} can go.` : ''}</div>${(qk.refusedSay || []).length ? `<div class="qq" data-qrefused style="border-color:#dc2626"><div class="qt" style="font-size:16px">ESO would not take (${qk.refusedSay.length})</div>${qk.refusedSay.map(m => `<div class="fact"><span>${esc(m.t || m)}</span></div>`).join('')}<div class="muted" style="margin-top:6px">These were left out. Change the value and it is tried again; the details are in the ESO Save log.</div></div>` : ''}` : ''}<div data-qsummary${autoOn() ? ' class="muted"' : ''}>${nf} field${nf === 1 ? '' : 's'}${ni ? ` and ${ni} entr${ni === 1 ? 'y' : 'ies'} (vitals, treatments, history…)` : ''} to write onto ${esc(qk.incident || 'the open run')}${ne ? `; <b data-qedits>${ne} entr${ne === 1 ? 'y' : 'ies'} on the run changed here</b>` : ''}${sent ? `; ${sent} entr${sent === 1 ? 'y' : 'ies'} already on the run` : ''}.${ng ? ` <b data-qgone>${ng} to take off the run in ESO: ${esc((qk.gone || []).map(x => String(x.n || '').trim() || 'an entry').join(', '))}.</b>` : ''}</div>
         ${quickWants().length ? `<div class="qq" data-qwants style="border-color:#dc2626"><div class="qt" style="font-size:16px">ESO still wants (${quickWants().length})</div>${quickWants().map(m => `<div class="fact"><span>${esc(m)}</span></div>`).join('')}<div class="muted" style="margin-top:6px">From ESO's own validation of the run as it is now, less what this form is about to send. A time in brackets is the entry ESO means: an entry "Out of Sequence" has a time that does not fit the order of the call's own times.</div></div>` : ''}
         ${quickOwnMiss().length ? `<div class="muted" data-ownmiss style="color:#b45309;margin-top:6px">Not sent yet: ${esc(quickOwnMiss().join('; '))}.</div>` : ''}
         ${miss.length ? `<div class="muted" style="color:#b45309;margin-top:6px">Not set, because this ESO has no such choice: ${esc(miss.join('; '))}. Set ${miss.length === 1 ? 'it' : 'them'} in ESO.</div>` : ''}
@@ -7650,7 +7800,8 @@
     if (!ed || !ed.quick) return Promise.resolve();
     const qk = ed.quick;
     const items = ed.items.map(it => { const { _open, _cat, ...rest } = it; return rest; });
-    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], gone: qk.gone || [], multi: qk.multi || {}, known: qk.known || {}, fac: qk.fac || {}, attGone: qk.attGone || [], ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
+    quickAutoKick();
+    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], gone: qk.gone || [], multi: qk.multi || {}, known: qk.known || {}, fac: qk.fac || {}, pushed: qk.pushed || {}, refusedF: qk.refusedF || {}, refusedSay: qk.refusedSay || [], pushedAge: qk.pushedAge == null ? null : qk.pushedAge, pushedPlace: qk.pushedPlace || null, attGone: qk.attGone || [], ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
   }
   // a new entry under the open tab, its window opened
   const VITAL_READ = /^(bloodPressure\.(bloodPressureSystolic|bloodPressureDiastolic|shockIndex)|pulse\.pulseRate|respiration\.respirationRate|etCO2SPO2CO\.(spO2|etCO2\w*|co|coDecimal)|glucoseAndTemp\.(glucose|temperature[FC])|revisedTraumaScore\.\w+)$/;
@@ -7679,7 +7830,7 @@
   // the run-level fields ESO's validation names (ref -> its message), and the entry fields it has named on a row
   const quickRefs = (q) => { if (q.own) return [OWN_PATIENT[q.own].r]; if (q.weight) return ['PATIENTWEIGHT']; if (q.dateField) return [q.dateField]; if (q.whenField) return [q.whenField]; if (q.clockField) return [q.clockField]; if (q.times2) return ['COMPLAINTONSETTIME', 'COMPLAINTLASTKNOWNWELL']; if (q.field) { const f = quickField(q.field), u = q.under && quickField(q.under); return (f ? [f.r] : []).concat(u ? [u.r] : []); } if (!q.set || !q.opts) return []; try { return (q.set(q.opts[0][0], ed.quick.ans) || []).map(([spec]) => quickField(spec)).filter(Boolean).map(f => f.r); } catch (e) { return []; } };
   function quickWants(skip, all) { // `all`: the run as ESO has it, with nothing taken off for what the form is about to send
-    const val = ed.quick.val || {}; const have = new Set((all ? [] : Object.values(ed.fields).map(f => f.r)).concat(skip || []));
+    const val = ed.quick.val || {}; const have = new Set((all ? [] : Object.values(ed.fields).map(f => f.r).concat(Object.values(quickOwnFields()).filter(f => f && f.r && !f.clear).map(f => f.r))).concat(skip || []));
     const flat = [...new Set(Object.entries(val).filter(([ref, x]) => x.err && !x.row && !have.has(ref)).map(([, x]) => x.msg).filter(Boolean))];
     // what ESO flags on an entry already on the run (a time out of sequence, something an entry lacks): one line for each
     // kind, with the time of each entry it is about, so it can be found
@@ -7733,7 +7884,7 @@
   // to ESO's CAD Import: the form is put away (kept as it is) and the medic is taken to the button; pressing it is theirs
   const cadButton = () => Array.from(document.querySelectorAll('button, a')).find(b => !ours(b) && /^CAD\s*Import$/i.test(norm(b.textContent)) && b.getClientRects().length) || null;
   async function quickToCad() {
-    quickCloseItem(true); await quickSave(); if (quickNar) { if (aiMic && !aiEso) { try { aiMic.rec.stop(); } catch (e) { /* stopped */ } aiMic = null; } await quickNarSave(true); } ownUi = null; ownEdit = null; closeTemplates(); usePush();
+    quickCloseItem(true); await quickSave(); await quickAutoFlush(); if (quickNar) { if (aiMic && !aiEso) { try { aiMic.rec.stop(); } catch (e) { /* stopped */ } aiMic = null; } await quickNarSave(true); } ownUi = null; ownEdit = null; closeTemplates(); usePush();
     if (!cadButton()) { const tab = tabElement('INCIDENT'); if (tab) tab.click(); }
     const t0 = Date.now();
     const tick = setInterval(() => {
@@ -8041,7 +8192,7 @@
     });
     W.querySelectorAll('[data-qact]').forEach(b => b.addEventListener('click', async () => {
       const act = b.dataset.qact;
-      if (act === 'close') { quickCloseItem(true); await quickSave(); closeTemplates(); usePush(); }
+      if (act === 'close') { quickCloseItem(true); await quickSave(); const rid = qk.recordId; await quickAutoFlush(); quickAttAuto(rid); closeTemplates(); usePush(); }
       else if (act === 'closeitem') { quickCloseItem(); renderEditor(); }
       else if (act === 'use') { qk.pick = true; qk.modal = null; renderEditor(); tplLoad().then(() => { if (tplWin && ed && ed.quick && ed.quick.pick) renderEditor(); }).catch(() => {}); }
       else if (act === 'unpick') { qk.pick = false; renderEditor(); }
@@ -8053,7 +8204,7 @@
         if (on) { if (aiMic) { try { aiMic.rec.stop(); } catch (e) { /* stopped */ } aiMic = null; } await quickNarSave(true); qk.view = 'form'; renderEditor(); toSec(qk.step); }
         else { if (!quickNar || quickNar.recordId !== qk.recordId) await quickNarLoad(qk.recordId); qk.view = 'notes'; renderEditor(); toSec(qk.step); } }
       else if (act === 'feed') { quickCloseItem(true); const on = qk.view === 'feed' && !qk.attView; qk.attView = false; qk.shot = null; qk.cam = null; qk.pick = false; qk.testPick = false; qk.view = on ? 'form' : 'feed'; renderEditor(); if (on) toSec(qk.step); }
-      else if (act === 'unatt') { attMoreDone(); qk.attTip = false; qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; renderEditor(); }
+      else if (act === 'unatt') { attMoreDone(); qk.attTip = false; qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; quickAttAuto(qk.recordId); renderEditor(); }
       else if (act === 'send') { quickCloseItem(true); attMoreDone(); quickSend(); }
       else if (act === 'astpl') {
         quickCloseItem(true);
@@ -8085,7 +8236,8 @@
       fields: onlyOffered({ fields: d.fields || {} }).fields, items: Array.isArray(d.items) ? d.items : [] };
     ed.quick.test = d.test || null; ed.quick.testReport = d.testReport || null; ed.quick.fsExtra = Array.isArray(d.fsExtra) ? d.fsExtra : [];
     ed.quick.gone = Array.isArray(d.gone) ? d.gone : []; ed.quick.multi = d.multi && typeof d.multi === 'object' ? d.multi : {};
-    ed.quick.known = d.known && typeof d.known === 'object' ? d.known : {}; ed.quick.fac = d.fac && typeof d.fac === 'object' ? d.fac : {}; ed.quick.attGone = Array.isArray(d.attGone) ? d.attGone : [];
+    ed.quick.known = d.known && typeof d.known === 'object' ? d.known : {}; ed.quick.fac = d.fac && typeof d.fac === 'object' ? d.fac : {};
+    ed.quick.pushed = d.pushed && typeof d.pushed === 'object' ? d.pushed : {}; ed.quick.refusedF = d.refusedF && typeof d.refusedF === 'object' ? d.refusedF : {}; ed.quick.refusedSay = Array.isArray(d.refusedSay) ? d.refusedSay : []; ed.quick.pushedAge = d.pushedAge == null ? null : d.pushedAge; ed.quick.pushedPlace = d.pushedPlace || null; ed.quick.autoSent = d.sentAt || 0; ed.quick.attGone = Array.isArray(d.attGone) ? d.attGone : [];
     await attLoad();
     // what this browser knows of the run (what was done in ESO and what went from here) is taken into the form; a slip in
     // that must never keep the form from opening
@@ -8108,6 +8260,7 @@
     const run = currentRun();
     if (!run || run.recordId !== ed.quick.recordId) { alert('ESO Save: the run this form is for is not the one open in ESO. Open it, then send.'); return; }
     if (run.locked) { alert('ESO Save: the run is locked.'); return; }
+    { const mine = ed.quick, t0 = Date.now(); while (ed && ed.quick === mine && mine.autoBusy && Date.now() - t0 < 10000) await new Promise(r => setTimeout(r, 150)); if (!ed || ed.quick !== mine) return; } // a send the form is making by itself finishes first, so nothing goes twice
     quickAutos();
     const untimed = ed.items.findIndex(it => !it.sent && !quickEmpty(it) && TIMED.includes(it.kind) && !it.at);
     if (untimed >= 0) { ed.quick.step = ed.items[untimed].ph; ed.quick.modal = { item: untimed }; renderEditor(); alert('ESO Save: this one needs its time before the form is sent. Pick one of the times, or type it.'); return; }
@@ -8120,19 +8273,15 @@
     // assessment that changed) goes as a new one and the old one comes off
     const replaced = ed.items.filter(it => quickReplaces(it));
     for (const it of ed.items) if ((!it.sent || replaced.includes(it)) && !quickEmpty(it)) it.key = newKey();
-    const body = quickBody();
-    for (const it of body.items) if (it.kind === 'assessment') it.findings = axComplete(it.findings);
-    const blank = (f) => f && f.t === 'string' && typeof f.v === 'string' ? { ...f, v: fillBlanks(f.v, run) } : f;
-    for (const a of Object.keys(body.fields)) body.fields[a] = blank(body.fields[a]);
-    for (const it of body.items) { it.fields = { ...it.fields }; for (const k of Object.keys(it.fields)) it.fields[k] = blank(it.fields[k]); }
-    for (const e of (body.edits || [])) for (const k of Object.keys(e.set)) e.set[k] = e.set[k].t === 'string' && typeof e.set[k].v === 'string' ? { ...e.set[k], v: fillBlanks(e.set[k].v, run) } : e.set[k];
+    const body = quickBody(), canonOf = Object.fromEntries(Object.entries(body.fields).map(([a, f]) => [a, canonF(f)]));
+    quickFinish(body, run);
     const nf = Object.keys(body.fields).length, ni = body.items.length, ne = (body.edits || []).length;
     await attLoad();
     const na = attWaiting(run.recordId).length, extra = (ed.quick.fsExtra || []).slice(), noff = attOf(run.recordId).filter(d => d.sent && d.off).length + (ed.quick.attGone || []).length;
     const pa = quickProtocolAge(), protocolAge = pa && pa.e ? pa.e.id : null; // every protocol on the run gets it, also ones sent before or added on ESO's page
     const ng = (ed.quick.gone || []).length, remove = (ed.quick.gone || []).concat(replaced.filter(it => it.eso).map(it => ({ root: it.root, kind: it.kind, r: it.r || rootRef(it.root), t: it.t || rootType(it.kind), eso: it.eso, n: '' })));
     if (!nf && !ni && !ne && !na && !noff && !extra.length && !ng) { alert('ESO Save: there is nothing new on the form to send.'); return; }
-    quickSentMulti = { recordId: run.recordId, keys: body.items.map(it => it.key).filter(Boolean), edits: (body.edits || []).map(e => e.id), multi: Object.fromEntries(Object.entries(body.fields).filter(([, f]) => f && f.t === 'multiselect' && f.r).map(([a, f]) => [a, { r: f.r, v: (Array.isArray(f.v) ? f.v : [f.v]).filter(v => v !== null && v !== '') }])) };
+    quickSentMulti = quickSendInfo(run.recordId, body, remove, extra, protocolAge, place, canonOf);
     await quickSave();
     const recordId = run.recordId;
     closeTemplates();
@@ -8162,16 +8311,10 @@
     // What ESO would not take is not on the run: an entry it refused whole stays to be sent again; a value of an entry it refused
     // is taken off the entry here too (the medic was told it was left out), so the form and the run say the same.
     const info = quickSentMulti && quickSentMulti.recordId === recordId ? quickSentMulti : { keys: [], edits: [] };
-    const bad = ((p && p.refused) || []).map(x => /^(.*?)\.\['([^']+)'\](?:\.(.+))?$/.exec(String(x.address || ''))).filter(Boolean).map(m => ({ root: m[1], id: m[2], rel: (m[3] || '').replace(/\.\['[^']*'\]$/, '') }));
-    d.items = (d.items || []).map(it0 => { const it = { ...it0 }, id = it.key || it.eso;
-      if (bad.some(b => b.root === it.root && b.id === id && !b.rel)) { delete it.key; return it; } // the entry itself was refused
-      if (it.key && (info.keys || []).includes(it.key)) { it.eso = it.key; delete it.key; delete it.base; it.sent = true; }
-      for (const b of bad) if (b.root === it.root && b.id === id && b.rel && it.fields && it.fields[b.rel]) { it.fields = { ...it.fields }; delete it.fields[b.rel]; }
-      if (it.sent && it.eso) it.was = itemSnap(it);
-      return it; });
-    d.sentAt = Date.now(); d.roles = {}; d.fsExtra = []; // the roles are the run's now, and what the facesheet gave has gone
-    d.gone = [];
-    if (quickSentMulti && quickSentMulti.recordId === recordId) { d.multi = { ...(d.multi || {}) }; for (const [a, m] of Object.entries(quickSentMulti.multi)) { if (m.v.length) d.multi[a] = m; else delete d.multi[a]; } quickSentMulti = null; }
+    quickApplySent(d.items = d.items || [], d, info, p);
+    d.roles = {}; d.fsExtra = []; // the roles are the run's now, and what the facesheet gave has gone
+    d.gone = (d.gone || []).filter(g => g.bad);
+    quickSentMulti = null;
     await sset({ [key]: d });
   }
   // ---- the fill
