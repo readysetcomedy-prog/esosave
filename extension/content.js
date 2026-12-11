@@ -237,7 +237,7 @@
       if (aiEsoBtn && lastStatus && lastStatus.currentRecordId === payload.recordId) aiEsoValidate(payload.recordId, false);
     } else if (type === 'event' && payload && payload.name === 'attached') {
       onAttached(payload);
-    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels' || payload.name === 'valIssues' || payload.name === 'places' || payload.name === 'sceneAddress' || payload.name === 'autoSign' || payload.name === 'listRuns' || payload.name === 'wasteInfo' || payload.name === 'aiEdit')) {
+    } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels' || payload.name === 'knownModels' || payload.name === 'attachRemoved' || payload.name === 'valIssues' || payload.name === 'places' || payload.name === 'sceneAddress' || payload.name === 'autoSign' || payload.name === 'listRuns' || payload.name === 'wasteInfo' || payload.name === 'aiEdit')) {
       const w = pageWaits.get(payload.id); if (w) { pageWaits.delete(payload.id); w(payload); }
     } else if (type === 'event' && payload && payload.name === 'attachProgress') {
       onAttachProgress(payload);
@@ -3683,6 +3683,39 @@
     attFore = true;
     try { return await attPump(); } finally { attFore = false; }
   }
+  // Paperwork taken off on the form after it went to ESO (the owner, 2026-12-11): ESO's own delete of each of its pages, with
+  // the send. One ESO does not answer for stays marked and goes with the next send. What was read from it goes with it.
+  async function quickAttOff(recordId) {
+    await attLoad();
+    const key = 'qpcr:' + recordId, d = (await sget(key))[key] || null, others = d && Array.isArray(d.attGone) ? d.attGone : [];
+    const docs = attOf(recordId).filter(x => x.sent && x.off); if (!docs.length && !others.length) return null;
+    const run = lastStatus && (lastStatus.runs || []).find(r => r.recordId === recordId), onRun = (run && run.attachments) || [];
+    const res = { off: 0, left: 0, refused: [] }, dropped = [];
+    for (const doc of docs) {
+      // its pages by the ids ESO gave them; one sent before those were kept, by its label when no other document shares it
+      const shared = attOf(recordId).some(x => x !== doc && x.sent && x.label === doc.label);
+      const ids = (doc.ids || []).length ? doc.ids : shared ? [] : onRun.filter(a => (a.description || '') === doc.label).map(a => String(a.itemId));
+      if (!ids.length) { res.refused.push(`${doc.type}: its pages on the run could not be told apart from here. Delete it in ESO's own Attachments.`); const x = attOf(recordId).find(y => y.id === doc.id); if (x) delete x.off; continue; }
+      const p = await pageAsk('attachRemove', { recordId, ids, label: doc.label || doc.type }, 40000 * ids.length);
+      await attLoad();
+      const cur = attOf(recordId).find(y => y.id === doc.id); if (!cur) continue;
+      if (p && Array.isArray(p.gone) && p.gone.length) cur.ids = (cur.ids || ids).map(String).filter(id => !p.gone.includes(id));
+      if (p && p.ok) { attIndex[recordId] = attOf(recordId).filter(y => y.id !== doc.id); attThumbs.delete(doc.id); dropped.push(doc.id); await sremove([attKey(recordId, doc.id)]); res.off++; }
+      else if (p && !p.net && p.error) { delete cur.off; res.refused.push(`${doc.type}: ${p.error}`); }
+      else res.left++;
+      await attStore();
+    }
+    const still = [];
+    for (const g of others) {
+      const p = await pageAsk('attachRemove', { recordId, ids: [String(g.itemId)], label: g.name || 'an attachment' }, 40000);
+      if (p && p.ok) res.off++; else if (p && !p.net && p.error) res.refused.push(`${g.name || 'A file'}: ${p.error}`); else { res.left++; still.push(g); }
+    }
+    // the form's saved copy: what was read from a document that is gone goes with it, and the list of what is still to come off
+    { const cur = (await sget(key))[key]; if (cur) { cur.attGone = still; if (cur.ai && Array.isArray(cur.ai.docs) && dropped.length) cur.ai.docs = cur.ai.docs.filter(x => !dropped.includes(x.id)); await sset({ [key]: cur }); } }
+    if (res.refused.length) alert(`ESO Save: ${res.refused.length === 1 ? 'an attachment' : res.refused.length + ' attachments'} could not be taken off the run:\n${res.refused.map(x => '• ' + x).join('\n')}`);
+    return res;
+  }
+  const attOffSays = (o) => !o ? '' : [o.off ? `${o.off} attachment${o.off === 1 ? '' : 's'} taken off the run` : '', o.left ? `${o.left} still to come off (no answer from ESO): ${o.left === 1 ? 'it goes' : 'they go'} with the next Send to ESO` : ''].filter(Boolean).join('; ');
   async function attPump() {
     if (attBusy) return null;
     attBusy = true; attTryAt = Date.now();
@@ -3707,6 +3740,7 @@
           const d = attOf(rid).find(x => x.id === doc.id); if (!d) continue;
           delete d.lease; delete d.leaseBy;
           d.done = (d.done || 0) + (Number(p.pages) || 0);
+          if (Array.isArray(p.ids) && p.ids.length) d.ids = (d.ids || []).concat(p.ids.map(String));
           if (p.ok) { d.sent = Date.now(); d.queued = false; d.label = label; delete d.error; if (featureOn('ai') && !doc.pdf) d.kept = true; else await sremove([key]); res.sent++; res.pages += pages.length; }
           else { d.error = p.error || 'ESO did not take it.'; if (!p.net) { d.queued = false; d.failed = true; res.refused.push(`${doc.type}: ${d.error}`); } }
           await attStore();
@@ -3746,12 +3780,20 @@
         <div data-shotview style="margin:0 0 10px"></div>`;
     }
     const ask = qk.attAsk, small = 'style="padding:8px 14px;min-height:40px;font-size:15px"';
-    const state = (d) => d.sent ? `on the run · sent ${hhmm(d.sent)}` : d.failed ? `ESO would not take it: ${d.error || ''}` : d.queued ? 'going to ESO when the signal is back' : 'goes with Send to ESO';
+    const state = (d) => d.sent && d.off ? 'comes off the run with Send to ESO' : d.sent ? `on the run · sent ${hhmm(d.sent)}` : d.failed ? `ESO would not take it: ${d.error || ''}` : d.queued ? 'going to ESO when the signal is back' : 'goes with Send to ESO';
     const row = (d) => { const single = (DOC_TYPES.find(t => t[0] === d.type) || [])[1], open = !d.sent && !d.queued;
       return `<div class="attdoc" data-attdoc="${esc(d.id)}" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;border:1px solid ${d.failed ? '#dc2626' : '#cbd5e1'};border-radius:12px;padding:10px;margin:8px 0;background:#fff">
         <div data-attthumb="${esc(d.id)}" style="width:90px;min-height:60px;display:flex;align-items:center;justify-content:center;background:#f1f5f9;border-radius:8px;overflow:hidden"></div>
-        <div style="flex:1;min-width:160px"><b>${esc(d.type)}</b><div class="muted" data-attstate>${d.pdf ? `PDF · ${esc((d.names || [])[0] || '')}` : `${d.n} page${d.n === 1 ? '' : 's'}`} · ${esc(state(d))}</div>${d.sent ? '<div class="muted" data-attsentnote style="margin-top:4px">It is on the run in ESO now and cannot be taken back from here: to delete it, delete it in ESO\'s own Attachments.</div>' : ''}</div>
-        ${open && !single && !d.pdf && d.n < DOC_PAGES && !d.failed ? `<button type="button" class="bub" data-attpage="${esc(d.id)}" ${small}>＋ Add a page</button>` : ''}${open ? `<button type="button" class="bub more" data-attdel="${esc(d.id)}" ${small}>Remove</button>` : ''}</div>`; };
+        <div style="flex:1;min-width:160px"><b>${esc(d.type)}</b><div class="muted" data-attstate>${d.pdf ? `PDF · ${esc((d.names || [])[0] || '')}` : `${d.n} page${d.n === 1 ? '' : 's'}`} · ${esc(state(d))}</div></div>
+        ${open && !single && !d.pdf && d.n < DOC_PAGES && !d.failed ? `<button type="button" class="bub" data-attpage="${esc(d.id)}" ${small}>＋ Add a page</button>` : ''}${open ? `<button type="button" class="bub more" data-attdel="${esc(d.id)}" ${small}>Remove</button>` : ''}${d.sent ? (d.off ? `<button type="button" class="bub" data-atton="${esc(d.id)}" ${small}>Keep it on the run</button>` : `<button type="button" class="bub more" data-attoff="${esc(d.id)}" ${small} title="Off the run in ESO with the next Send to ESO">Remove</button>`) : ''}</div>`; };
+    // what is on the run and did not come from this form (added in ESO's own Attachments): listed, and taken off the same way
+    const mineIds = new Set(docs.flatMap(d => (d.ids || []).map(String))), mineLabels = new Set(docs.filter(d => d.sent && !(d.ids || []).length && d.label).map(d => d.label)), goneIds = new Set((qk.attGone || []).map(g => String(g.itemId)));
+    const others = run && Array.isArray(run.attachments) ? run.attachments.filter(a => a && a.itemId != null && !mineIds.has(String(a.itemId)) && !mineLabels.has(a.description || '')) : [];
+    const otherRow = (a) => { const off = goneIds.has(String(a.itemId));
+      return `<div class="attdoc" data-attother="${esc(String(a.itemId))}" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;border:1px solid #cbd5e1;border-radius:12px;padding:10px;margin:8px 0;background:#fff">
+        <div style="width:90px;min-height:60px;display:flex;align-items:center;justify-content:center;background:#f1f5f9;border-radius:8px;font-weight:700">ESO</div>
+        <div style="flex:1;min-width:160px"><b>${esc(a.description || a.name || 'A file')}</b><div class="muted" data-attstate>${esc(a.description && a.name ? a.name + ' · ' : '')}${off ? 'comes off the run with Send to ESO' : 'on the run · added in ESO'}</div></div>
+        ${off ? `<button type="button" class="bub" data-attotheron="${esc(String(a.itemId))}" ${small}>Keep it on the run</button>` : `<button type="button" class="bub more" data-attotheroff="${esc(String(a.itemId))}" ${small} title="Off the run in ESO with the next Send to ESO">Remove</button>`}</div>`; };
     const fs = qk.fsBusy ? '<div class="qq" data-fsbox><div class="qt">Reading the facesheet…</div></div>'
       : qk.fs ? `<div class="qq" data-fsbox><div class="qt">${qk.fs.lines.length ? 'Read from the facesheet' : 'The facesheet could not be read'}</div>
           ${qk.fs.lines.length ? `<div class="muted">These go onto the form (the Patient tab), over what is there for them. Check them there.</div><ul style="margin:6px 0 8px 18px;padding:0;line-height:1.5">${qk.fs.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : '<div class="muted">Nothing on it could be read into the form. It is still attached; the Patient tab is yours to fill, or take it again (the whole page in the frame, no glare).</div>'}
@@ -3763,7 +3805,7 @@
       <div class="qq" data-atttypes style="margin:12px 0"><div class="qa" style="margin-bottom:12px"><button type="button" class="bub ${from === 'camera' ? 'on' : ''}" data-attfrom="camera" ${small}>📷 Take a photo</button><button type="button" class="bub ${from === 'file' ? 'on' : ''}" data-attfrom="file" ${small}>📁 From a file</button></div><div class="qt">What is this paperwork?</div><div class="qa">${DOC_TYPES.map(([t]) => `<button type="button" class="bub ${ask === t ? 'on' : ''}" data-atttype="${esc(t)}">${esc(t)}</button>`).join('')}</div>${qk.attTip ? `<div data-atttip style="margin-top:10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 14px;font-size:16px;color:#1e3a8a"><b>Monitor Printout.</b> ${esc(STRIP_TIP)}${attFrom() !== 'file' && camNativeNow() ? '<div style="margin-top:10px"><button type="button" class="tb pri" data-att="tipok" style="font-size:17px;padding:12px 22px">OK, open the camera</button></div>' : ''}</div>` : ''}
         ${ask ? `<div style="margin-top:10px"><b>This run already has a ${esc(ask)}.</b><div class="qa" style="margin-top:8px"><button type="button" class="bub" data-attask="replace">Replace it</button><button type="button" class="bub" data-attask="keep">Keep both</button><button type="button" class="bub more" data-attask="cancel">Cancel</button></div></div>` : ''}</div>
       ${fs}${aiDocsUi()}
-      ${docs.length ? docs.map(row).join('') : '<div class="muted" style="margin:10px 0">Nothing attached from this form yet.</div>'}
+      ${docs.length ? docs.map(row).join('') : '<div class="muted" style="margin:10px 0">Nothing attached from this form yet.</div>'}${others.map(otherRow).join('')}
       ${eso !== null ? `<div class="muted" data-attEso style="margin:8px 0">ESO shows ${eso} file${eso === 1 ? '' : 's'} on this run in all (each page is one file there).</div>` : ''}
       <div class="stepnav"><button type="button" class="tb sec" data-qact="unatt">Back to the form</button><span></span></div>`;
   }
@@ -3820,6 +3862,10 @@
     }));
     W.querySelectorAll('[data-attpage]').forEach(b => b.addEventListener('click', () => { const d = attOf(qk.recordId).find(x => x.id === b.dataset.attpage); if (d) attCapture(d.type, d.id, null); }));
     W.querySelectorAll('[data-attdel]').forEach(b => b.addEventListener('click', () => attRemove(b.dataset.attdel)));
+    // one that is on the run: marked to come off with the next Send to ESO, or kept after all
+    W.querySelectorAll('[data-attoff],[data-atton]').forEach(b => b.addEventListener('click', async () => { await attLoad(); const d = attOf(ed.quick.recordId).find(x => x.id === (b.dataset.attoff || b.dataset.atton)); if (!d || !d.sent) return; if (b.dataset.attoff) d.off = Date.now(); else delete d.off; await attStore(); renderEditor(); }));
+    W.querySelectorAll('[data-attotheroff],[data-attotheron]').forEach(b => b.addEventListener('click', () => { const qk = ed.quick, id = b.dataset.attotheroff || b.dataset.attotheron, run = currentRun(), a = run && (run.attachments || []).find(x => String(x.itemId) === id);
+      qk.attGone = (qk.attGone || []).filter(g => String(g.itemId) !== id); if (b.dataset.attotheroff) qk.attGone.push({ itemId: id, name: (a && (a.description || a.name)) || 'a file' }); quickSave(); renderEditor(); }));
     W.querySelectorAll('[data-att]').forEach(b => b.addEventListener('click', () => {
       const act = b.dataset.att, s = qk.shot;
       if (act === 'fsyes') { attFacesheetApply(); return; }
@@ -4322,7 +4368,7 @@
       }
       renderEditor();
     }));
-    W.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => { const i = Number(b.closest('.item').dataset.item); ed.items.splice(i, 1); if (ed.quick) ed.quick.modal = null; renderEditor(); }));
+    W.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => { const i = Number(b.closest('.item').dataset.item), it = ed.items[i]; if (ed.quick && it && it.sent && it.eso) (ed.quick.gone = ed.quick.gone || []).push({ root: it.root, kind: it.kind, r: it.r || rootRef(it.root), t: it.t || rootType(it.kind), eso: it.eso, n: `${quickName(it)}${it.at ? ' ' + hhmm(it.at) : ''}` }); ed.items.splice(i, 1); if (ed.quick) ed.quick.modal = null; renderEditor(); }));
     const axItem = (b) => ed.items[Number(b.closest('.item').dataset.item)];
     W.querySelectorAll('[data-allnormal]').forEach(b => b.addEventListener('click', () => { const it = axItem(b); it.findings = AX().top.map(id => ({ loc: id, id: 'No_Abnormalities' })); renderEditor(); }));
     W.querySelectorAll('[data-allna]').forEach(b => b.addEventListener('click', () => { const it = axItem(b); it.findings = AX().top.map(id => ({ loc: id, id: 'Not_Assessed' })); renderEditor(); }));
@@ -4479,14 +4525,18 @@
     return { r: f.r, t: f.t, v, ...(f.l ? { l: f.l } : {}) };
   }
   const patientsOwn = (a, t) => t === 'phone' || t === 'ssn' || (TYPED_TYPES.includes(t) && /^(patient|billing)\./.test(a));
-  function bodyFromModels(models, edited) {
+  const esoMs = (s) => { const t = String(s || ''), m = /^(\d{2})\/(\d{2})\/(\d{4})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(t), i = m ? null : /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(t);
+    const d = m ? new Date(+m[3], +m[1] - 1, +m[2], +m[4], +m[5], +(m[6] || 0)) : i ? new Date(+i[1], +i[2] - 1, +i[3], +i[4], +i[5], +(i[6] || 0)) : null; return d && d.getFullYear() > 1990 ? d.getTime() : null; };
+  // `quick`: for the Quick PCR, which shows the run itself: the patient's own typed-in things stay, and each entry carries its id on
+  // the run (`eso`) and its time (`at`)
+  function bodyFromModels(models, edited, quick) {
     const fields = {}, items = []; let left = 0;
     const seen = new Set(edited || []);
     for (const f of (catalog.fields || [])) {
       if (f.i) continue;
       const dot = f.a.indexOf('.'); const m = models[f.a.slice(0, dot)]; if (!m) continue;
       const x = fieldFromChart(f, getAt(m, f.a.slice(dot + 1)), seen.has(f.a)); if (!x) continue;
-      if (patientsOwn(f.a, f.t)) { left++; continue; }
+      if (!quick && patientsOwn(f.a, f.t)) { left++; continue; }
       fields[f.a] = x;
     }
     for (const [root, kind] of Object.entries(catalog.items || {})) {
@@ -4499,8 +4549,8 @@
         const it = { root, kind, r: rootRef(root), t: rootType(kind), fields: {}, findings: [] };
         for (const mf of members) {
           if (kind === 'vital' && VITAL_COMPUTED.test(mf.rel)) continue;
-          const x = fieldFromChart(mf, getAt(row, mf.rel), false); if (!x) continue;
-          if (mf.rel !== key && patientsOwn(mf.a, mf.t)) { left++; continue; }
+          const x = fieldFromChart(mf, getAt(row, mf.rel), quick ? seen.has(`${root}.['${row.itemId}'].${mf.rel}`) : false); if (!x) continue;
+          if (!quick && mf.rel !== key && patientsOwn(mf.a, mf.t)) { left++; continue; }
           it.fields[mf.rel] = x;
         }
         if (kind === 'assessment') { const fs = Array.isArray(row.findings) ? row.findings : Object.values(row.findings || {}); it.findings = fs.filter(x => x && x.findingId && x.findingLocationId).map(x => ({ loc: x.findingLocationId, id: x.findingId, ...(x.present === false ? { present: false } : {}) })); }
@@ -4508,6 +4558,7 @@
         if (key) { const kf = it.fields[key]; if (!kf || (kf.l && listOf(kf.l).length && !listOf(kf.l).some(e => String(e.id) === String(kf.v)))) return; }
         else if (!Object.keys(it.fields).length && !it.findings.length) return;
         it.src = `${root}:${row.itemId != null ? row.itemId : '#' + n}`; // which entry of the run it came from, so an update does not add it twice
+        if (quick) { if (row.itemId == null) return; delete it.src; it.eso = String(row.itemId); const ms = esoMs(row.vitalSignDateTime || row.treatmentDate || row.assessmentTime || row.assessmentDate); if (ms) it.at = ms; }
         items.push(it);
       });
     }
@@ -4962,7 +5013,7 @@
   // in the part it falls in. Once there is a time only its part stays on the page.
   // the alerts' entries follow their questions' times: when one is answered, and again when the call's times come in
   function quickWhenSync() { const rows = whenRows(true); for (const { ph, q } of quickAll()) if (q.when && quickShown(ph, q)) alertAt(q.when, whenMs(ed.quick.ans[q.id], rows));
-    for (const it of ed.items) if (it.when && !it.at && !it.sent) { const ms = whenMs(it.when, rows); if (ms !== null && ms > 0) { it.at = ms; delete it.when; } } } // an entry said as "5 minutes into the transport" gets its time
+    for (const it of ed.items) if (it.when && !it.at) { const ms = whenMs(it.when, rows); if (ms !== null && ms > 0) { it.at = ms; delete it.when; } } } // an entry said as "5 minutes into the transport" gets its time
   function minScale(top, n) {
     if (top === null || top === undefined) return [1, 2, 3, 5, 10, 15, 20, 30, 45].slice(0, n);
     if (top < 1) return [];
@@ -5019,7 +5070,7 @@
     return `<div class="when" ${how}>${o.hidden !== undefined ? `<input type="hidden" data-in value="${esc(o.hidden)}">` : ''}${(has && !o.keepRows ? (hit ? [hit] : []) : rows).map(line).join('')}${timeLine}</div>`;
   }
   // an alert's entry on the Flowchart goes at the time its question was given: the stroke exam's, or when the STEMI alert was called
-  function alertAt(name, ms) { if (!name || ms === null || ms === undefined) return; const rows = whenRows(); for (const it of ed.items) if (it.alert === name && !it.sent) { it.at = ms; const r = whenRowOf(rows, ms); if (r && r.L !== null) it.ph = r.pi; } }
+  function alertAt(name, ms) { if (!name || ms === null || ms === undefined) return; const rows = whenRows(); for (const it of ed.items) if (it.alert === name) { it.at = ms; const r = whenRowOf(rows, ms); if (r && r.L !== null) it.ph = r.pi; } }
   // a clock time as typed, made 24-hour HH:MM: "1323", "13:23", "923"; null when it is not a time
   const hm24 = (v) => { const d = String(v || '').replace(/\D/g, ''); if (d.length < 3 || d.length > 4) return null; const h = Number(d.slice(0, -2)), m = Number(d.slice(-2)); return h < 24 && m < 60 ? `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}` : null; };
   const hhmm = (t) => { if (!t) return ''; const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -5452,13 +5503,143 @@
   // a minutes answer that cannot be a time yet, in words for the review
   const quickOwnMiss = () => quickAll().filter(({ ph, q }) => q.mins && quickShown(ph, q) && ed.quick.ans[q.id] !== undefined && (!quickMinsAt(q) || !ownTimes()[q.mins[1]])).map(({ q }) => `${q.says} time: ${ownTimes()[q.mins[1]] ? 'the time it is counted from is not on the run yet (CAD times)' : 'this ESO\'s field for it has not been seen yet'}`);
   // what Send writes: the answered fields ESO shows for these answers, and the entries not sent yet
+  // ---- The form and the run say the same (the owner, 2026-12-11). The browser keeps the last thing that happened to each
+  // thing on the run, whether it was done in ESO or here; the form shows that when it opens (`quickTakeRun`), an entry that
+  // has gone to ESO stays open to change or remove here, and the next Send to ESO sends only what changed (`quickEditOf`,
+  // `gone`). Nothing is asked of ESO for this: `knownModels` (inject.js) is what this browser has seen.
+  //   it.eso   the entry's id on the run          it.was   the entry as the form and the run last agreed (a snapshot)
+  //   it.base  the run's entry as last read (to see a change made in ESO)      it.key   the id a new entry is sent under
+  //   qk.known address -> the value the run held when last read (the fields of the form's own questions)
+  const QSEP = '\u0001';
+  const canon = (v) => Array.isArray(v) ? v.map(String).sort().join(QSEP) : v === null || v === undefined ? '' : String(v);
+  const itemSnap = (it) => ({ f: Object.fromEntries(Object.entries(it.fields || {}).filter(([, f]) => f && canon(f.v) !== '').map(([k, f]) => [k, canon(f.v)])), g: (it.findings || []).map(x => `${x.loc}|${x.id}|${x.present === false ? 0 : 1}`).sort(), at: it.at ? Math.floor(it.at / 60000) : 0 });
+  const snapKey = (s) => JSON.stringify([Object.keys((s && s.f) || {}).sort().map(k => [k, s.f[k]]), (s && s.g) || [], (s && s.at) || 0]);
+  const itemChanged = (it) => !!(it && it.sent && it.eso && it.was && snapKey(itemSnap(it)) !== snapKey(it.was));
+  // an assessment that changed, or an entry that became another thing (a treatment changed to another treatment), goes as a new
+  // entry in place of the old one: how ESO's own screen changes a finding has not been seen, and ADD and DELETE of an entry have
+  const quickReplaces = (it) => { if (!itemChanged(it)) return false; if (it.kind === 'assessment') return true; const k = ITEM_KEY[it.kind]; return !!k && canon((it.fields[k] || {}).v) !== ((it.was.f || {})[k] || ''); };
+  const newKey = () => { try { return crypto.randomUUID(); } catch (e) { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3) | 8).toString(16); }); } };
+  const TIME_REFS = { vital: [['vitalSignDateTime', 'VITALSIGNDATETIME']], treatment: [['treatmentDate', 'FLOWCHARTTREATMENTTREATMENTDATE']] };
+  // what changed on an entry that is on the run, as the page side sends it: values set or cleared, choices added or taken off, its time
+  function quickEditOf(it) {
+    const was = it.was, now = itemSnap(it), set = {}, M = memberFields(it.root), numId = (v) => (/^\d+$/.test(v) ? Number(v) : v);
+    for (const [rel, f] of Object.entries(it.fields || {})) {
+      if (!f || !f.r || now.f[rel] === undefined || now.f[rel] === was.f[rel]) continue;
+      if (f.t === 'multiselect') { const old = was.f[rel] ? was.f[rel].split(QSEP) : [], cur = Array.isArray(f.v) ? f.v : [f.v]; set[rel] = { r: f.r, t: f.t, add: cur.filter(v => !old.includes(String(v))), del: old.filter(v => !cur.map(String).includes(v)).map(numId) }; }
+      else set[rel] = { r: f.r, t: f.t, v: f.v };
+    }
+    for (const rel of Object.keys(was.f || {})) { // what was there and no longer is: cleared on the run
+      if (now.f[rel] !== undefined) continue; const m = M.find(x => x.rel === rel); if (!m) continue;
+      set[rel] = m.t === 'multiselect' ? { r: m.r, t: m.t, add: [], del: was.f[rel].split(QSEP).filter(Boolean).map(numId) } : { r: m.r, t: m.t, v: null };
+    }
+    const times = it.at && now.at !== was.at ? (TIME_REFS[it.kind] || []).map(([rel, r]) => { const m = M.find(x => x.rel === rel); return { rel, r: (m && m.r) || r, t: (m && m.t) || 'datetime', at: it.at }; }) : [];
+    if (!Object.keys(set).length && !times.length) return null;
+    return { root: it.root, id: it.eso, hm: it.at ? hhmm(it.at) : '', set, times };
+  }
+  // the ESO fields the form's own questions hold one to one
+  function quickDirect() { const out = new Map(); for (const { ph, q } of quickAll()) if (q.field) for (const spec of [q.field, q.under].filter(Boolean)) { const f = quickField(spec); if (f && !out.has(f.a)) out.set(f.a, { f, q, ph }); } return out; }
+  // a tapped answer that sets ESO fields, read back from them: the choice whose first field holds what the run holds; of several, the
+  // one more of whose fields agree. null when the run says none of them.
+  function quickAnswerOf(q, F) {
+    let best = null;
+    for (const [v] of q.opts) {
+      let s; try { s = q.set(v, ed.quick.ans) || []; } catch (e) { continue; }
+      const real = s.map(([spec, name]) => { const f = quickField(spec), val = f ? quickValue(f, name) : null; return f && val !== null ? { f, val } : null; }).filter(Boolean);
+      const hit = (x) => !!F[x.f.a] && canon(F[x.f.a].v) === canon(x.val);
+      if (!real.length || !hit(real[0])) continue;
+      const score = real.filter(hit).length + (ed.quick.ans[q.id] === v ? 0.5 : 0);
+      if (!best || score > best.score) best = { v, score };
+    }
+    return best ? best.v : null;
+  }
+  const quickLead = (q) => { try { for (const [v] of q.opts) for (const [spec] of (q.set(v, ed.quick.ans) || [])) { const f = quickField(spec); if (f) return f; } } catch (e) { /* asked another way */ } return null; };
+  // The run as this browser knows it is taken into the form. An entry made or changed in ESO is here as it is there; one taken
+  // off there is off here; a field of one of the form's own questions shows what the run holds when the run changed or the
+  // form says nothing. What was changed here and not sent yet is kept (it goes with the next send), unless ESO changed the same
+  // thing since: the form cannot be worked on while ESO's page is, so ESO's change is the later one.
+  function quickTakeRun(r) {
+    const qk = ed.quick, models = r.models || {}, keys = r.keys || {}, tr = (id) => (id != null && keys[id]) || id, have = (addr) => !!models[String(addr).split('.')[0]];
+    const edited = (r.edited || []).map(a => String(a).replace(/\['([^']*)'\]/g, (m, k) => `['${tr(k)}']`));
+    const built = bodyFromModels(models, edited, true).body, F = built.fields, KINDS = TIMED.concat(LISTED);
+    // (a save laid over a copy that already held it can show an entry twice: one of each id is kept)
+    const once = new Set(), rows = built.items.filter(x => KINDS.includes(x.kind) && !once.has(x.root + '|' + x.eso) && once.add(x.root + '|' + x.eso)), used = new Set(), whenR = whenRows();
+    const partOf = (x) => { if (!TIMED.includes(x.kind)) { const pi = QPCR.findIndex(ph => ph.qs.some(q => q.entry === x.root)); return pi >= 0 ? pi : 0; } const w = x.at ? whenRowOf(whenR, x.at) : null; return w && w.L !== null ? w.pi : phaseOf('atPatient'); };
+    const take = (it, row) => { it.fields = row.fields; it.findings = row.findings || []; if (row.at) { if (!it.at || Math.floor(it.at / 60000) !== Math.floor(row.at / 60000)) it.ph = partOf(row); it.at = row.at; delete it.when; } it.base = snapKey(itemSnap(row)); it.was = itemSnap(it); };
+    const keyOf = (x) => { const k = ITEM_KEY[x.kind]; return k && x.fields[k] ? String(x.fields[k].v) : ''; };
+    const same = (it, x) => keyOf(it) === keyOf(x) && (!TIMED.includes(x.kind) || (!!it.at && !!x.at && Math.floor(it.at / 60000) === Math.floor(x.at / 60000)));
+    const keep = [];
+    for (const it of ed.items) {
+      if (!it.sent && it.key && KINDS.includes(it.kind) && have(it.root)) { // sent under this id by a send that did not finish (a later tab failed): it is on the run, so it is not sent twice
+        const row = rows.find(x => x.root === it.root && x.eso === String(tr(it.key)) && !used.has(x));
+        if (row) { used.add(row); it.sent = true; it.eso = row.eso; delete it.key; it.base = snapKey(itemSnap(row)); it.was = itemSnap(it); keep.push(it); continue; } }
+      if (!it.sent || !KINDS.includes(it.kind) || !have(it.root)) { keep.push(it); continue; }
+      if (it.eso) it.eso = String(tr(it.eso));
+      // by its id on the run; failing that (ESO filed it under an id of its own), the one of the same thing at the same time
+      const row = (it.eso && rows.find(x => x.root === it.root && x.eso === it.eso && !used.has(x))) || rows.find(x => x.root === it.root && !used.has(x) && same(it, x) && !ed.items.some(o => o !== it && o.sent && o.eso === x.eso));
+      if (!row) continue; // it is no longer on the run (taken off in ESO): off the form too
+      used.add(row);
+      if (!it.eso || !it.base || it.eso !== row.eso) { const tied = !!it.eso; it.eso = row.eso; if (tied) { it.base = snapKey(itemSnap(row)); if (!it.was) it.was = itemSnap(it); } else take(it, row); } // one sent before the form knew its id on the run could not be changed here: the run's is what it is
+      else if (it.base !== snapKey(itemSnap(row))) take(it, row); // changed in ESO since
+      keep.push(it);
+    }
+    const goneHas = (x) => (qk.gone || []).some(g => g.root === x.root && (g.eso ? String(tr(g.eso)) === x.eso : !!keyOf(x) && String(g.id) === keyOf(x)));
+    for (const row of rows) { if (used.has(row) || goneHas(row)) continue; const it = { root: row.root, kind: row.kind, r: row.r, t: row.t, fields: row.fields, findings: row.findings || [], ph: partOf(row), at: row.at || (TIMED.includes(row.kind) ? null : Date.now()), sent: true, eso: row.eso }; it.base = snapKey(itemSnap(row)); it.was = itemSnap(it); keep.push(it); }
+    ed.items = keep;
+    // what was to come off the run and is off it already
+    qk.gone = (qk.gone || []).filter(g => !have(g.root) || rows.some(x => x.root === g.root && (g.eso ? String(tr(g.eso)) === x.eso : String(g.id) === keyOf(x))));
+    // ---- the fields
+    const known = qk.known = qk.known || {}, valOf = (a) => (F[a] ? canon(F[a].v) : '');
+    // a tapped answer, read back from the fields it sets: where the run changed, or where nothing is answered here
+    for (const { ph, q } of quickAll()) {
+      if (!q.opts || !q.set || q.field || q.entry || q.multi || Array.isArray(qk.ans[q.id]) || !quickShown(ph, q)) continue;
+      const lead = quickLead(q); if (!lead || !have(lead.a)) continue;
+      const now = valOf(lead.a), moved = lead.a in known ? now !== known[lead.a] : false;
+      if (now && (moved || qk.ans[q.id] === undefined)) { const v = quickAnswerOf(q, F); if (v !== null && v !== qk.ans[q.id]) quickAnswer(q, v); }
+      known[lead.a] = now;
+    }
+    // a question that is one ESO field
+    for (const [a, { f, q, ph }] of quickDirect()) {
+      if (!have(a)) continue;
+      const now = valOf(a), moved = a in known ? now !== known[a] : false;
+      if (quickShown(ph, q) && !Object.values(qk.set || {}).flat().includes(a) && (moved || (!ed.fields[a] && now && !(f.t === 'multiselect' && qk.multi && qk.multi[a])))) { /* (an all-that-apply answer that is on the run and empty here was un-picked here: that waits for the send) */ if (F[a]) ed.fields[a] = F[a]; else delete ed.fields[a]; }
+      if (f.t === 'multiselect') { qk.multi = qk.multi || {}; if (F[a]) qk.multi[a] = { r: f.r, v: (Array.isArray(F[a].v) ? F[a].v : [F[a].v]).filter(v => v !== null && v !== '') }; else delete qk.multi[a]; }
+      known[a] = now;
+    }
+    // the patient's own: name, address, date of birth, zip
+    if (models.patient) {
+      const raw = (o) => { const v = getAt(models.patient, o.a.slice('patient.'.length)); return v === null || v === undefined ? '' : String(v).trim(); };
+      const qOf = (id) => quickAll().find(x => x.q.id === id);
+      for (const id of ['pFirst', 'pLast', 'addr', 'apt']) {
+        const x = qOf(id); if (!x || !x.q.own) continue; const o = OWN_PATIENT[x.q.own], now = raw(o), moved = o.a in known ? now !== known[o.a] : false;
+        if (quickShown(x.ph, x.q) && (moved || (!qk.ans[id] && now)) && String(qk.ans[id] || '') !== now) quickAnswer(x.q, now || undefined);
+        known[o.a] = now;
+      }
+      { const x = qOf('dob'), o = OWN_PATIENT.dob, t = raw(o), m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(t), i = m ? null : /^(\d{4})-(\d{2})-(\d{2})/.exec(t), v = m ? { m: String(+m[1]), d: String(+m[2]), y: m[3] } : i ? { m: String(+i[2]), d: String(+i[3]), y: i[1] } : null;
+        const now = v && Number(v.y) > 1890 ? dobDone(v) : '', moved = o.a in known ? now !== known[o.a] : false;
+        if (x && quickShown(x.ph, x.q) && now && (moved || !dobDone(qk.ans.dob)) && dobDone(qk.ans.dob) !== now) quickAnswer(x.q, v);
+        known[o.a] = now; }
+      { const x = qOf('zip'), o = OWN_PATIENT.zip, now = /^\d{5}/.test(raw(o)) ? raw(o).slice(0, 5) : '', moved = o.a in known ? now !== known[o.a] : false;
+        if (x && quickShown(x.ph, x.q) && now && (moved || !qk.ans.zip) && String(qk.ans.zip || '') !== now) quickSetZip(now);
+        known[o.a] = now; }
+    }
+    quickSettle();
+    // ---- the paperwork: one that went from here and has been deleted in ESO is off the form too, with what was read from it
+    const cur = currentRun();
+    if (cur && cur.attFull && Array.isArray(cur.attachments)) {
+      const on = new Set(cur.attachments.map(x => String(x.itemId))), list = attIndex[qk.recordId] || [];
+      const off = list.filter(d => d.sent && Array.isArray(d.ids) && d.ids.length && !d.ids.some(id => on.has(String(id))));
+      if (off.length) { attIndex[qk.recordId] = list.filter(d => !off.includes(d)); for (const d of off) attThumbs.delete(d.id); aiDocsDrop(off.map(d => d.id)); attStore(); sremove(off.map(d => attKey(qk.recordId, d.id))); }
+      qk.attGone = (qk.attGone || []).filter(g => on.has(String(g.itemId)));
+    }
+  }
   function quickBody() {
     const fields = {}; for (const [a, f] of Object.entries(ed.fields)) if (fieldShown(a, ed.fields)) fields[a] = f;
     // an all-that-apply answer that went to ESO and has been un-picked since: ESO's own delete of that choice goes with the send,
     // or the run keeps what the form no longer says
     for (const [a, was] of Object.entries((ed.quick && ed.quick.multi) || {})) { const cur = fields[a] && Array.isArray(fields[a].v) ? fields[a].v.map(String) : [], del = (was.v || []).filter(v => !cur.includes(String(v)));
       if (del.length && !lockedHere(a)) fields[a] = { ...(fields[a] || { r: was.r, t: 'multiselect', v: [] }), del }; }
-    const items = ed.items.filter(it => !it.sent && !quickEmpty(it) && !utoSet(ed.fields, it.root)).map(it => { const { _open, _cat, sent, ph, alert, ui, ...rest } = it; return rest; });
+    const items = ed.items.filter(it => (!it.sent || quickReplaces(it)) && !quickEmpty(it) && !utoSet(ed.fields, it.root)).map(it => { const { _open, _cat, sent, ph, alert, ui, eso, was, base, ...rest } = it; return rest; });
+    const edits = ed.items.filter(it => itemChanged(it) && !quickReplaces(it)).map(quickEditOf).filter(Boolean);
     { // the weight in pounds and in kilograms, the height in feet and inches, in inches and in centimetres: each as ESO's own screen
       // would save it, and each marked an estimate (the owner: it always is)
       const A = ed.quick.ans, put = (ref, v) => { const f = quickField(ref); if (f) fields[f.a] = { r: f.r, t: f.t, v }; }, r1 = (x) => Math.round(x * 10) / 10;
@@ -5472,6 +5653,7 @@
       if (lamsScore() !== null && lt && ft && ed.fields[ft.a]) fields[lt.a] = { r: lt.r, t: lt.t, v: ed.fields[ft.a].v }; }
     const body = onlyOffered({ v: 1, fields, items });
     Object.assign(body.fields, quickOwnFields());
+    body.edits = edits; // changes to entries already on the run
     return body;
   }
   function quickFrame(content, tabs, modal) {
@@ -5497,10 +5679,10 @@
     const d = callDay(); d.setDate(d.getDate() - ui.ptaD); d.setHours(Number(t.slice(0, 2)), Number(t.slice(2)), 0, 0); it.at = d.getTime();
   }
   function quickTimeBlock(it) {
-    if (it.kind === 'treatment' && !it.sent && it.fields.priorToArrival && (it.fields.priorToArrival.v === true || it.fields.priorToArrival.v === 'true')) return quickPtaBlock(it);
-    const w = phaseWindow(it.ph), parts = it.sent ? null : quickWhen(it.at || null, `data-witem="${ed.items.indexOf(it)}"`, { time: false, pi: it.ph, all: true, keepRows: true, v: it.at ? null : it.when });
+    if (it.kind === 'treatment' && it.fields.priorToArrival && (it.fields.priorToArrival.v === true || it.fields.priorToArrival.v === 'true')) return quickPtaBlock(it);
+    const w = phaseWindow(it.ph), parts = quickWhen(it.at || null, `data-witem="${ed.items.indexOf(it)}"`, { time: false, pi: it.ph, all: true, keepRows: true, v: it.at ? null : it.when });
     // the part of the call it is in is said once it has a time (or is said to be so many minutes into one): until then no part is its
-    return `<div class="qtime" data-qtimeblock>${w && (it.at || it.when || it.sent) ? `<span class="muted" style="font-weight:700" data-qwindow>${esc(w[0].label)} ${esc(w[0].hm || '--:--')} → ${esc(w[1].label)} ${esc(w[1].hm || '--:--')}</span>` : ''}<label style="font-weight:700">Time <input type="text" data-itemtime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time, as ESO shows it: 13:23" style="width:92px;text-align:center" class="${it.at ? '' : 'need'}" value="${esc(hhmm(it.at))}" ${it.sent ? 'disabled' : ''}></label>${it.at || it.sent ? '' : it.when ? '<span class="muted" style="font-weight:700" data-latertime>Its time goes in once that part of the call has its time</span>' : '<span style="color:#b91c1c;font-weight:700" data-needtime>Pick the time</span>'}</div>${parts ? `<div class="qtime">${parts}</div>` : ''}`;
+    return `<div class="qtime" data-qtimeblock>${w && (it.at || it.when) ? `<span class="muted" style="font-weight:700" data-qwindow>${esc(w[0].label)} ${esc(w[0].hm || '--:--')} → ${esc(w[1].label)} ${esc(w[1].hm || '--:--')}</span>` : ''}<label style="font-weight:700">Time <input type="text" data-itemtime data-hm inputmode="numeric" maxlength="5" placeholder="HH:MM" title="24-hour time, as ESO shows it: 13:23" style="width:92px;text-align:center" class="${it.at ? '' : 'need'}" value="${esc(hhmm(it.at))}"></label>${it.at ? '' : it.when ? '<span class="muted" style="font-weight:700" data-latertime>Its time goes in once that part of the call has its time</span>' : '<span style="color:#b91c1c;font-weight:700" data-needtime>Pick the time</span>'}</div>${parts ? `<div class="qtime">${parts}</div>` : ''}`;
   }
   // an entry's own window, the bubbles of a list (history, allergies, home medications), or the choice to copy one already entered
   function quickModal(itemBody) {
@@ -5514,9 +5696,9 @@
         <button class="tb sec" data-newitem style="margin-top:10px">New blank ${esc((ADD_LABEL[kind] || kind).toLowerCase())}</button></div></div>`;
     }
     const it = ed.items[m.item]; if (!it) return '';
-    return `<div class="qmodal" data-qmodal><div class="item qcard" data-item="${m.item}" data-key="item:${m.item}"><div class="ih">${esc(TIMED.includes(it.kind) && it.kind !== 'assessment' ? quickName(it) : itemTitle(it))}<span style="flex:1"></span>${it.sent ? '' : '<button class="tb danger" data-remove>Remove</button>'}<button class="tb pri" data-qact="closeitem" title="Done">✕ Done</button></div>
+    return `<div class="qmodal" data-qmodal><div class="item qcard" data-item="${m.item}" data-key="item:${m.item}"><div class="ih">${esc(TIMED.includes(it.kind) && it.kind !== 'assessment' ? quickName(it) : itemTitle(it))}<span style="flex:1"></span><button class="tb danger" data-remove${it.sent ? ' title="Off this form now, and off the run in ESO with the next Send to ESO"' : ''}>Remove</button><button class="tb pri" data-qact="closeitem" title="Done">✕ Done</button></div>
       ${TIMED.includes(it.kind) ? quickTimeBlock(it) : ''}
-      ${it.sent ? '<div class="muted" style="margin:14px 0">This one has been sent to ESO. Change it there.</div><button class="tb sec" data-remove title="Takes it off this form only; it stays on the run in ESO">Hide it here</button>' : itemBody(it, m.item)}</div></div>`;
+      ${it.sent ? `<div class="muted" data-onrun style="margin:6px 0 10px">${itemChanged(it) ? 'Changed here: the change goes onto the run with the next Send to ESO.' : 'This one is on the run in ESO. A change here goes onto the run with the next Send to ESO.'}${it.kind === 'assessment' ? ' An assessment changed here replaces the one on the run: comments typed into it in ESO do not carry over.' : ''}</div>` : ''}${itemBody(it, m.item)}</div></div>`;
   }
   // ---- lists as bubbles: all of a short list; of a long one the most used, then More for every choice
   // ---- which choices of a long list are bubbles, and what a bubble says
@@ -6028,7 +6210,7 @@
       return `<div class="${cls}" data-q="${esc(q.id)}" data-entry="${esc(root)}"${wanted ? ' title="ESO wants this on the run"' : ''}>${title}<div class="qa" data-listpick="${esc(root)}">${[...new Set(kb.list.concat(chosen))].map(e => quickBub(kf, e, quickListHas(root, e.id), 'data-listid')).join('')}${kb.all ? '' : `<button type="button" class="bub more" data-morelist="${esc(root)}">More…</button>`}</div></div>`;
     }
     const its = quickEntries(q);
-    const chips = its.map(({ it, i }) => { const lacks = !it.sent && it.kind === 'vital' && vitalNeeds(it).length; return `<button class="chip ${it.sent ? 'sent' : lacks ? 'need' : ''}" data-openitem="${i}"${lacks ? ' title="ESO expects more in this vital: open it, what is missing is outlined in red"' : ''}>${esc(quickName(it))}${it.at ? ' · ' + esc(hhmm(it.at)) : ''}${it.sent ? ' · sent' : ''}</button>`; }).join('');
+    const chips = its.map(({ it, i }) => { const lacks = it.kind === 'vital' && vitalNeeds(it).length; return `<button class="chip ${lacks ? 'need' : it.sent ? 'sent' : ''}" data-openitem="${i}"${lacks ? ' title="ESO expects more in this vital: open it, what is missing is outlined in red"' : ''}>${esc(quickName(it))}${it.at ? ' · ' + esc(hhmm(it.at)) : ''}${it.sent ? ' · sent' : ''}</button>`; }).join('');
     return `<div class="${cls}" data-q="${esc(q.id)}" data-entry="${esc(root)}"${wanted ? ' title="ESO wants this on the run"' : ''}>${title}${chips ? `<div class="chips">${chips}</div>` : ''}<button type="button" class="addent" data-qadd="${esc(root)}">＋ ${esc(quickAddLabel(kind, its.length > 0, q.need && quickEntryNeeded(q)))}</button></div>`;
   }
   // ---- One page, and a feed (the owner's design, 2026-12-10). The form is every part of the call down one page, each under its
@@ -6066,7 +6248,7 @@
   const quickFeedNeed = () => [...new Set(quickAll().filter(({ ph, q }) => quickFeedQ(q) && quickShown(ph, q) && q.need && quickEntryNeeded(q) && !quickAnswered(q)).map(({ q }) => catalog.items[q.entry]))];
   const FEED_NAME = { vital: 'Vital', assessment: 'Assessment', treatment: 'Treatment' };
   function quickFeedButton() {
-    const qk = ed.quick, n = ed.items.filter(it => TIMED.includes(it.kind) && !quickEmpty(it)).length, need = quickFeedNeed().length || ed.items.some(it => !it.sent && it.kind === 'vital' && !quickEmpty(it) && vitalNeeds(it).length);
+    const qk = ed.quick, n = ed.items.filter(it => TIMED.includes(it.kind) && !quickEmpty(it)).length, need = quickFeedNeed().length || ed.items.some(it => it.kind === 'vital' && !quickEmpty(it) && vitalNeeds(it).length);
     return `<button type="button" data-qact="feed" class="view ${qk.view === 'feed' && !qk.attView ? 'on' : ''} ${need ? 'need' : ''}" title="Every vital, assessment and treatment of the call, in the order of their times">Vitals / Assessments / Treatments${n ? `<span class="cnt" style="background:${need ? '#fecaca' : '#86efac'}">${n}</span>` : ''}</button>`;
   }
   // the part of the call the page is at, with its two times, beside Pull CAD at the top (the owner, 2026-12-10: there as well as
@@ -6099,7 +6281,7 @@
   // got: how each thing was taken and what was observed, and the pain; never a number read off the patient, never an ECG (that
   // is a reading too), and not an "unable to obtain" for something this vital has. Nothing it already holds is changed.
   function quickVitalGives(T, S) {
-    if (!T || !S || T === S || T.kind !== 'vital' || S.kind !== 'vital' || T.sent) return [];
+    if (!T || !S || T === S || T.kind !== 'vital' || S.kind !== 'vital') return [];
     const M = memberFields(T.root);
     return Object.keys(S.fields || {}).filter(k => { if (T.fields[k] || VITAL_READ.test(k) || /^cardiacMonitoring\./.test(k)) return false;
       const m = M.find(x => x.rel === k), sp = m && isPN(m) ? pnSpec(m) : null; return !(sp && Object.keys(T.fields).some(x => sp[2].test(x))); });
@@ -6121,16 +6303,16 @@
     // opening it and scrolling for the one thing). A tap on a red one puts the number pad (or, for a pick, its choices) at the top
     // of the card; the number is punched, it turns into an ordinary line, done.
     const MISS = { 'respiration.respirationRate': 'Respirations', 'bloodPressure.bloodPressureSystolic': 'Systolic', 'bloodPressure.bloodPressureDiastolic': 'Diastolic', 'bloodPressure.bloodPressureMethodId': 'Blood pressure method', avpuId: 'AVPU' };
-    const card = ({ it, i }) => { const needs = !it.sent && it.kind === 'vital' ? vitalNeeds(it) : [], lacks = needs.length, title = it.kind === 'vital' ? '' : itemTitle(it);
+    const card = ({ it, i }) => { const needs = it.kind === 'vital' ? vitalNeeds(it) : [], lacks = needs.length, title = it.kind === 'vital' ? '' : itemTitle(it);
       const M = it.kind === 'vital' ? memberFields(it.root) : [], missName = (rel) => MISS[rel] || (M.find(m => m.rel === rel) || {}).n || rel;
-      const pad = qk.feedPad && qk.feedPad.i === i && !it.sent ? qk.feedPad : null, pm = pad ? M.find(m => m.rel === pad.rel) : null, cur = !pm ? '' : pm.l ? (it.fields[pm.rel] ? it.fields[pm.rel].v : '') : String(pad.v || ''); // a number is held on the pad until Done
+      const pad = qk.feedPad && qk.feedPad.i === i ? qk.feedPad : null, pm = pad ? M.find(m => m.rel === pad.rel) : null, cur = !pm ? '' : pm.l ? (it.fields[pm.rel] ? it.fields[pm.rel].v : '') : String(pad.v || ''); // a number is held on the pad until Done
       const padHtml = !pm ? '' : `<div data-feedpad="${esc(pm.rel)}" style="border:2px solid #1d4ed8;background:#eff6ff;border-radius:12px;padding:10px 12px;margin:8px 0 0">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:17px">${esc(missName(pm.rel))}</b>${pm.l ? '' : `<b data-feedval style="font-size:24px;min-width:56px;text-align:center;border-bottom:3px solid #1d4ed8;color:#1d4ed8">${esc(String(cur)) || '&nbsp;'}</b>`}<span style="flex:1"></span><button type="button" class="tb ${pm.l || cur ? 'pri' : 'sec'}" data-feedkey="done" data-fi="${i}" style="${pm.l || cur ? '' : 'opacity:.5'}"${pm.l || cur ? ' data-feedlit="1"' : ''}>✓ Done</button></div>
           ${pm.l ? `<div class="qa" style="display:flex;flex-wrap:wrap;gap:8px">${listOf(pm.l).filter(e => !e.off).map(e => `<button type="button" class="bub ${String(cur) === String(e.id) ? 'on' : ''}" data-feedopt="${esc(e.id)}" data-fi="${i}">${esc(String(e.n).trim())}</button>`).join('')}</div>`
             : `<div class="npad">${'1234567890'.split('').map(x => `<button type="button" data-feedkey="${x}" data-fi="${i}">${x}</button>`).join('')}<button type="button" class="fn" data-feedkey="back" data-fi="${i}" title="Delete the last digit">←</button><button type="button" class="fn" data-feedkey="clear" data-fi="${i}" title="Clear">C</button></div>`}</div>`;
       const missHtml = needs.map(rel => `<button type="button" data-feedmiss="${esc(rel)}" data-fi="${i}" title="Still missing: tap to put it in here" style="border:2px solid #dc2626;background:${pad && pad.rel === rel ? '#fee2e2' : '#fef2f2'};color:#b91c1c;border-radius:10px;padding:5px 12px;font:inherit;font-weight:800;cursor:pointer">${esc(missName(rel))} ${pad && pad.rel === rel && !pm.l && pad.v ? esc(String(pad.v)) : '__'}</button>`).join('');
-      return `<div class="feed ${it.kind}${lacks ? ' lacks' : ''}" data-feeditem="${i}"><div class="fhead"><span class="fkind ${it.kind}">${FEED_NAME[it.kind]}${it.kind === 'vital' ? ' ' + quickVitalNo(it) : ''}</span><b>${it.at ? esc(hhmm(it.at)) : '--:--'}</b>${title ? `<span style="font-weight:700">${esc(title)}</span>` : ''}<span class="muted" data-feedwhere>${esc(where(it))}</span>${it.sent ? '<span class="muted" style="font-weight:700">· sent</span>' : ''}<span style="flex:1"></span>
-        <button type="button" class="bub" data-copyitem="${i}" ${small} title="A new one like this, without its time or the numbers read off the patient">⧉ Copy</button><button type="button" class="bub" data-openitem="${i}" ${small}>${it.sent ? 'Look' : 'Open'}</button></div>${padHtml}
+      return `<div class="feed ${it.kind}${lacks ? ' lacks' : ''}" data-feeditem="${i}"><div class="fhead"><span class="fkind ${it.kind}">${FEED_NAME[it.kind]}${it.kind === 'vital' ? ' ' + quickVitalNo(it) : ''}</span><b>${it.at ? esc(hhmm(it.at)) : '--:--'}</b>${title ? `<span style="font-weight:700">${esc(title)}</span>` : ''}<span class="muted" data-feedwhere>${esc(where(it))}</span>${it.sent ? `<span class="muted" style="font-weight:700" data-feedsent>${itemChanged(it) ? '· changed, goes with Send to ESO' : '· on the run'}</span>` : ''}<span style="flex:1"></span>
+        <button type="button" class="bub" data-copyitem="${i}" ${small} title="A new one like this, without its time or the numbers read off the patient">⧉ Copy</button><button type="button" class="bub" data-openitem="${i}" ${small}>Open</button></div>${padHtml}
         <div class="fbody" style="align-items:center">${quickBreakdown(it).map(([n, v]) => `<span><span class="muted">${esc(n)}</span> <b>${esc(v)}</b></span>`).join('') || (missHtml ? '' : '<span class="muted">nothing entered</span>')}${missHtml}</div>${lacks ? '<div style="color:#b91c1c;font-weight:700;margin-top:6px" data-feedlacks>ESO expects more in this vital: tap a red one to put it in here.</div>' : ''}${lacks ? (() => { const from = ed.items.map((x, n) => ({ x, n })).filter(({ x }) => x.kind === 'vital' && !quickEmpty(x) && quickVitalGives(it, x).length);
           return from.length ? `<div data-usebox style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><b title="Take the rest from another vital: how each thing was taken and what was observed, never its numbers">Use:</b>${from.map(({ x, n }) => `<button type="button" class="bub" data-usevital="${n}" data-useto="${i}" ${small}>${esc(quickName(x))}${x.at ? ' · ' + esc(hhmm(x.at)) : ''}</button>`).join('')}</div>` : ''; })() : ''}</div>`; };
     return `<h2>Vitals, assessments and treatments</h2><div class="muted">Add one, then pick when it was done. They stack here in the order of their times. Copy starts a new one like it, without the time or the numbers.</div>
@@ -6231,7 +6413,7 @@
       if (q.when) { const v = qk.ans[q.id] === undefined ? null : qk.ans[q.id]; html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div>${quickWhen(whenMs(v, whenRows(true)), 'data-walert', { bare: true, all: true, v })}</div>`;
         // what ESO keeps with the alert itself (who called it, the response, what was said) drops in under its time, to be answered
         // here and not hunted for in the feed (the owner, 2026-12-10). It is the alert's own entry: the same boxes its window has.
-        { const ai = ed.items.findIndex(it => it.alert === q.when && !it.sent), body = ai >= 0 && itemBody ? quickTreatBody(ed.items[ai], ai, itemBody.row, true) : '';
+        { const ai = ed.items.findIndex(it => it.alert === q.when), body = ai >= 0 && itemBody ? quickTreatBody(ed.items[ai], ai, itemBody.row, true) : '';
           if (body.trim()) html += `<div class="qq qinline" data-alertcard="${esc(q.when)}" data-item="${ai}"><div class="qt">${esc(q.when)}: its details</div>${body}</div>`; }
         continue; }
       if (q.clock) {
@@ -6299,9 +6481,9 @@
     if (ph.review && (qk.test || qk.testReport)) html = quickTestBox() + html;
     if (html) html = `<div class="qgrid">${html}</div>`;
     if (ph.review) {
-      const b = quickBody(); const nf = Object.keys(b.fields).length, ni = b.items.length, sent = ed.items.filter(it => it.sent).length, ng = (qk.gone || []).length;
+      const b = quickBody(); const nf = Object.keys(b.fields).length, ni = b.items.length, ne = (b.edits || []).length, sent = ed.items.filter(it => it.sent && !itemChanged(it)).length, ng = (qk.gone || []).length;
       const miss = Object.values(qk.miss).flat();
-      html += `<h2>Ready to send</h2><div data-qsummary>${nf} field${nf === 1 ? '' : 's'}${ni ? ` and ${ni} entr${ni === 1 ? 'y' : 'ies'} (vitals, treatments, history…)` : ''} to write onto ${esc(qk.incident || 'the open run')}${sent ? `; ${sent} entr${sent === 1 ? 'y' : 'ies'} already sent` : ''}.${ng ? ` <b data-qgone>${ng} to take off the run in ESO: ${esc((qk.gone || []).map(x => String(x.n || '').trim() || 'an entry').join(', '))}.</b>` : ''}</div>
+      html += `<h2>Ready to send</h2><div data-qsummary>${nf} field${nf === 1 ? '' : 's'}${ni ? ` and ${ni} entr${ni === 1 ? 'y' : 'ies'} (vitals, treatments, history…)` : ''} to write onto ${esc(qk.incident || 'the open run')}${ne ? `; <b data-qedits>${ne} entr${ne === 1 ? 'y' : 'ies'} on the run changed here</b>` : ''}${sent ? `; ${sent} entr${sent === 1 ? 'y' : 'ies'} already on the run` : ''}.${ng ? ` <b data-qgone>${ng} to take off the run in ESO: ${esc((qk.gone || []).map(x => String(x.n || '').trim() || 'an entry').join(', '))}.</b>` : ''}</div>
         ${quickWants().length ? `<div class="qq" data-qwants style="border-color:#dc2626"><div class="qt" style="font-size:16px">ESO still wants (${quickWants().length})</div>${quickWants().map(m => `<div class="fact"><span>${esc(m)}</span></div>`).join('')}<div class="muted" style="margin-top:6px">From ESO's own validation of the run as it is now, less what this form is about to send. A time in brackets is the entry ESO means: an entry "Out of Sequence" has a time that does not fit the order of the call's own times.</div></div>` : ''}
         ${quickOwnMiss().length ? `<div class="muted" data-ownmiss style="color:#b45309;margin-top:6px">Not sent yet: ${esc(quickOwnMiss().join('; '))}.</div>` : ''}
         ${miss.length ? `<div class="muted" style="color:#b45309;margin-top:6px">Not set, because this ESO has no such choice: ${esc(miss.join('; '))}. Set ${miss.length === 1 ? 'it' : 'them'} in ESO.</div>` : ''}
@@ -6966,7 +7148,7 @@
             for (const [hm, e] of out) { const ecg = e.said.filter(x => /^ECG: /.test(x) && (e.fields['cardiacMonitoring.ecgTypeId'] || e.fields['cardiacMonitoring.ecgRhythm'])); if (ecg.length) { rep.not.push(`${hm} · ${ecg.join(' · ')} (no blood pressure at that time: add it by hand if it is wanted)`); rep.skipped = (rep.skipped || []).concat(`${hm} ${ecg.join(' ')}`); } }
             for (const [hm] of out) at.delete(hm); } }
         if (root) for (const [hm, e] of [...at.entries()].sort()) { if (!Object.keys(e.fields).length) continue; const p = pi(hm), ms = stampFor(hm, p);
-          const same = ed.items.find(it => it.kind === 'vital' && !it.sent && it.at && hhmm(it.at) === hm);
+          const same = ed.items.find(it => it.kind === 'vital' && it.at && hhmm(it.at) === hm);
           const it = same || { root, kind: 'vital', r: rootRef(root), t: rootType('vital'), fields: {}, findings: [], ph: p, at: ms || Date.now(), from: doc.id };
           Object.assign(it.fields, e.fields); if (!same) ed.items.push(it);
           rep.put.push(`${hm} · ${e.said.filter(Boolean).join(' · ')}${same ? ' (added to the vitals already entered for that time)' : ''}`); }
@@ -7341,13 +7523,13 @@
     if (!ed || !ed.quick) return Promise.resolve();
     const qk = ed.quick;
     const items = ed.items.map(it => { const { _open, _cat, ...rest } = it; return rest; });
-    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], gone: qk.gone || [], multi: qk.multi || {}, ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
+    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], gone: qk.gone || [], multi: qk.multi || {}, known: qk.known || {}, attGone: qk.attGone || [], ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
   }
   // a new entry under the open tab, its window opened
   const VITAL_READ = /^(bloodPressure\.(bloodPressureSystolic|bloodPressureDiastolic|shockIndex)|pulse\.pulseRate|respiration\.respirationRate|etCO2SPO2CO\.(spO2|etCO2\w*|co|coDecimal)|glucoseAndTemp\.(glucose|temperature[FC])|revisedTraumaScore\.\w+)$/;
   function quickNewItem(root, from) {
     const qk = ed.quick, kind = catalog.items[root]; const A = AX();
-    const it = from ? (() => { const { sent, src, _open, _cat, alert, ui, ...rest } = JSON.parse(JSON.stringify(from)); return rest; })()
+    const it = from ? (() => { const { sent, src, _open, _cat, alert, ui, eso, key, was, base, ...rest } = JSON.parse(JSON.stringify(from)); return rest; })()
       : { root, kind, r: rootRef(root), t: rootType(kind), fields: {}, findings: kind === 'assessment' && A ? A.top.map(id => ({ loc: id, id: 'No_Abnormalities' })) : [] };
     // a vital copied from another keeps how it was taken and what was observed, never the numbers read off the patient: they
     // are almost always different, and an old one left in would be glanced over. A pain of 0 stays; any other is asked again.
@@ -7601,7 +7783,7 @@
     // a vital: a value entered or cleared can bring in, or take away, what depends on it
     const openIt = qk.modal && qk.modal.item != null ? ed.items[qk.modal.item] : null;
     // what ESO asks of every vital is outlined until it is there
-    if (openIt && openIt.kind === 'vital' && !openIt.sent) for (const rel of vitalNeeds(openIt)) { const row = W.querySelector(`.qcard .tf[data-key="${qk.modal.item}|${rel}"]`); if (row) { row.classList.add('need'); row.title = 'ESO expects this in every vital'; } }
+    if (openIt && openIt.kind === 'vital') for (const rel of vitalNeeds(openIt)) { const row = W.querySelector(`.qcard .tf[data-key="${qk.modal.item}|${rel}"]`); if (row) { row.classList.add('need'); row.title = 'ESO expects this in every vital'; } }
     if (openIt && openIt.kind === 'vital') { const was = vitalVis(openIt); W.querySelectorAll('.qcard [data-in]').forEach(inp => inp.addEventListener('change', () => setTimeout(() => { if (ed && ed.quick && ed.items.includes(openIt) && vitalVis(openIt) !== was) renderEditor(); }, 0))); }
     W.querySelectorAll('[data-utoopen]').forEach(b => b.addEventListener('click', () => { qk.modal.uto = !qk.modal.uto; renderEditor(); }));
     W.querySelectorAll('[data-utoall]').forEach(b => b.addEventListener('click', () => { const it = ed.items[Number(b.closest('.item').dataset.item)]; if (it) quickUtoAll(it, b.dataset.utoall); renderEditor(); }));
@@ -7616,14 +7798,14 @@
     if (!W._paint) { W._paint = true; for (const ev of ['input', 'change']) W.addEventListener(ev, () => setTimeout(() => { if (ed && ed.quick && tplWin === W) quickPaint(W); }, 0), true); }
     // what a vital lacks, put in on its card in the feed: a number by the pad, a pick by its choices
     W.querySelectorAll('[data-feedmiss]').forEach(b => b.addEventListener('click', () => { const i = Number(b.dataset.fi), same = qk.feedPad && qk.feedPad.i === i && qk.feedPad.rel === b.dataset.feedmiss; qk.feedPad = same ? null : { i, rel: b.dataset.feedmiss, v: '' }; renderEditor(); }));
-    W.querySelectorAll('[data-feedkey]').forEach(b => b.addEventListener('click', () => { const p = qk.feedPad, it = p && ed.items[p.i]; if (!it || it.sent) return; const k = b.dataset.feedkey;
+    W.querySelectorAll('[data-feedkey]').forEach(b => b.addEventListener('click', () => { const p = qk.feedPad, it = p && ed.items[p.i]; if (!it) return; const k = b.dataset.feedkey;
       const m = memberFields(it.root).find(x => x.rel === p.rel); if (!m) return;
       // the number stays on the pad, and its box stays red, until Done: Done puts it on the vital and takes the keys away
       if (k === 'done') { if (!m.l && p.v) it.fields[m.rel] = { r: m.r, t: m.t, v: String(p.v) }; qk.feedPad = null; renderEditor(); return; }
       const lim = quickLimit(m), was = String(p.v || ''), next = k === 'clear' ? '' : k === 'back' ? was.slice(0, -1) : was + k;
       if (next !== '' && (next.length > 3 || !limitOk(next, lim.max, lim.re))) return; // no further than ESO takes
       p.v = next; renderEditor(); }));
-    W.querySelectorAll('[data-feedopt]').forEach(b => b.addEventListener('click', () => { const p = qk.feedPad, it = p && ed.items[p.i]; if (!it || it.sent) return; const m = memberFields(it.root).find(x => x.rel === p.rel), e = m && m.l ? listOf(m.l).find(x => String(x.id) === b.dataset.feedopt) : null; if (!e) return;
+    W.querySelectorAll('[data-feedopt]').forEach(b => b.addEventListener('click', () => { const p = qk.feedPad, it = p && ed.items[p.i]; if (!it) return; const m = memberFields(it.root).find(x => x.rel === p.rel), e = m && m.l ? listOf(m.l).find(x => String(x.id) === b.dataset.feedopt) : null; if (!e) return;
       it.fields[m.rel] = { r: m.r, t: m.t, v: e.id, l: m.l }; const left = vitalNeeds(it); qk.feedPad = left.length ? { i: p.i, rel: left[0] } : null; renderEditor(); })); // on to the next thing it lacks
     W.querySelectorAll('[data-usevital]').forEach(b => b.addEventListener('click', () => { const T = ed.items[Number(b.dataset.useto)], S = ed.items[Number(b.dataset.usevital)]; for (const k of quickVitalGives(T, S)) T.fields[k] = JSON.parse(JSON.stringify(S.fields[k])); renderEditor(); }));
     W.querySelectorAll('[data-copyitem]').forEach(b => b.addEventListener('click', () => { const src = ed.items[Number(b.dataset.copyitem)]; if (src) quickNewItem(src.root, src); renderEditor(); }));
@@ -7639,7 +7821,7 @@
     // a treatment's taps: not performed, prior to arrival (its day and its time), a continuous stop time, today, a site by its side
     const uiOf = (it) => (it.ui = it.ui || {});
     W.querySelectorAll('[data-tflag]').forEach(b => b.addEventListener('click', () => {
-      const it = ed.items[Number(b.dataset.ti)], rel = b.dataset.tflag; if (!it || it.sent) return;
+      const it = ed.items[Number(b.dataset.ti)], rel = b.dataset.tflag; if (!it) return;
       const m = memberFields(it.root).find(x => x.rel === rel); if (!m) return;
       const on = !(it.fields[rel] && (it.fields[rel].v === true || it.fields[rel].v === 'true'));
       if (on) it.fields[rel] = { r: m.r, t: m.t, v: true }; else delete it.fields[rel];
@@ -7688,7 +7870,7 @@
       const rows = whenRows(all), rowOf = (el) => { const w = el.closest('[data-wrow]'); return w ? rows.find(r => r.k === w.dataset.wrow) : null; };
       const put = (ms, r, rel) => {
         if (ms !== null && !r) { const c = whenRowOf(rows, ms); if (c && c.L !== null) r = c; } // a typed time moves an entry only into a part known end to end
-        if (box.dataset.witem !== undefined) { const it = ed.items[Number(box.dataset.witem)]; if (!it || it.sent) return;
+        if (box.dataset.witem !== undefined) { const it = ed.items[Number(box.dataset.witem)]; if (!it) return;
           // a part whose start is not on the run yet: the part and the minutes are kept, and become the time when it is
           if (rel && r && r.ms === null) { it.at = null; it.when = { k: rel.k, m: rel.m }; it.ph = r.pi; } else { it.at = ms || null; delete it.when; if (r && ms !== null) it.ph = r.pi; }
           renderEditor(); return; }
@@ -7743,7 +7925,7 @@
       else if (act === 'send') { quickCloseItem(true); attMoreDone(); quickSend(); }
       else if (act === 'astpl') {
         quickCloseItem(true);
-        const items = ed.items.filter(it => !quickEmpty(it)).map(it => { const { _open, _cat, sent, src, ph, at, alert, ui, ...rest } = it; return rest; });
+        const items = ed.items.filter(it => !quickEmpty(it)).map(it => { const { _open, _cat, sent, src, ph, at, alert, ui, eso, key, was, base, ...rest } = it; return rest; });
         if (!Object.keys(ed.fields).length && !items.length) { alert('ESO Save: there is nothing on the form yet to make a template from.'); return; }
         await quickSave();
         startEditor({ id: null, name: '', share: 'private', body: { v: 1, fields: JSON.parse(JSON.stringify(ed.fields)), items: JSON.parse(JSON.stringify(items)) }, _note: `Made from the Quick PCR for ${qk.incident || 'this run'}. Agency-locked fields are left out when it is saved. Untick or remove what should not be in it.` });
@@ -7771,7 +7953,13 @@
       fields: onlyOffered({ fields: d.fields || {} }).fields, items: Array.isArray(d.items) ? d.items : [] };
     ed.quick.test = d.test || null; ed.quick.testReport = d.testReport || null; ed.quick.fsExtra = Array.isArray(d.fsExtra) ? d.fsExtra : [];
     ed.quick.gone = Array.isArray(d.gone) ? d.gone : []; ed.quick.multi = d.multi && typeof d.multi === 'object' ? d.multi : {};
+    ed.quick.known = d.known && typeof d.known === 'object' ? d.known : {}; ed.quick.attGone = Array.isArray(d.attGone) ? d.attGone : [];
     await attLoad();
+    // what this browser knows of the run (what was done in ESO and what went from here) is taken into the form; a slip in
+    // that must never keep the form from opening
+    { const mine = ed.quick, r = await pageAsk('knownModels', { recordId: run.recordId }, 8000);
+      if (!ed || ed.quick !== mine) return;
+      if (r && r.ok) { try { quickTakeRun(r); quickSave(); } catch (e) { toPage('action', { name: 'note', recordId: run.recordId, msg: `Quick PCR: the run could not be taken into the form (${String(e && e.message || e).slice(0, 200)}). The form opened as it was saved.`, level: 'warn' }); try { console.error('esosave quickTakeRun', e); } catch (x) { /* no console */ } } } }
     const step = Number(d.step) || 0; ed.quick.step = QPCR[step] && quickShown(QPCR[step]) ? step : 0;
     // what the agency picks most, for the bubbles: the order is set as the form opens (a read that comes back at once is used; a slow
     // one waits for the next opening, so nothing moves under the medic's finger)
@@ -7796,26 +7984,31 @@
     const zq = quickAll().find(x => x.q.zip), zip = zq && quickShown(zq.ph, zq.q) ? String(ed.quick.ans.zip || '') : '';
     if (zip.length === 5 && !ed.quick.ans.place) { const r = await pageAsk('places', { zip }, 16000); if (ed && ed.quick && r && Array.isArray(r.list)) { const p = placePick(zip, r.list); if (p) ed.quick.ans.place = p; } }
     const place = zip.length === 5 ? ed.quick.ans.place || null : null;
+    // a new entry goes under an id of its own, so the form knows which entry of the run it became; one that is replaced (an
+    // assessment that changed) goes as a new one and the old one comes off
+    const replaced = ed.items.filter(it => quickReplaces(it));
+    for (const it of ed.items) if ((!it.sent || replaced.includes(it)) && !quickEmpty(it)) it.key = newKey();
     const body = quickBody();
     for (const it of body.items) if (it.kind === 'assessment') it.findings = axComplete(it.findings);
     const blank = (f) => f && f.t === 'string' && typeof f.v === 'string' ? { ...f, v: fillBlanks(f.v, run) } : f;
     for (const a of Object.keys(body.fields)) body.fields[a] = blank(body.fields[a]);
     for (const it of body.items) { it.fields = { ...it.fields }; for (const k of Object.keys(it.fields)) it.fields[k] = blank(it.fields[k]); }
-    const nf = Object.keys(body.fields).length, ni = body.items.length;
+    for (const e of (body.edits || [])) for (const k of Object.keys(e.set)) e.set[k] = e.set[k].t === 'string' && typeof e.set[k].v === 'string' ? { ...e.set[k], v: fillBlanks(e.set[k].v, run) } : e.set[k];
+    const nf = Object.keys(body.fields).length, ni = body.items.length, ne = (body.edits || []).length;
     await attLoad();
-    const na = attWaiting(run.recordId).length, extra = (ed.quick.fsExtra || []).slice();
+    const na = attWaiting(run.recordId).length, extra = (ed.quick.fsExtra || []).slice(), noff = attOf(run.recordId).filter(d => d.sent && d.off).length + (ed.quick.attGone || []).length;
     const pa = quickProtocolAge(), protocolAge = pa && pa.e ? pa.e.id : null; // every protocol on the run gets it, also ones sent before or added on ESO's page
-    const remove = (ed.quick.gone || []).slice(), ng = remove.length;
-    if (!nf && !ni && !na && !extra.length && !ng) { alert('ESO Save: there is nothing new on the form to send.'); return; }
-    quickSentMulti = { recordId: run.recordId, multi: Object.fromEntries(Object.entries(body.fields).filter(([, f]) => f && f.t === 'multiselect' && f.r).map(([a, f]) => [a, { r: f.r, v: (Array.isArray(f.v) ? f.v : [f.v]).filter(v => v !== null && v !== '') }])) };
+    const ng = (ed.quick.gone || []).length, remove = (ed.quick.gone || []).concat(replaced.filter(it => it.eso).map(it => ({ root: it.root, kind: it.kind, r: it.r || rootRef(it.root), t: it.t || rootType(it.kind), eso: it.eso, n: '' })));
+    if (!nf && !ni && !ne && !na && !noff && !extra.length && !ng) { alert('ESO Save: there is nothing new on the form to send.'); return; }
+    quickSentMulti = { recordId: run.recordId, keys: body.items.map(it => it.key).filter(Boolean), edits: (body.edits || []).map(e => e.id), multi: Object.fromEntries(Object.entries(body.fields).filter(([, f]) => f && f.t === 'multiselect' && f.r).map(([a, f]) => [a, { r: f.r, v: (Array.isArray(f.v) ? f.v : [f.v]).filter(v => v !== null && v !== '') }])) };
     await quickSave();
     const recordId = run.recordId;
     closeTemplates();
-    const what = [nf || extra.length ? `${nf} field${nf === 1 ? '' : 's'}` : '', ni ? `${ni} entr${ni === 1 ? 'y' : 'ies'}` : '', na ? `${na} attachment${na === 1 ? '' : 's'}` : ''].filter(Boolean);
-    const off = ng ? ` ${ng === 1 ? 'One entry is' : `${ng} entries are`} taken off the run (${remove.map(x => String(x.n || '').trim() || 'an entry').join(', ')}).` : '';
+    const what = [nf || extra.length ? `${nf} field${nf === 1 ? '' : 's'}` : '', ni ? `${ni} entr${ni === 1 ? 'y' : 'ies'}` : '', ne ? `${ne} change${ne === 1 ? '' : 's'} to entries already on it` : '', na ? `${na} attachment${na === 1 ? '' : 's'}` : ''].filter(Boolean);
+    const off = (ng ? ` ${ng === 1 ? 'One entry is' : `${ng} entries are`} taken off the run (${remove.slice(0, ng).map(x => String(x.n || '').trim() || 'an entry').join(', ')}).` : '') + (noff ? ` ${noff === 1 ? 'One attachment is' : `${noff} attachments are`} taken off the run.` : '');
     askBox('Send this to ESO?', `${what.length ? `${run.incidentNumber || 'This run'} gets ${what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0]} from the Quick PCR.` : `${run.incidentNumber || 'This run'}:`}${nf || ni ? ' Anything already on the run for those fields is replaced.' : ''}${off}`, [['Yes, send it', true], ['Not yet', false]], async (yes) => {
       if (!yes) { openQuick(); return; }
-      if (nf || ni || extra.length || ng) {
+      if (nf || ni || ne || extra.length || remove.length) {
         tplFilling = { name: 'Quick PCR', at: Date.now(), quick: recordId };
         showProgress('Sending the Quick PCR to ESO…', 'Starting', 0);
         toPage('action', { name: 'fillTemplate', recordId, body, tplName: 'Quick PCR', tplId: null, items: true, place: place || null, extra, protocolAge, remove });
@@ -7823,18 +8016,28 @@
       }
       // only paperwork this time
       showVeilMessage('Attaching…', 'The paperwork is going onto the run. Stay on this page until it says attached.');
-      const r = await quickAttSend(recordId);
+      const r = await quickAttSend(recordId), o = await quickAttOff(recordId);
       hideVeil();
       if (r && r.refused.length) alert(`ESO Save: ESO would not take ${r.refused.length === 1 ? 'an attachment' : r.refused.length + ' attachments'}:\n${r.refused.map(x => '• ' + x).join('\n')}\n${r.refused.length === 1 ? 'It is' : 'They are'} still on this tablet: open Attach in the Quick PCR.`);
       await reReadOpenTab();
-      notice(r && r.sent && !r.left ? 'Attached' : 'Paperwork', attSays(r) || 'Nothing went.', 5000);
+      notice(r && r.sent && !r.left ? 'Attached' : 'Paperwork', [attSays(r), attOffSays(o)].filter(Boolean).join('; ') || 'Nothing went.', 5000);
     });
   }
   // sent: the entries that went are marked, so the next send does not add them again
   let quickSentMulti = null; // the all-that-apply answers of the send under way
-  async function quickSent(recordId) {
+  async function quickSent(recordId, p) {
     const key = 'qpcr:' + recordId; const d = (await sget(key))[key]; if (!d) return;
-    d.items = (d.items || []).map(it => ({ ...it, sent: true })); d.sentAt = Date.now(); d.roles = {}; d.fsExtra = []; // the roles are the run's now, and what the facesheet gave has gone
+    // What ESO would not take is not on the run: an entry it refused whole stays to be sent again; a value of an entry it refused
+    // is taken off the entry here too (the medic was told it was left out), so the form and the run say the same.
+    const info = quickSentMulti && quickSentMulti.recordId === recordId ? quickSentMulti : { keys: [], edits: [] };
+    const bad = ((p && p.refused) || []).map(x => /^(.*?)\.\['([^']+)'\](?:\.(.+))?$/.exec(String(x.address || ''))).filter(Boolean).map(m => ({ root: m[1], id: m[2], rel: (m[3] || '').replace(/\.\['[^']*'\]$/, '') }));
+    d.items = (d.items || []).map(it0 => { const it = { ...it0 }, id = it.key || it.eso;
+      if (bad.some(b => b.root === it.root && b.id === id && !b.rel)) { delete it.key; return it; } // the entry itself was refused
+      if (it.key && (info.keys || []).includes(it.key)) { it.eso = it.key; delete it.key; delete it.base; it.sent = true; }
+      for (const b of bad) if (b.root === it.root && b.id === id && b.rel && it.fields && it.fields[b.rel]) { it.fields = { ...it.fields }; delete it.fields[b.rel]; }
+      if (it.sent && it.eso) it.was = itemSnap(it);
+      return it; });
+    d.sentAt = Date.now(); d.roles = {}; d.fsExtra = []; // the roles are the run's now, and what the facesheet gave has gone
     d.gone = [];
     if (quickSentMulti && quickSentMulti.recordId === recordId) { d.multi = { ...(d.multi || {}) }; for (const [a, m] of Object.entries(quickSentMulti.multi)) { if (m.v.length) d.multi[a] = m; else delete d.multi[a]; } quickSentMulti = null; }
     await sset({ [key]: d });
@@ -7884,15 +8087,16 @@
   async function onTemplateFilled(p) {
     const name = tplFilling ? tplFilling.name : 'the template'; const quickFor = tplFilling && tplFilling.quick; tplFilling = null;
     hideVeil();
-    if (p.ok && quickFor) { await quickSent(quickFor); quickTestReport(quickFor, p); }
+    if (p.ok && quickFor) { await quickSent(quickFor, p); quickTestReport(quickFor, p); }
     // the paperwork goes with the form: after the fields, whatever came of them
     let att = null;
     if (quickFor && attWaiting(quickFor).length) { showVeilMessage('Attaching…', 'The paperwork is going onto the run. Stay on this page until it says attached.'); att = await quickAttSend(quickFor); hideVeil(); }
+    const attOff = quickFor ? await quickAttOff(quickFor) : null;
     if (att && att.refused.length) alert(`ESO Save: ESO would not take ${att.refused.length === 1 ? 'an attachment' : att.refused.length + ' attachments'}:\n${att.refused.map(x => '• ' + x).join('\n')}\n${att.refused.length === 1 ? 'It is' : 'They are'} still on this tablet: open Attach in the Quick PCR.`);
     if (!p.ok) { const m = /^ESO refused the (\w+) tab: (HTTP \d+)(.*)$/.exec(p.error || ''); const w = p.written || []; alert(m ? `ESO Save: ESO would not take the ${m[1]} tab from "${name}" (${m[2]}${m[3] || ''}). ${w.length ? `Written before it: ${w.join(', ')}. Nothing after it was written.` : 'Nothing was written.'} Tell Michael which template it was; the details are in the ESO Save log.` : `ESO Save: could not fill from "${name}". ${p.error || ''}`); return; }
     if (p.refused && p.refused.length) alert(`ESO Save: ESO would not take ${p.refused.length} thing${p.refused.length === 1 ? '' : 's'} from "${name}" and ${p.refused.length === 1 ? 'it was' : 'they were'} left out:\n${p.refused.map(r => `• ${r.name} (${r.scope} tab): ${r.error}`).join('\n')}\nEverything else went in. Tell Michael; the details are in the ESO Save log.`);
     await reReadOpenTab();
-    notice(`Filled from "${name}"`, `${p.total} fields across ${(p.scopes || []).length} tab${(p.scopes || []).length === 1 ? '' : 's'}${p.held ? ', held until ESO answers' : ''}${att && attSays(att) ? '; ' + attSays(att) : ''}. Check them over.`, att && att.left ? 7000 : 4500);
+    notice(`Filled from "${name}"`, `${p.total} fields across ${(p.scopes || []).length} tab${(p.scopes || []).length === 1 ? '' : 's'}${p.held ? ', held until ESO answers' : ''}${att && attSays(att) ? '; ' + attSays(att) : ''}${attOffSays(attOff) ? '; ' + attOffSays(attOff) : ''}. Check them over.`, att && att.left ? 7000 : 4500);
   }
   // the app shows what it has loaded: step off the open tab and back so it re-reads it
   async function reReadOpenTab() {

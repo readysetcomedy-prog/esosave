@@ -495,6 +495,53 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.18.0: the Quick PCR and the run say the same** (the owner, 2026-12-11: "the browser already
+  knows ... whatever the last thing the browser says has happened in that run for that thing
+  shows up in the quick pcr", and what was pushed stays editable; "same tablet, or push first" is
+  his rule, so nothing is asked of ESO for this and other devices do not matter).
+  - `knownModels` (inject.js): each tab's saved copy with every batch this browser saw since
+    laid over it (ESO's own saves, the form's sends, held ones), plus `keys` (the key map) and the
+    attachment list. No request to ESO. A save laid over a copy that already holds it can show a
+    list entry twice (a history is filed under its own id): `quickTakeRun` keeps one of each id.
+  - `quickTakeRun` (content.js, run in `openQuick`, in a try: a slip there must never keep the
+    form from opening) takes that into the form. Entries (`TIMED` and `LISTED` kinds): one made
+    in ESO is added (`sent`, `eso` = its id), one changed in ESO since last read (`it.base`)
+    takes ESO's content, one no longer on the run is dropped. Fields: a question that is one ESO
+    field (`quickDirect`) takes the run's value when the run changed since last read
+    (`qk.known`) or the form says nothing; a tapped answer that sets fields is read back from
+    its first field (`quickAnswerOf`, `quickLead`); the patient's name, address, date of birth
+    and zip are read back too. NOT read back: the minutes and clock-time answers, weight, crew
+    (crew already follows the run), alerts. The rule for a clash: the form cannot be worked on
+    while ESO's page is, so a change in ESO since the last read is the later one and wins;
+    otherwise what was changed here and not sent is kept.
+  - A sent entry is no longer locked. `it.was` is the entry as the form and the run last agreed;
+    `itemChanged` compares. `quickEditOf` makes the change (`body.edits`): a value EDITed at the
+    entry's address (null to clear), a choice of an all-that-apply ADDed or DELETEd, the time
+    EDITed (`VITALSIGNDATETIME`, `FLOWCHARTTREATMENTTREATMENTDATE`): all as recorded from ESO's
+    own saves. Removing a sent entry puts `{root, eso, r, t, n}` in `qk.gone`: a DELETE at its
+    address with the send (recorded for treatments and protocols; the same shape is assumed for
+    vitals and assessments, NOT seen from ESO). An assessment that changed, or an entry whose
+    own pick changed, is REPLACED (new entry added, old one deleted: `quickReplaces`), because
+    how ESO's screen changes a finding has not been seen; comments typed into that assessment
+    in ESO do not carry over, and the entry window says so.
+  - A new entry is sent under an id the form makes (`it.key`, used by `templateOps`), so the
+    form knows which entry of the run it became (`quickSent`); an entry ESO refused whole stays
+    unsent, a refused value of an entry is taken off the entry here; an entry of a send that did
+    not finish is found on the run by its key at the next opening, so it is not sent twice.
+  - Paperwork: `uploadScan` returns the ids ESO gave the pages (`doc.ids`). A sent document has
+    Remove (`doc.off`, "comes off the run with Send to ESO", or Keep it on the run);
+    `quickAttOff` deletes its pages with the send (`attachRemove` in inject.js: ESO's own
+    `DELETE /PatientCareRecords/{id}/Attachments/{itemId}`, the request `observeAttachments`
+    already knew from ESO's dialog), and what the AI read from it goes with it. Files added in
+    ESO's own dialog are listed ("added in ESO") and come off the same way (`qk.attGone`). A
+    document deleted in ESO is dropped from the form when ESO's whole list is known (`attFull`).
+  - Not done, on purpose: no clearing of a single-choice field in ESO from the form (a
+    question hidden by the path loses its value on the form all the time, and that must not
+    wipe ESO); nothing is pushed in the background; ESO's open page is not refreshed beyond
+    the re-read of the open tab after a send.
+  - NOT tried on real ESO. Tests: "Quick PCR and the run say the same", the camera test (remove
+    after sending), the interview test (a protocol put on the run in ESO is now on the form: 8
+    entries in the template made from the form, not 7).
 - **0.17.15: the monitor's reading is summarised by the AI to fit ESO's ECG notes box** (the
   owner, 2026-12-11: "why wouldn't we just have it summarize in 255 or less instead of gibberish
   if only a segment goes in"). The strip read sends ESO's own limit (`lists.noteMax`, 255 when
@@ -919,7 +966,8 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   `quickSent` from the send's body) is compared in `quickBody`, and a choice un-picked since
   goes as `del` (a DELETE of that value). **Never make a picked bubble that cannot be
   un-picked.** Still as before: a single-choice answer cleared after a send is not cleared in
-  ESO; a vital, treatment or assessment that was sent is changed in ESO ("Hide it here").
+  ESO. (Since 0.18.0 a vital, treatment or assessment that was sent is changed or removed on
+  the form itself: see 0.18.0.)
 - **0.15.87: a test call agrees with itself.** `TEST_CALLS` pinned only the impression, so
   the STEMI call took the first bubble for "What was it dispatched as?" and for the protocol
   and went to ESO as a stroke dispatch on the stroke protocol (the owner, 2026-12-08). Each

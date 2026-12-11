@@ -3493,10 +3493,97 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('[data-act=save]');
   const t = await waitFor(async () => (await tplDb()).templates.find(x => x.name === 'From quick'), { label: 'saved as a template' });
   assert.equal(t.body.fields['incident.response.priorityId'].v, 330);
-  assert.equal(t.body.items.length, 7);
-  assert.ok(!('sent' in t.body.items[0]) && !('ph' in t.body.items[0]) && !('at' in t.body.items[0]) && !t.body.from);
+  assert.equal(t.body.items.length, 8, 'the entries of the form, and the protocol that was put on the run in ESO: the form shows what is on the run');
+  assert.ok(t.body.items.every(it => !('sent' in it) && !('ph' in it) && !('at' in it) && !('eso' in it) && !('was' in it) && !('base' in it) && !('key' in it)) && !t.body.from, 'nothing of the run\'s own goes into the template');
   await waitFor(() => twHas('[data-act=close]'), { label: 'the editor, after the save' });
   await twClick('[data-act=close]');
+});
+
+test('Quick PCR and the run say the same: an entry that went to ESO can still be changed or taken off on the form, and the next send carries only that; what is done in ESO is on the form the next time it opens', async () => {
+  await featuresOn();
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+  const id = await freshRun();
+  await featuresReached();
+  await app(() => { for (const [k, v] of [['dispatched', '14:02'], ['onScene', '14:11'], ['departScene', '14:29']]) window.app.edit('incident', `incident.incidentTimes.${k}Time`, `09/15/2026 ${v}:00`, 'datetime'); });
+  await waitFor(async () => !!(await T.record(id)).tree.incident?.incidentTimes?.departSceneTime, { label: 'times on the run' });
+  await app(() => window.app.openTab('Incident'));
+  await waitFor(async () => !!(await T.storage()).catalog, { label: 'catalog' });
+  const draft = async () => (await T.storage())['qpcr:' + id];
+  const val = (sel) => shEval((x) => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + x).value, sel);
+  const vitals = () => T.record(id).then(r => Object.values(r.tree.vitals?.vitalSigns || {}));
+  const noVeil = () => waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.veil')), { label: 'nothing over the page', timeout: 20000 });
+  const openForm = async () => { await noVeil(); await openRunCard(id); await runClick(id, 'quick'); await waitFor(() => twHas('.qhead [data-qact=feed]'), { label: 'the form' }); await twClick('.qhead [data-qact=feed]'); await waitFor(() => twHas('[data-feedadd]'), { label: 'the feed' }); };
+  const send = async (re) => { await twClick('.tophead [data-qact=send]'); await waitFor(async () => re.test(await shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox') || {}).textContent || '')), { label: 'asked: ' + re }); await askChoose('Yes, send it'); };
+  const openItem = async (i) => { await twClick(`[data-openitem="${i}"]`); await waitFor(() => twHas(`.qmodal .qcard[data-item="${i}"]`), { label: 'its window' }); };
+  const shut = async () => { await twClick('.qcard [data-qact=closeitem]'); await waitFor(async () => !(await twHas('.qmodal')), { label: 'window shut' }); };
+  const newVital = async (rate, hm) => {
+    await twClick('[data-qadd="vitals.vitalSigns"]');
+    await waitFor(async () => (await twHas('.qmodal [data-newitem]')) || (await twHas('.qmodal .qcard[data-item]')), { label: 'a vital, or the question to copy one' });
+    if (await twHas('.qmodal [data-newitem]')) { await twClick('.qmodal [data-newitem]'); await waitFor(() => twHas('.qmodal .qcard[data-item]'), { label: 'a blank vital' }); }
+    const i = await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qmodal .qcard[data-item]').dataset.item);
+    await twType(`.qcard ${rowSel(i + '|pulse.pulseRate')} [data-in]`, rate);
+    await twType('.qcard [data-itemtime]', hm);
+    await waitFor(async () => (await val('.qcard [data-itemtime]')) === `${hm.slice(0, 2)}:${hm.slice(2)}`, { label: 'its time' });
+    await shut(); };
+  const tags = () => shEval(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-feeditem]')).map(c => (c.querySelector('[data-feedsent]') || {}).textContent || ''));
+  // ---- two vitals go to ESO
+  await openForm();
+  await newVital('88', '1420'); await newVital('92', '1425');
+  await send(/2 entries/);
+  await waitFor(async () => (await vitals()).length === 2, { label: 'both on the run' });
+  const first = (await vitals()).find(v => v.pulse?.pulseRate === '88'), second = (await vitals()).find(v => v.pulse?.pulseRate === '92');
+  assert.ok(first && second);
+  await waitFor(async () => ((await draft()).items || []).filter(i => i.kind === 'vital').every(i => i.sent && i.eso), { label: 'each knows which entry of the run it is' });
+  // ---- on the form again: both are open to change. One is changed, the other removed; the send carries only that
+  await openForm();
+  assert.deepEqual(await tags(), ['· on the run', '· on the run']);
+  { const d = await draft(), i = d.items.findIndex(x => x.kind === 'vital' && x.fields['pulse.pulseRate'].v === '88'), j = d.items.findIndex(x => x.kind === 'vital' && x.fields['pulse.pulseRate'].v === '92');
+    await openItem(i);
+    assert.match(await tw('.qcard [data-onrun]'), /This one is on the run in ESO\. A change here goes onto the run with the next Send to ESO\./);
+    assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qcard [data-itemtime]').disabled), false, 'its time can be changed too');
+    await twType(`.qcard ${rowSel(i + '|pulse.pulseRate')} [data-in]`, '90');
+    await shut();
+    await waitFor(async () => (await tags()).includes('· changed, goes with Send to ESO'), { label: 'the feed says it changed' });
+    await openItem(j);
+    await twClick('.qcard [data-remove]');
+    await waitFor(async () => (await tags()).length === 1, { label: 'off the form' });
+    assert.equal((await vitals()).length, 2, 'nothing leaves the run before the send'); }
+  await send(/1 change to entries already on it[\s\S]*One entry is taken off the run \(Vital 2 14:25\)/);
+  await waitFor(async () => { const v = await vitals(); return v.length === 1 && v[0].pulse?.pulseRate === '90'; }, { label: 'changed in place, and the other off the run' });
+  { const v = (await vitals())[0]; assert.equal(v.itemId, first.itemId, 'the same entry: not added again'); assert.match(v.vitalSignDateTime, / 14:20:00$/, 'its time untouched'); }
+  // ---- its time is changed on the form
+  await openForm();
+  { const d = await draft(), i = d.items.findIndex(x => x.kind === 'vital');
+    assert.equal(d.items.filter(x => x.kind === 'vital').length, 1);
+    await openItem(i); await twType('.qcard [data-itemtime]', '1422'); await waitFor(async () => (await val('.qcard [data-itemtime]')) === '14:22', { label: 'the new time' }); await shut(); }
+  await send(/1 change to entries already on it/);
+  await waitFor(async () => / 14:22:00$/.test(((await vitals())[0] || {}).vitalSignDateTime || ''), { label: 'the entry\'s time changed on the run' });
+  assert.equal((await vitals()).length, 1);
+  // ---- done in ESO: the vital changed, another added, the main problem and the kind of call picked. The form shows them.
+  await noVeil();
+  const k2 = await app(() => window.app.uuid());
+  await app(([vid, k]) => { const A = window.app;
+    A.edit('vitals', `vitals.vitalSigns.['${vid}'].pulse.pulseRate`, '77');
+    A.dirty.push({ scope: 'vitals', op: { verb: 'ADD', address: `vitals.vitalSigns.['${k}']`, fieldRef: 'VITALSIGN', value: { vitalSignDateTime: '09/15/2026 14:27:00' }, dataType: 'collectionWithData', isComplexType: true } });
+    A.edit('vitals', `vitals.vitalSigns.['${k}'].pulse.pulseRate`, '66');
+    A.edit('narrative', 'narrative.clinicalImpression.primaryImpressionId', 503, 'singleselect');
+    A.edit('incident', 'incident.response.runTypeId', 326, 'singleselect');
+    return A.flush(); }, [first.itemId, k2]);
+  await waitFor(async () => (await vitals()).length === 2 && (await T.record(id)).tree.incident.response.runTypeId === 326, { label: 'saved in ESO' });
+  await sleep(800);
+  await openForm();
+  { const d = await draft(), vs = d.items.filter(x => x.kind === 'vital').sort((a, b) => a.at - b.at);
+    assert.deepEqual(vs.map(x => [x.fields['pulse.pulseRate'].v, x.sent, new Date(x.at).toTimeString().slice(0, 5)]), [['77', true, '14:22'], ['66', true, '14:27']], 'the change made in ESO and the vital added there are on the form');
+    assert.deepEqual(await tags(), ['· on the run', '· on the run'], 'and nothing of them is waiting to be sent');
+    assert.equal(d.fields['narrative.clinicalImpression.primaryImpressionId']?.v, 503, 'the main problem picked in ESO answers its question here');
+    assert.equal(d.ans.type, '911', 'the kind of call picked in ESO is the answer here'); }
+  // ---- taken off in ESO: off the form
+  await twClick('.tophead [data-qact=close]');
+  await app((k) => { window.app.dirty.push({ scope: 'vitals', op: { verb: 'DELETE', address: `vitals.vitalSigns.['${k}']`, fieldRef: 'VITALSIGN', value: null, dataType: 'collectionWithData' } }); return window.app.flush(); }, k2);
+  await waitFor(async () => (await vitals()).length === 1, { label: 'deleted in ESO' });
+  await sleep(800);
+  await openForm();
+  assert.deepEqual((await draft()).items.filter(x => x.kind === 'vital').map(x => x.fields['pulse.pulseRate'].v), ['77'], 'the vital deleted in ESO is off the form');
 });
 
 test('Quick PCR: the camera is in the form. A page is photographed, straightened, kept on the tablet and goes onto the run with Send to ESO; a facesheet is read onto the form; the scene address copies onto the patient\'s; ESO\'s own Attachments dialog is left alone', async () => {
@@ -3694,8 +3781,9 @@ test('Quick PCR: the camera is in the form. A page is photographed, straightened
   assert.equal(await tw('.qhead [data-qact=att]'), '📷 Attach (3)');
   await twClick('[data-qact=att]');
   await waitFor(() => twHas('[data-atttypes]'), { label: 'the Attachments page' });
-  assert.match(await tw('.body'), /Med List2 pages · on the run · sent \d\d:\d\dIt is on the run in ESO now and cannot be taken back from here: to delete it, delete it in ESO's own Attachments\./, 'sent: where it is deleted now is said');
-  assert.ok(!(await twHas('[data-attdel]')), 'and there is no Remove for it');
+  assert.match(await tw('.body'), /Med List2 pages · on the run · sent \d\d:\d\d\s*Remove/, 'sent: it says so, and it can be taken off from here');
+  assert.ok(!(await twHas('[data-attdel]')) && (await twHas('[data-attoff]')), 'its Remove is the one that takes it off the run with the next send');
+  assert.match(await tw('.body'), /TEST-\d+Photo1\.jpg\s*on the run · added in ESO/, 'what was added in ESO\'s own dialog is listed too');
   await twClick('[data-attfrom=camera]');
   await shoot(() => twClick('[data-atttype="Monitor Printout"]'), pagePng);
   await waitFor(() => twHas('[data-att=keep]'), { label: 'a printout' }); await twClick('[data-att=keep]');
@@ -3710,6 +3798,33 @@ test('Quick PCR: the camera is in the form. A page is photographed, straightened
   await waitFor(async () => (await list()).length === 6 && (await docs()).every(x => x.sent), { label: 'it went by itself', timeout: 40000 });
   assert.equal((await list())[5].description, `${inc}:Monitor Printout`);
   assert.ok(!Object.keys(await T.storage()).some(k => k.startsWith('qpcrAttP:')), 'nothing left on the tablet');
+  // ---- paperwork that is on the run can be taken off from the form (the owner, 2026-12-11): marked here, and off the run in
+  // ESO with the next Send to ESO; one added in ESO's own dialog the same way
+  await waitFor(() => sh(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.veil')), { label: 'notices gone', timeout: 15000 });
+  await openRunCard(id); await runClick(id, 'quick');
+  await waitFor(() => twHas('.qhead [data-qact=att]'), { label: 'the form, once more' });
+  await twClick('[data-qact=att]');
+  await waitFor(() => twHas('[data-attoff]'), { label: 'a Remove on what is on the run' });
+  const med = (await docs()).find(x => x.type === 'Med List');
+  assert.equal((med.ids || []).length, 2, 'the ids ESO gave its two pages are kept with it');
+  const mon = (await docs()).find(x => x.type === 'Monitor Printout');
+  assert.equal((mon.ids || []).length, 1, 'the id ESO gave a page is kept with its document');
+  await twClick(`[data-attoff="${med.id}"]`);
+  await waitFor(async () => /Med List2 pages · comes off the run with Send to ESO\s*Keep it on the run/.test((await tw('.body')) || ''), { label: 'marked to come off' });
+  await twClick(`[data-atton="${med.id}"]`);
+  await waitFor(async () => /Med List2 pages · on the run · sent/.test((await tw('.body')) || ''), { label: 'kept after all' });
+  await twClick(`[data-attoff="${med.id}"]`); await waitFor(() => twHas(`[data-atton="${med.id}"]`), { label: 'marked again' });
+  await twClick(`[data-attoff="${mon.id}"]`); await waitFor(() => twHas(`[data-atton="${mon.id}"]`), { label: 'the printout too' });
+  await twClick('[data-attotheroff]');
+  await waitFor(async () => /TEST-\d+Photo1\.jpg\s*comes off the run with Send to ESO/.test((await tw('.body')) || ''), { label: 'the one added in ESO, marked' });
+  assert.equal((await list()).length, 6, 'nothing leaves the run before the send');
+  await twClick('.tophead [data-qact=send]');
+  await waitFor(async () => /3 attachments are taken off the run\./.test(await sh(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox') || {}).textContent || '')), { label: 'the send says what comes off' });
+  await askChoose('Yes, send it');
+  await waitFor(async () => (await list()).length === 2, { label: 'off the run in ESO: the two pages of the Med List, the printout and the one from ESO\'s dialog', timeout: 40000 });
+  assert.deepEqual((await list()).map(a => a.description).sort(), [`${inc}:Facesheet`, `${inc}:Other`].sort(), 'what was not marked stays');
+  await waitFor(async () => (await docs()).length === 2 && !(await docs()).some(x => x.type === 'Med List' || x.type === 'Monitor Printout'), { label: 'and off the form' });
+  assert.deepEqual((await draft()).attGone || [], [], 'nothing left to take off');
 });
 
 test('Settings and Management are kept in folders that stay the way they are left; a person saves their signature under Settings and, ticked, it is put on a provider line of a run that has them as personnel, once, never over another', async () => {

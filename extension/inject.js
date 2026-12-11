@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.17.15';
+  const VERSION = '0.18.0';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1511,7 +1511,7 @@
   function observeAttachments(run, kind, text) {
     if (kind.method === 'GET' && /^Attachments$/i.test(kind.tail)) {
       const j = tryJSON(text); const list = j && j.data && j.data.model && j.data.model.attachments;
-      if (Array.isArray(list)) { run.attachments = list.map(a => ({ itemId: a.itemId, name: a.name, description: a.description || '' })); emit(); }
+      if (Array.isArray(list)) { run.attachments = list.map(a => ({ itemId: a.itemId, name: a.name, description: a.description || '' })); run.attListAt = Date.now(); emit(); }
     } else if (kind.method === 'DELETE') {
       const m = /^Attachments\/([^/?]+)/i.exec(kind.tail);
       if (m && run.attachments) { run.attachments = run.attachments.filter(a => a.itemId !== m[1]); emit(); }
@@ -1553,7 +1553,7 @@
     if (!pages.length) { post('event', { name: 'attached', recordId: a.recordId, ok: false, label: a.label, type: a.type, error: 'no pages', pages: 0, source: 'scan', scanId: a.scanId }); return; }
     if (!S.xsrf || !S.online || S.loggedOut || (run.tmp && !run.realId)) { post('event', { name: 'attached', recordId: a.recordId, ok: false, net: true, label: a.label, type: a.type, error: !S.xsrf ? 'Open any ESO page first so the extension can see your session.' : 'No signal.', pages: 0, source: 'scan', scanId: a.scanId }); return; }
     if (a.replace) await replaceOld(run, a.label, null);
-    let n = (run.attachments || []).length, done = 0, error = null, net = false;
+    let n = (run.attachments || []).length, done = 0, error = null, net = false; const ids = [];
     for (const page of pages) {
       post('event', { name: 'attachProgress', recordId: a.recordId, label: a.label, page: done + 1, pages: pages.length });
       const fd = new FormData();
@@ -1562,13 +1562,32 @@
       ++n; fd.append('file', page, own || `${run.incidentNumber || 'run'}Photo${n}.${a.ext || 'jpg'}`);
       const res = await rawRequest({ method: 'POST', url: apiUrl(`/PatientCareRecords/${id}/Attachments`), headers: headersFor(false), body: fd, timeout: 120000 });
       const o = outcome(res);
-      if (o === 'ok' && noteAttached(run, res.text)) { done++; continue; }
+      const got = o === 'ok' ? noteAttached(run, res.text) : null;
+      if (got) { ids.push(String(got.itemId)); done++; continue; }
       net = o === 'net'; error = net ? 'ESO did not answer.' : `ESO refused the upload: ${summarize(res)}`;
       break;
     }
     if (done) log(run, `Attached ${a.label}${pages.length > 1 ? ` (${done} page${done === 1 ? '' : 's'})` : ''} from the Quick PCR.`, error ? 'warn' : 'info');
     if (error && !net) log(run, `Attachment ${a.label}: ${error}`, 'warn');
-    post('event', { name: 'attached', recordId: a.recordId, ok: !error, net, label: a.label, type: a.type, pages: done, error, source: 'scan', scanId: a.scanId });
+    post('event', { name: 'attached', recordId: a.recordId, ok: !error, net, label: a.label, type: a.type, pages: done, error, source: 'scan', scanId: a.scanId, ids });
+  }
+  // Paperwork taken off on the Quick PCR after it went to ESO: ESO's own delete of each page (the request its Attachments
+  // dialog sends, seen from it), so the run and the form say the same.
+  async function removeAttachments(a) {
+    const run = S.runs[a.recordId], want = (Array.isArray(a.ids) ? a.ids : []).map(String).filter(Boolean), gone = [];
+    const say = (x) => post('event', { name: 'attachRemoved', id: a.id, recordId: a.recordId, gone, ...x });
+    if (!run) return say({ ok: false, error: 'Run not found.' });
+    if (!S.xsrf || !S.online || S.loggedOut || (run.tmp && !run.realId)) return say({ ok: false, net: true });
+    const id = run.realId || run.recordId; let net = false, error = null;
+    for (const itemId of want) {
+      const res = await rawRequest({ method: 'DELETE', url: apiUrl(`/PatientCareRecords/${id}/Attachments/${itemId}`), headers: headersFor(false), timeout: 30000 });
+      const o = outcome(res);
+      if (o === 'ok' || res.status === 404) { gone.push(itemId); if (run.attachments) run.attachments = run.attachments.filter(x => String(x.itemId) !== itemId); continue; } // 404: it is off the run already
+      net = o === 'net'; error = net ? 'ESO did not answer.' : `ESO would not take it off: ${summarize(res)}`; break;
+    }
+    if (gone.length) { log(run, `Took ${a.label || 'an attachment'} off the run from the Quick PCR${gone.length > 1 ? ` (${gone.length} pages)` : ''}.`, 'info'); emit(); }
+    if (error && !net) log(run, `Attachment ${a.label || ''}: ${error}`, 'warn');
+    say({ ok: !error, net, error });
   }
 
   // ------------------------------------------------------------------ facesheet fill
@@ -1884,7 +1903,7 @@
     for (const sc of Object.keys(byScope)) byScope[sc].sort((x, y) => rank(x) - rank(y));
     for (const it of (withItems === false ? [] : (body.items || []))) {
       if (!it || !it.root || !it.r) continue;
-      const k = uuid(), base = `${it.root}.['${k}']`, F = it.fields || {}, used = new Set();
+      const k = typeof it.key === 'string' && /^[0-9a-f-]{20,}$/i.test(it.key) ? it.key : uuid(), base = `${it.root}.['${k}']`, F = it.fields || {}, used = new Set();
       const val = (rel) => { const f = F[rel]; used.add(rel); return f ? templateValue(f.t, f.v) : null; };
       let init = {};
       // the time the entry was made, when it carries one (the Quick PCR's entries do); otherwise now
@@ -1910,6 +1929,24 @@
         for (const fd of (it.findings || [])) if (fd && fd.loc && fd.id) push({ verb: 'ADD', address: `${base}.findings.['${uuid()}']`, fieldRef: 'ASSESSMENT2FINDINGS', value: { findingId: fd.id, findingLocationId: fd.loc, present: fd.present !== false }, dataType: 'binary', isComplexType: true });
       }
     }
+    // Changes to entries already on the run (the Quick PCR's, 2026-12-11), each as ESO's own screen sends it (recorded from it):
+    // a value EDITed at the entry's own address, null to clear it; a choice of an all-that-apply ADDed or DELETEd under it;
+    // the entry's time EDITed. The entry keeps its place and its id on the run.
+    for (const e of (withItems === false ? [] : (body.edits || []))) {
+      if (!e || !e.root || !e.id) continue;
+      const base = `${e.root}.['${e.id}']`;
+      for (const [rel, f] of Object.entries(e.set || {})) {
+        if (!f || !f.r) continue;
+        if (f.t === 'multiselect') {
+          for (const v of (Array.isArray(f.del) ? f.del : [])) if (v !== null && v !== '') push({ verb: 'DELETE', address: `${base}.${rel}.['${v}']`, fieldRef: f.r, value: null, dataType: 'multiselect' });
+          for (const v of (Array.isArray(f.add) ? f.add : [])) if (v !== null && v !== '') push({ verb: 'ADD', address: `${base}.${rel}.['${v}']`, fieldRef: f.r, value: v, dataType: 'multiselect' });
+          continue;
+        }
+        const v = f.v === null || f.v === undefined ? null : templateValue(f.t, f.v);
+        push({ verb: 'EDIT', address: `${base}.${rel}`, fieldRef: f.r, value: v === null ? null : fit(`${e.root}.${rel}`, v), dataType: f.t });
+      }
+      for (const t of (Array.isArray(e.times) ? e.times : [])) if (t && t.rel && t.r && typeof t.at === 'number' && t.at > 0) push({ verb: 'EDIT', address: `${base}.${t.rel}`, fieldRef: t.r, value: fmtEsoLocal(new Date(t.at)), dataType: t.t || 'datetime' });
+    }
     return byScope;
   }
   const SCOPE_ORDER = ['incident', 'patient', 'vitals', 'flowchartTreatments', 'assessments', 'narrative', 'forms', 'billing', 'signatures'];
@@ -1922,7 +1959,7 @@
     const scopes = Object.keys(byScope).sort((x, y) => SCOPE_ORDER.indexOf(x) - SCOPE_ORDER.indexOf(y));
     const extra = Array.isArray(a.extra) ? a.extra.filter(op => op && typeof op.address === 'string' && /^patient\./.test(op.address)) : [];
     const total = scopes.reduce((n, sc) => n + byScope[sc].length, 0);
-    const rem = Array.isArray(a.remove) ? a.remove.filter(x => x && typeof x.root === 'string' && x.id != null && x.key && x.r) : [];
+    const rem = Array.isArray(a.remove) ? a.remove.filter(x => x && typeof x.root === 'string' && x.r && (x.eso || (x.id != null && x.key))) : [];
     if (!total && !extra.length && !rem.length) return fail('The template is empty.');
     let done = 0, held = false; const refused = [], written = [];
     const fieldName = (op) => { const addr = op.address.replace(/\.\['[^']*'\]/g, ''); const f = ((S.catalog && S.catalog.fields) || []).find(x => x.a === addr || x.a === addr.replace(/\.[^.]+$/, '')); return f ? f.n : addr; };
@@ -1936,6 +1973,7 @@
       // which entry it belongs to (a vital by its time), and what kind of thing was sent (never the words themselves), so that
       // what ESO would not take can be found again
       const entryAt = {}; for (const op of byScope[sc]) { const m = op.verb === 'ADD' && op.value && typeof op.value === 'object' && /\.\['([^']+)'\]$/.exec(op.address), t = m && (op.value.vitalSignDateTime || op.value.treatmentDate || op.value.assessmentDate); if (t) entryAt[m[1]] = String(t).slice(11, 16); }
+      for (const e of ((a.body && a.body.edits) || [])) if (e && e.id && e.hm) entryAt[e.id] = String(e.hm);
       const entryOf = (op) => { const m = /\.\['([^']+)'\]/.exec(op.address); return m && entryAt[m[1]] ? ` of the ${entryAt[m[1]]} entry` : ''; };
       const sentAs = (op) => { const v = op.value; return `${op.verb} ${op.dataType || ''}: ${v === null || v === undefined ? 'nothing' : typeof v === 'string' ? `a text of ${v.length} character${v.length === 1 ? '' : 's'}` : typeof v === 'object' ? `an entry (${Object.keys(v).join(', ')})` : `${typeof v} ${v}`}`; };
       for (const x of r.refused) { const name = fieldName(x.op) + entryOf(x.op); refused.push({ scope: sc, name, address: x.op.address, error: x.error }); log(run, `Template "${a.tplName || ''}": ESO would not take ${name} (${x.op.address}; sent as ${sentAs(x.op)}) on the ${sc} tab: ${x.error}. Left out.`, 'warn'); }
@@ -1954,8 +1992,10 @@
       const groups = {}; for (const x of rem) (groups[x.root.split('.')[0]] = groups[x.root.split('.')[0]] || []).push(x);
       for (const [sc, list] of Object.entries(groups)) {
         const ops = [];
-        let m = null; try { m = await currentModel(run, RUN_VIEWS[sc] || sc); } catch (e) { m = null; }
+        let m = null; if (list.some(x => !x.eso)) { try { m = await currentModel(run, RUN_VIEWS[sc] || sc); } catch (e) { m = null; } }
         for (const x of list) {
+          // an entry known by its own id on the run (a vital, a treatment, an assessment the form shows): ESO's delete at its address
+          if (x.eso) { ops.push({ verb: 'DELETE', address: `${x.root}.['${x.eso}']`, fieldRef: x.r, value: null, dataType: x.t || 'collectionWithData' }); continue; }
           const raw = m ? x.root.split('.').slice(1).reduce((o, k) => (o && typeof o === 'object' ? o[k] : null), m) : null;
           const rows = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.entries(raw).map(([k, r]) => (r && typeof r === 'object' ? { itemId: k, ...r } : null)) : []);
           const hits = rows.filter(r => r && r.softDeleted !== true && r.itemId != null && String(r[x.key]) === String(x.id)).map(r => r.itemId);
@@ -2007,6 +2047,29 @@
     const edited = new Set();
     for (const b of run.batches) for (const op of (b.ops || [])) if (op && op.verb === 'EDIT' && typeof op.address === 'string') edited.add(op.address);
     post('event', { name: 'runModels', id: a.id, ok: true, recordId: run.recordId, incidentNumber: run.incidentNumber, models, missing, edited: [...edited] });
+  }
+
+  // The chart as THIS BROWSER knows it, with no call to ESO (the owner, 2026-12-11: "the browser already knows"): each tab's
+  // saved copy with every change this browser has seen since laid over it (ESO's own saves, the form's sends, what is still
+  // held). The Quick PCR shows this. `keys` are the ids ESO gave in place of the ones a save was sent under.
+  function knownModels(a) {
+    const run = S.runs[a.recordId];
+    if (!run) return post('event', { name: 'knownModels', id: a.id, ok: false, error: 'Run not found.' });
+    const models = {}, missing = [];
+    for (const [scope, view] of Object.entries(RUN_VIEWS)) {
+      const c = run.views && run.views[view], j = c ? tryJSON(c.text) : null;
+      if (!j || !j.data || !j.data.model) { missing.push(scope); continue; }
+      for (const b of (run.batches || [])) {
+        if (String(b.scope).toLowerCase() !== scope.toLowerCase() || b.status === 'rejected' || b.status === 'dropped') continue;
+        if (b.status === 'acked' && (b.ackedAt || b.ts || 0) < (c.ts || 0) - 3000) continue; // the copy was read after it: it is in there
+        for (const op of (b.ops || [])) { try { applyOp(j.data.model, op, run.keyMap); } catch (e) { /* best effort */ } }
+      }
+      models[scope] = j.data.model;
+    }
+    const edited = new Set();
+    for (const b of (run.batches || [])) for (const op of (b.ops || [])) if (op && op.verb === 'EDIT' && typeof op.address === 'string') edited.add(op.address);
+    post('event', { name: 'knownModels', id: a.id, ok: true, recordId: run.recordId, incidentNumber: run.incidentNumber, models, missing, edited: [...edited], keys: { ...(run.keyMap || {}) },
+      attachments: Array.isArray(run.attachments) ? run.attachments.map(x => ({ itemId: x.itemId, name: x.name, description: x.description || '' })) : null });
   }
 
   // Blank views of a freshly created run, kept so a run can be started with no signal at all.
@@ -2190,7 +2253,7 @@
       crew: (run.crew || []).filter(c => c && c.itemId).map(c => ({ itemId: c.itemId, pid: c.personnelId || null, roles: Array.isArray(c.roleIds) ? c.roleIds : [], name: `${c.lastName || ''}, ${c.firstName || ''}`.replace(/^, |, $/g, '').trim() })), // ESO sends a crew row without the name: the card names the person by pid
       crewCerts: (run.crew || []).filter(c => c && c.personnelId).map(c => ({ id: c.personnelId, cert: c.certification || null })),
       hasViews: Object.keys(run.views).length, hasCrew: !!(run.crew && run.crew.length),
-      attachments: (run.attachments || []).map(a => ({ itemId: a.itemId, name: a.name, description: a.description })),
+      attachments: (run.attachments || []).map(a => ({ itemId: a.itemId, name: a.name, description: a.description })), attFull: !!(run.attListAt && Array.isArray(run.attachments)),
       tplFilled: run.tplFilled || null,
     };
   }
@@ -2284,6 +2347,8 @@
         else if (a.name === 'attachUpload') { uploadScan(a); }
         else if (a.name === 'cadInUse') { cadInUse(a); }
         else if (a.name === 'runModels') { runModels(a); }
+        else if (a.name === 'knownModels') { knownModels(a); }
+        else if (a.name === 'attachRemove') { removeAttachments(a).catch(e => post('event', { name: 'attachRemoved', id: a.id, ok: false, error: String(e && e.message || e), gone: [] })); }
         else if (a.name === 'places') { placeList(a.zip).then(list => post('event', { name: 'places', id: a.id, list }), () => post('event', { name: 'places', id: a.id, list: null })); }
         else if (a.name === 'valIssues') { valIssuesFor(a); }
         else if (a.name === 'capture') { post('event', { name: 'capture', id: a.id, state: captureState() }); }

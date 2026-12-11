@@ -706,7 +706,10 @@ to bad signal or a hung page.
   named on the review. Everything is a draft kept on this device and comes back when the form is
   reopened; nothing is on ESO until **Send to ESO**, which writes each tab the way a template
   fill does (held with no signal, refusals named). The form stays afterwards: more can be
-  answered and sent again, and an entry already sent is not sent twice. **Use a template** brings
+  answered and sent again, and an entry already sent is not sent twice. The form and the run say
+  the same: when it opens, the form shows what this browser knows of the run (what was done in
+  ESO as well as here), an entry or a document that went to ESO can still be changed or removed
+  on the form, and the next **Send to ESO** carries only that change. **Use a template** brings
   one onto the form; **Save as template** makes one from it. The agency's template locks do not
   apply to what a medic enters here. The narrative is typed by hand for now; the answers are kept
   with the draft as the facts an AI writer will be given. The questions are one list (`QPCR` in
