@@ -495,6 +495,20 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.19.3: the Send to ESO button says how it stands; ESO's page is read again when the form is
+  shut; the call-times notice** (the owner, 2026-12-11). (1) The grey line beside the button is
+  gone ("this looks bad"). The button itself: yellow "Send to ESO" while anything on the form is
+  not on the run (`quickPending`: fields, entries, changes, removals, paperwork), blue
+  "✓ Sent to ESO" once everything is, yellow again as soon as something is entered; red "ESO
+  would not take N" when something was refused (`quickSendState`, `quickSendBtn`, `SEND_LOOK`,
+  `[data-qact=send][data-state]`; `quickAutoSay` repaints it without redrawing the form). (2)
+  What goes by itself IS on the run, but ESO's own page shows what it read before the form
+  opened, so the tab behind looked empty ("it will look like it's all gone"): when the form is
+  shut after anything went by itself, the open tab is left and opened again (`reReadOpenTab`),
+  after the last send when one is still on its way. (3) Call times: on any tab but Incident
+  nothing is seen and nothing moves; on the Incident tab with the Quick PCR shut the tab is
+  read again after a three-second pause and a notice says "ESO Save Auto Pulled CAD" (his
+  words; a tap puts it away).
 - **0.19.2: the dispatched time is ESO's PSAP call, call received and dispatched alike** (the
   owner, 2026-12-11: "dispatched should be pulled for all three ... We were having issues with
   scheduled calls saying that they took several days to complete ... Eso doesn't distinguish so

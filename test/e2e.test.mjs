@@ -3614,16 +3614,20 @@ test('Quick PCR sends by itself: what is entered goes onto the run a few seconds
     const noAsk = async () => assert.ok(!(await shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.veil'))), 'nothing is asked and nothing covers the form');
     await openRunCard(id); await runClick(id, 'quick');
     await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' });
-    assert.equal(await tw('[data-qauto]'), 'What you enter goes to ESO by itself');
+    const btn = () => shEval(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .tophead [data-qact=send]'); return [b.dataset.state, b.textContent, getComputedStyle(b).backgroundColor]; });
+    assert.deepEqual((await btn()).slice(0, 2), ['send', 'Send to ESO'], 'nothing has gone yet: Send to ESO');
+    assert.equal((await btn())[2], 'rgb(250, 204, 21)', 'yellow');
     // ---- an answer: on the run a few seconds later, nothing pressed, the form still open
     await bub('type', '911 call');
     await waitFor(async () => (await tree()).incident?.response?.runTypeId === 326, { label: 'the answer is on the run, by itself', timeout: 20000 });
     await noAsk(); assert.ok(await twHas('.qq[data-q="type"]'), 'the form is still open');
-    await waitFor(async () => /^✓ In ESO \d\d:\d\d$/.test((await tw('[data-qauto]')) || ''), { label: 'the form says it is in ESO' });
+    await waitFor(async () => JSON.stringify(await btn()) === JSON.stringify(['sent', '✓ Sent to ESO', 'rgb(29, 78, 216)']), { label: 'the button: blue, with a tick, Sent to ESO' });
     assert.ok(Object.keys((await draft()).pushed || {}).includes('incident.response.runTypeId'), 'what went is remembered, so it does not go again');
     // changed: the change goes
     await bub('type', 'Emergency transfer');
+    await waitFor(async () => (await btn())[0] === 'send' && (await btn())[2] === 'rgb(250, 204, 21)', { label: 'something entered: yellow Send to ESO again' });
     await waitFor(async () => (await tree()).incident.response.runTypeId === 325, { label: 'the change, by itself', timeout: 20000 });
+    await waitFor(async () => (await btn())[0] === 'sent', { label: 'and blue again once it has gone' });
     // ---- an entry: not while its window is open, not before it has its time; then by itself
     await twClick('.qhead [data-qact=feed]'); await waitFor(() => twHas('[data-feedadd]'), { label: 'the feed' });
     await twClick('[data-qadd="vitals.vitalSigns"]');
@@ -3655,6 +3659,7 @@ test('Quick PCR sends by itself: what is entered goes onto the run a few seconds
     await twClick('[data-step="5"]');
     await waitFor(async () => /ESO would not take \(1\)[\s\S]*Run Type \(incident tab\): HTTP 500/.test((await tw('[data-qrefused]')) || ''), { label: 'said on the review', timeout: 30000 });
     assert.equal((await tree()).incident.response.runTypeId, 325, 'the run keeps what it had');
+    assert.deepEqual(await shEval(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .tophead [data-qact=send]'); return [b.dataset.state, b.textContent, getComputedStyle(b).backgroundColor]; }), ['refused', 'ESO would not take 1', 'rgb(220, 38, 38)'], 'the button is red and says so');
     assert.match(await tw('[data-qautonote]'), /What you enter goes onto .* by itself, a few seconds after you enter it\./);
     { const before = ((await T.run(id)).log || []).length; await sleep(8000);
       const after = ((await T.run(id)).log || []).slice(before).filter(l => /would not take Run Type/.test(l.msg || ''));
@@ -3667,10 +3672,13 @@ test('Quick PCR sends by itself: what is entered goes onto the run a few seconds
     await waitFor(async () => !(await twHas('[data-qrefused]')), { label: 'and it is off the list of what ESO would not take' });
     await twClick('[data-step="0"]'); await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the first part' });
     // ---- shut right after an answer: what is left goes first
+    await app(() => { const A = window.app, o = A.openTab.bind(A); window.__opens = []; A.openTab = (v) => { window.__opens.push(v); return o(v); }; });
     await bub('lights', 'Yes');
     await twClick('.tophead [data-qact=close]');
     await waitFor(async () => (await tree()).incident.response.priorityId === 330, { label: 'the last answer went as the form was shut', timeout: 20000 });
     await waitFor(async () => !(await twHas('.qhead')), { label: 'the form is shut' });
+    // ESO's own page is read again when the form is shut, so it shows what went (it looked as if it was all gone)
+    await waitFor(async () => { const o = await app(() => window.__opens || []); return o.includes('Patient') && o[o.length - 1] === 'Incident'; }, { label: 'the open tab was left and opened again, so ESO shows what went', timeout: 20000 });
   } finally {
     await T.control({ reject500: null });
     const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} }; const { quickAuto, ...rest } = row.settings || {};
@@ -3703,6 +3711,8 @@ test('call times from the call log: with the feature on, the times of the call w
       assert.deepEqual([t.psapCallTime, t.callReceivedTime, t.psapCallDate, t.callReceivedDate], ['01/01/1890 14:02:00', '01/01/1890 14:02:00', '09/15/2026 00:00:00', '09/15/2026 00:00:00'], 'the dispatched time is the PSAP call and the call received too; the notified time (13:58) goes nowhere');
       assert.deepEqual([t.departSceneTime ?? null, t.atDestinationTime ?? null, t.callClosedTime ?? null], [null, null, null], 'what the call log does not have yet is not written; the dispatchers\' return time goes nowhere'); }
     assert.ok(((await T.run(id)).log || []).some(l => /Call log times put on the run: psap call 14:02, call received 14:02, dispatched 14:02, en route 14:04, on scene 14:11\./.test(l.msg || '')), 'the log says what went');
+    // on the Incident page, with the Quick PCR shut: the page is read again and the medic is told
+    await waitFor(() => shEval(() => /ESO Save Auto Pulled CAD[\s\S]*From the call log: psap call 14:02, call received 14:02, dispatched 14:02, en route 14:04, on scene 14:11\./.test((document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '')), { label: 'the notice on the Incident page', timeout: 20000 });
     // ---- a new time in the call log follows; a time ESO Save wrote is corrected when the call log corrects it
     await call({ transport: '14:29:00', dispatched: '14:03:00' });
     await waitFor(async () => { const t = await times(); return t.departSceneTime === '01/01/1890 14:29:00' && t.dispatchedTime === '01/01/1890 14:03:00' && t.psapCallTime === '01/01/1890 14:03:00' && t.callReceivedTime === '01/01/1890 14:03:00'; }, { label: 'the new time, and the corrected one in all three places', timeout: 45000 });

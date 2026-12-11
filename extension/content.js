@@ -3828,6 +3828,7 @@
       }
       res.left = Object.values(attIndex).reduce((n, l) => n + l.filter(d => d.queued && !d.sent).length, 0);
     } finally { attBusy = false; }
+    if (tplWin && ed && ed.quick) quickAutoSay();
     if (tplWin && ed && ed.quick) { if (ed.quick.attView && !ed.quick.shot) renderEditor(); else { const b = tplWin.querySelector('[data-qact=att]'); if (b) b.textContent = attButton(ed.quick.recordId); } }
     return res;
   }
@@ -5813,11 +5814,32 @@
     const info = quickSendInfo(qk.recordId, b, remove, extra, protocolAge, place, canonOf);
     return { body: quickFinish(b, run), remove, extra, protocolAge, place, info };
   }
+  // The Send to ESO button says how it stands (the owner, 2026-12-11): yellow "Send to ESO" while something on the form is not
+  // on the run yet (an answer, an entry, a change, a removal, paperwork), blue "✓ Sent to ESO" once everything is, and yellow
+  // again the moment something is entered. Red when ESO would not take something, so that is not hidden. Pressing it still
+  // sends everything at once.
+  function quickPending() {
+    const qk = ed.quick; let b; try { b = quickBody(); } catch (e) { return true; }
+    const pushed = qk.pushed || {}, refusedF = qk.refusedF || {};
+    if (Object.entries(b.fields).some(([a, f]) => { const c = canonF(f); return pushed[a] !== c && refusedF[a] !== c; })) return true;
+    if (b.items.some(x => !(x.bad && x.bad === snapKey(itemSnap(x))))) return true;
+    if ((b.edits || []).some(e => { const it = ed.items.find(x => x.eso === e.id); return !(it && it.badEdit && it.badEdit === snapKey(itemSnap(it))); })) return true;
+    if ((qk.gone || []).some(g => !g.bad) || (qk.fsExtra || []).length || (qk.attGone || []).length) return true;
+    return attOf(qk.recordId).some(d => !d.sent || d.off);
+  }
+  const SEND_LOOK = { send: 'background:#facc15;color:#111;border-color:#eab308', sending: 'background:#facc15;color:#111;border-color:#eab308', sent: 'background:#1d4ed8;color:#fff;border-color:#1d4ed8', refused: 'background:#dc2626;color:#fff;border-color:#dc2626' };
+  function quickSendState() {
+    const qk = ed.quick;
+    if (qk.autoBusy) return ['sending', 'Sending…'];
+    if (quickPending()) return ['send', 'Send to ESO'];
+    if ((qk.refusedSay || []).length) return ['refused', `ESO would not take ${qk.refusedSay.length}`];
+    return qk.sentAt || Object.keys(qk.pushed || {}).length ? ['sent', '✓ Sent to ESO'] : ['send', 'Send to ESO'];
+  }
+  const quickSendBtn = (extra, attrs) => { const [st, label] = quickSendState(); return `<button class="tb" data-qact="send" data-state="${st}" data-look="${esc(extra || '')}" style="${SEND_LOOK[st]};font-weight:700;${extra || ''}" ${attrs || ''}${st === 'refused' ? ' title="See the end of the form for what ESO would not take"' : ''}>${esc(label)}</button>`; };
   function quickAutoSay() {
-    if (!ed || !ed.quick) return; const qk = ed.quick;
-    qk.autoSay = !autoOn() ? '' : qk.autoBusy ? 'Sending to ESO…' : qk.autoFailAt && Date.now() - qk.autoFailAt < (qk.autoFailWait || 45000) ? 'ESO did not take the last change: trying again shortly' : qk.autoSent ? `✓ In ESO ${hhmm(qk.autoSent)}${qk.autoHeld ? ' (held: no signal)' : ''}` : 'What you enter goes to ESO by itself';
-    if (autoOn() && !qk.autoBusy && (qk.refusedSay || []).length) qk.autoSay += ` · ESO would not take ${qk.refusedSay.length}: see the end of the form`;
-    const el = tplWin && tplWin.querySelector('[data-qauto]'); if (el) el.textContent = qk.autoSay;
+    if (!ed || !ed.quick || !tplWin) return;
+    const [st, label] = quickSendState();
+    tplWin.querySelectorAll('[data-qact=send]').forEach(b => { if (b.dataset.state === st && b.textContent === label) return; b.dataset.state = st; b.textContent = label; b.style.cssText = `${SEND_LOOK[st]};font-weight:700;${b.dataset.look || ''}`; });
   }
   function quickAutoKick() { if (!autoOn() || !ed || !ed.quick) return; clearTimeout(quickAutoTimer); quickAutoTimer = setTimeout(() => { quickAutoPush().catch(() => {}); }, 3500); }
   async function quickAutoPush() {
@@ -5839,14 +5861,14 @@
     if (!ed || !ed.quick || !autoOn()) return;
     const mine = ed.quick, t0 = Date.now();
     while (ed && ed.quick === mine && mine.autoBusy && Date.now() - t0 < 10000) await new Promise(r => setTimeout(r, 150));
-    if (ed && ed.quick === mine) await quickAutoPush();
+    return ed && ed.quick === mine ? quickAutoPush() : false;
   }
   async function onAutoFilled(p) {
     const info = quickAutoInfo.get(p.auto); if (!info) return; quickAutoInfo.delete(p.auto);
     if (ed && ed.quick && ed.quick.recordId === info.recordId) {
       const qk = ed.quick; if (qk.autoBusy === p.auto) qk.autoBusy = null;
       const said = (qk.refusedSay || []).length;
-      if (p.ok) { quickApplySent(ed.items, qk, info, p); qk.autoFailAt = 0; qk.autoFailSig = null; qk.autoSent = Date.now(); qk.autoHeld = !!p.held; }
+      if (p.ok) { quickApplySent(ed.items, qk, info, p); qk.autoFailAt = 0; qk.autoFailSig = null; qk.autoAny = true; }
       else {
         // ESO refused a whole tab (it gave no reason for one thing, or it is failing): tried once more a few seconds on. The same
         // change refused twice is ESO's answer: what was for that tab is left out, said on the review, and not asked again
@@ -5867,7 +5889,7 @@
       if ((qk.refusedSay || []).length !== said && tplWin && ed && ed.quick === qk && !qk.modal) { const a = shadow && shadow.activeElement; if (!a || !/^(INPUT|TEXTAREA)$/.test(a.tagName)) renderEditor(); }
     } else {
       if (p.ok) { const key = 'qpcr:' + info.recordId, d = (await sget(key))[key]; if (d) { quickApplySent(d.items, d, info, p); await sset({ [key]: d }); } }
-      const run = currentRun(); if (run && run.recordId === info.recordId && !tplWin) reReadOpenTab(); // ESO's own page shows what went
+      const run = currentRun(); if (run && run.recordId === info.recordId && !tplWin) reReadOpenTab().catch(() => {}); // ESO's own page shows what went
     }
   }
   // ---- Call times from the call log (the owner, 2026-12-11: "even if they don't pull the cad, it's a no matter because when a new
@@ -5928,18 +5950,23 @@
       for (const [tn, g] of Object.entries(going)) if (!bad.has(g.a)) mem.wrote[tn] = g.hm;
       await sset({ [key]: mem });
       toPage('action', { name: 'note', recordId: run.recordId, msg: `Call log times put on the run${p.held ? ' (held until ESO answers)' : ''}: ${names.join(', ')}.`, level: 'info' });
-      cadStale = run.recordId;
+      cadStale = { id: run.recordId, names, at: Date.now() };
       // the Quick PCR shows them at once, unless the medic is typing or in an entry's window
       if (tplWin && ed && ed.quick && ed.quick.recordId === run.recordId && !ed.quick.modal) { const a = shadow && shadow.activeElement; if (!a || !/^(INPUT|TEXTAREA)$/.test(a.tagName)) renderEditor(); }
     } catch (e) { /* no signal, or the table is away: looked at again in half a minute */ } finally { cadBusy = false; cadTimesShow(); }
   }
-  // ESO's own Incident tab is read again so it shows the new times: only when nobody is in the middle of something (no Quick
-  // PCR open, nothing touched for eight seconds), and only on that tab
+  // ESO's own page (the owner, 2026-12-11): on any tab but Incident nothing is seen and nothing moves. On the Incident tab, with the
+  // Quick PCR shut, the tab is read again so it shows the times, and a notice says "ESO Save Auto Pulled CAD" (a tap puts it
+  // away). It waits for a three-second pause, so it never lands in the middle of a keystroke.
   function cadTimesShow() {
-    if (!cadStale || tplWin || Date.now() - lastInputAt < 8000) return;
-    const s = lastStatus; if (!s || s.currentRecordId !== cadStale) { cadStale = null; return; }
-    if (s.lastView && s.lastView.recordId === cadStale && s.lastView.view === 'Incident') { cadStale = null; reReadOpenTab().catch(() => {}); }
-    else cadStale = null; // another tab is open: the Incident tab is read afresh when it is opened
+    const st = cadStale; if (!st) return;
+    const s = lastStatus;
+    if (!s || s.currentRecordId !== st.id || Date.now() - st.at > 120000) { cadStale = null; return; }
+    if (tplWin) return; // the Quick PCR is open: it shows them itself, and the tab is read again when it is shut
+    if (!(s.lastView && s.lastView.recordId === st.id && s.lastView.view === 'Incident')) { cadStale = null; return; } // another tab: silent
+    if (Date.now() - lastInputAt < 3000) { setTimeout(cadTimesShow, 1500); return; }
+    cadStale = null;
+    reReadOpenTab().catch(() => {}).then(() => notice('ESO Save Auto Pulled CAD', `From the call log: ${st.names.join(', ')}.`, 6000));
   }
   setInterval(() => { cadTimesCheck(); }, 30000);
   // the paperwork goes by itself too: when the Attachments page is left and when the form is shut
@@ -5970,7 +5997,7 @@
   }
   function quickFrame(content, tabs, modal) {
     const qk = ed.quick, ph = QPCR[qk.step];
-    return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button>${isAdmin() ? '<button class="tb sec" data-qact="test" title="Fill the form for a kind of call, to test it">Test call</button>' : ''}<button class="tb pri" data-qact="send">Send to ESO</button><span class="muted" data-qauto style="font-weight:700;font-size:13px;margin:0 6px">${esc(qk.autoSay || (autoOn() ? 'What you enter goes to ESO by itself' : ''))}</span><button class="tb sec" data-qact="close">Close</button></div>
+    return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button>${isAdmin() ? '<button class="tb sec" data-qact="test" title="Fill the form for a kind of call, to test it">Test call</button>' : ''}${quickSendBtn()}<button class="tb sec" data-qact="close">Close</button></div>
       <div class="qhead"><div class="qcol"><div class="pages">${tabs}${quickFeedButton()}${featureOn('ai') ? quickNarButton() : ''}<button type="button" data-qact="att" class="${qk.attView ? 'on' : ''}" title="The paperwork: photograph it or pick a file; it goes onto the run with Send to ESO" style="border-color:#15803d;${qk.attView ? '' : 'color:#166534;'}">${attButton(qk.recordId)}</button><button type="button" data-qact="tip" class="${qk.tip ? 'on' : ''}" title="A tip about the paperwork" style="border-style:dashed">ⓘ Tip</button></div><div class="qsub"><span class="rednav none" data-rednav title="Go to the previous or the next thing on the form that is still red"><button type="button" data-qred="prev" aria-label="The previous red one">‹</button><span data-redcount>Red</span><button type="button" data-qred="next" aria-label="The next red one">›</button></span><span style="flex:1"></span>${quickCadHint()}<div class="qnow" data-qnow>${quickNow(qk.step)}</div></div></div>${qk.tip ? `<div class="qcol" data-qtip style="margin-top:8px"><div style="flex:1;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;font-size:15px;color:#1e3a8a"><b>Tip:</b> ${esc(attachTip())}</div></div>` : ''}</div>
       <div class="body"><div class="qcol">${content}</div></div>${modal}${quickMore()}`;
   }
@@ -6807,7 +6834,7 @@
         ${quickOwnMiss().length ? `<div class="muted" data-ownmiss style="color:#b45309;margin-top:6px">Not sent yet: ${esc(quickOwnMiss().join('; '))}.</div>` : ''}
         ${miss.length ? `<div class="muted" style="color:#b45309;margin-top:6px">Not set, because this ESO has no such choice: ${esc(miss.join('; '))}. Set ${miss.length === 1 ? 'it' : 'them'} in ESO.</div>` : ''}
         <div class="muted" style="margin:6px 0 10px">What is already on the run for these fields is replaced. With no signal it is held and goes when signal is back. The form stays here afterwards, so you can add to it and send again.</div>
-        <button class="tb pri" data-qact="send" style="margin-top:8px;font-size:18px;padding:16px 28px" ${nf || ni || ng || attWaiting(qk.recordId).length || (qk.fsExtra || []).length ? '' : 'disabled'}>Send to ESO</button>${attWaiting(qk.recordId).length ? `<div class="muted" data-attgo style="margin-top:8px">${attWaiting(qk.recordId).length} attachment${attWaiting(qk.recordId).length === 1 ? ' goes' : 's go'} with it.</div>` : ''}`;
+        ${quickSendBtn('margin-top:8px;font-size:18px;padding:16px 28px')}${attWaiting(qk.recordId).length ? `<div class="muted" data-attgo style="margin-top:8px">${attWaiting(qk.recordId).length} attachment${attWaiting(qk.recordId).length === 1 ? ' goes' : 's go'} with it.</div>` : ''}`;
     }
     all += `<section class="qsec" data-sec="${pi}"><div class="qsech" data-sech><h2>${esc(ph.n)}</h2>${quickTimes(pi, true)}</div>${html}</section>`;
     }
@@ -7873,8 +7900,8 @@
     if (!ed || !ed.quick) return Promise.resolve();
     const qk = ed.quick;
     const items = ed.items.map(it => { const { _open, _cat, ...rest } = it; return rest; });
-    quickAutoKick();
-    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], gone: qk.gone || [], multi: qk.multi || {}, known: qk.known || {}, fac: qk.fac || {}, pushed: qk.pushed || {}, refusedF: qk.refusedF || {}, refusedSay: qk.refusedSay || [], pushedAge: qk.pushedAge == null ? null : qk.pushedAge, pushedPlace: qk.pushedPlace || null, attGone: qk.attGone || [], ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
+    quickAutoKick(); quickAutoSay();
+    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], gone: qk.gone || [], multi: qk.multi || {}, known: qk.known || {}, fac: qk.fac || {}, sentAt: qk.sentAt || 0, pushed: qk.pushed || {}, refusedF: qk.refusedF || {}, refusedSay: qk.refusedSay || [], pushedAge: qk.pushedAge == null ? null : qk.pushedAge, pushedPlace: qk.pushedPlace || null, attGone: qk.attGone || [], ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
   }
   // a new entry under the open tab, its window opened
   const VITAL_READ = /^(bloodPressure\.(bloodPressureSystolic|bloodPressureDiastolic|shockIndex)|pulse\.pulseRate|respiration\.respirationRate|etCO2SPO2CO\.(spO2|etCO2\w*|co|coDecimal)|glucoseAndTemp\.(glucose|temperature[FC])|revisedTraumaScore\.\w+)$/;
@@ -8265,7 +8292,10 @@
     });
     W.querySelectorAll('[data-qact]').forEach(b => b.addEventListener('click', async () => {
       const act = b.dataset.qact;
-      if (act === 'close') { quickCloseItem(true); await quickSave(); const rid = qk.recordId; await quickAutoFlush(); quickAttAuto(rid); closeTemplates(); usePush(); }
+      if (act === 'close') { quickCloseItem(true); await quickSave(); const rid = qk.recordId, any = !!qk.autoAny, last = await quickAutoFlush(); quickAttAuto(rid); closeTemplates(); usePush();
+        // what went by itself is on the run, but ESO's own page still shows what it read before: the open tab is read again (after
+        // the last send, when one is still on its way: `onAutoFilled` does it then)
+        if (any && !last) reReadOpenTab().catch(() => {}); }
       else if (act === 'closeitem') { quickCloseItem(); renderEditor(); }
       else if (act === 'use') { qk.pick = true; qk.modal = null; renderEditor(); tplLoad().then(() => { if (tplWin && ed && ed.quick && ed.quick.pick) renderEditor(); }).catch(() => {}); }
       else if (act === 'unpick') { qk.pick = false; renderEditor(); }
@@ -8310,7 +8340,7 @@
     ed.quick.test = d.test || null; ed.quick.testReport = d.testReport || null; ed.quick.fsExtra = Array.isArray(d.fsExtra) ? d.fsExtra : [];
     ed.quick.gone = Array.isArray(d.gone) ? d.gone : []; ed.quick.multi = d.multi && typeof d.multi === 'object' ? d.multi : {};
     ed.quick.known = d.known && typeof d.known === 'object' ? d.known : {}; ed.quick.fac = d.fac && typeof d.fac === 'object' ? d.fac : {};
-    ed.quick.pushed = d.pushed && typeof d.pushed === 'object' ? d.pushed : {}; ed.quick.refusedF = d.refusedF && typeof d.refusedF === 'object' ? d.refusedF : {}; ed.quick.refusedSay = Array.isArray(d.refusedSay) ? d.refusedSay : []; ed.quick.pushedAge = d.pushedAge == null ? null : d.pushedAge; ed.quick.pushedPlace = d.pushedPlace || null; ed.quick.autoSent = d.sentAt || 0; ed.quick.attGone = Array.isArray(d.attGone) ? d.attGone : [];
+    ed.quick.pushed = d.pushed && typeof d.pushed === 'object' ? d.pushed : {}; ed.quick.refusedF = d.refusedF && typeof d.refusedF === 'object' ? d.refusedF : {}; ed.quick.refusedSay = Array.isArray(d.refusedSay) ? d.refusedSay : []; ed.quick.pushedAge = d.pushedAge == null ? null : d.pushedAge; ed.quick.pushedPlace = d.pushedPlace || null; ed.quick.sentAt = d.sentAt || 0; ed.quick.attGone = Array.isArray(d.attGone) ? d.attGone : [];
     await attLoad();
     // what this browser knows of the run (what was done in ESO and what went from here) is taken into the form; a slip in
     // that must never keep the form from opening
