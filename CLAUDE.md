@@ -495,6 +495,21 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.18.4: only for this organization** (the owner, 2026-12-11). ESO loads the agency's setup
+  from `/ehr/api/configurationBundle/{id}/{version}/root`; the `{id}` was the same in every
+  capture (two people, several ESO versions) and is taken to be the organization's. NOT proven:
+  every capture was Chrome on Windows, so an id tied to the device cannot be ruled out, which is
+  why the requirement is a switch. `classify` (inject.js) notes the id (`S.org`, in the status
+  as `org`); content.js keeps it (`orgSeen`, stored). `settings.org = { on, id }` is the
+  agency's (`AGENCY_ONLY`, owner only): Management > "Only for this organization" turns it on
+  and saves the id the owner's device sees. `orgBlocked()` (required, an id seen, not the saved
+  one, not the owner) makes `off()` true on both sides (`orgBlock` to the page), so nothing is
+  recorded, held or added; the card says "ESO Save cannot be used with your organization."; no
+  row of that sign-in is written to the table. The owner is never shut out; an id not seen yet
+  shuts no one out; a device shut out reads the agency row again every 5 minutes. Management
+  warns the owner when the device he is on sees another id than the one saved (that would mean
+  the id is per device: turn it off). The id is not in the code: the repo is public. A check in
+  the extension stops ordinary users only; the table and the AI function are not locked by it.
 - **0.18.3: the owner is in each feature's list of names** (the owner, 2026-12-11), so he can turn
   a feature off for himself to see ESO Save as someone without it does, and on again. `featureOn`
   asks the person's own entry (`features.people[k][userId]`) BEFORE `isAdmin()`: with no entry

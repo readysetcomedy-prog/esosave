@@ -4167,6 +4167,61 @@ test('Billing: a tab of the card for the owner and whoever they give it to; ESO\
   for (const t of ['call_log_entries', 'users', 'biller_row_highlights', 'biller_highlight_history', 'incomplete_run_status']) await seed(t, []);
 });
 
+test('only for this organization: with the requirement on (Management, the owner\'s), a sign-in to another organization gets "ESO Save cannot be used with your organization" and nothing more; the owner is never shut out and can turn it off', async () => {
+  const dbRow = async () => (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+  const MINE = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', OTHER = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb';
+  const bar = () => shEval(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelector('.bar'); return b ? [b.classList.contains('off'), b.title] : null; });
+  const start = async () => { await T.page.goto(T.url); await waitFor(() => T.page.evaluate(() => !!window.__esosave), { label: 'the page' }); return app(() => window.app.start()); };
+  const asOwner = () => T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0' }), asMedic = () => T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+  const org = async (id) => { if (!T.page.url().startsWith(T.base)) await T.page.goto(T.url); await T.page.evaluate((x) => { if (x) localStorage.setItem('mockOrg', x); else localStorage.removeItem('mockOrg'); }, id); };
+  const mgmt = async () => { await waitFor(async () => { await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot; const p = r.querySelector('.panel'); if (!p || p.style.display === 'none') r.querySelector('.bar [data-act=open]').click(); else if (!r.querySelector('.mgmt [data-orgsec]') && r.querySelector('.panel [data-act=management]')) r.querySelector('.panel [data-act=management]').click(); }); return shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-orgsec] [data-act=org-toggle]')); }, { label: 'the switch under Management' }); };
+  const sec = (sel) => shEval((s) => { const e = document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-orgsec] ' + s); return e ? e.textContent : null; }, sel);
+  try {
+    // ---- the owner turns it on: the id this device sees is saved as the organization's
+    await asOwner(); await org(null); await freshRun();
+    await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'owner on the card' });
+    await mgmt();
+    await waitFor(async () => /this device sees …aaaaaa/.test((await sec('[data-orgstate]')) || ''), { label: 'the id ESO uses for the organization, seen' });
+    assert.equal(await sec('[data-act=org-toggle]'), 'Off', 'off until the owner turns it on');
+    await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-orgsec] [data-act=org-toggle]').click());
+    await waitFor(async () => { const o = ((await dbRow()).settings || {}).org; return o && o.on === true && o.id === MINE; }, { label: 'saved for the agency, with the id' });
+    // ---- a medic of this organization: as ever
+    await asMedic(); const id = await freshRun();
+    await waitFor(async () => ((await T.storage()).settings || {}).org?.on === true, { label: 'the requirement reached the tablet' });
+    assert.equal((await bar())[0], false, 'not shut out');
+    await app(() => { window.app.edit('incident', 'incident.scene.manualAddress.locationName', 'Mine'); return window.app.flush(); });
+    await waitFor(async () => ((await T.run(id)).batches || []).some(b => (b.ops || []).some(o => o.value === 'Mine')), { label: 'ESO Save is at work for them' });
+    // ---- the same medic's name, signed in to another organization: nothing of ESO Save, and the card says why
+    await org(OTHER);
+    const id2 = await start();
+    await waitFor(async () => { const b = await bar(); return b && b[0] === true && b[1] === 'ESO Save cannot be used with your organization.'; }, { label: 'shut out, and told why', timeout: 30000 });
+    await app(() => { window.app.edit('incident', 'incident.scene.manualAddress.locationName', 'Theirs'); return window.app.flush(); });
+    await waitFor(async () => (await T.record(id2)).tree.incident?.scene?.manualAddress?.locationName === 'Theirs', { label: 'ESO itself works as ever' });
+    await sleep(800);
+    assert.ok(!((await T.run(id2))?.batches || []).some(b => (b.ops || []).some(o => o.value === 'Theirs')), 'nothing of theirs is recorded');
+    await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.bar').click());
+    await waitFor(() => shEval(() => { const e = document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-orgblock]'); return !!e && /ESO Save cannot be used with your organization\./.test(e.textContent); }), { label: 'the card opened says it too' });
+    // ---- the owner is never shut out, sees that the ids differ, and turns it off
+    await asOwner(); await start();
+    await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'the owner, on the other id' });
+    assert.equal((await bar())[0], false, 'the owner is not shut out');
+    await mgmt();
+    await waitFor(async () => /This device sees a different id than the one saved\./.test((await sec('[data-orgdiffers]')) || ''), { label: 'the owner is told the ids differ' });
+    assert.equal(await sec('[data-act=org-toggle]'), 'On');
+    await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-orgsec] [data-act=org-toggle]').click());
+    await waitFor(async () => ((await dbRow()).settings || {}).org?.on === false, { label: 'turned off for the agency' });
+    // ---- off: the other sign-in is let back in
+    await asMedic(); await start();
+    await waitFor(async () => ((await T.storage()).settings || {}).org?.on === false, { label: 'the tablet knows it is off' });
+    await waitFor(async () => { const b = await bar(); return b && b[0] === false; }, { label: 'let back in' });
+  } finally {
+    await org(null);
+    const row = await dbRow(); const { org: gone, ...rest } = row.settings || {};
+    await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: rest }) });
+    await T.setStorage({ orgSeen: null });
+  }
+});
+
 test('new features are off for the crews until the owner turns them on under Management; the owner has them meanwhile', async () => {
   const dbRow = async () => (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
   const row0 = await dbRow(); const { features, ...rest } = row0.settings || {};

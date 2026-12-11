@@ -77,7 +77,7 @@
   // ones, the lock list, the template locks and the managers.
   const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'wasteForm', 'quickVitals', 'vitalCopySkip', 'facilitySending', 'facilityDestination', 'signature', 'myBubbles', 'myBubblesOff'];
   const DEFAULT_LOCKS = ['purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff'];
-  const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features', 'pcsChecks']; // always the agency's: never a person's, never a Settings switch
+  const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features', 'pcsChecks', 'org']; // always the agency's: never a person's, never a Settings switch
   const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k) && k !== 'signature' && k !== 'myBubbles' && k !== 'myBubblesOff') : DEFAULT_LOCKS.slice();
   const isLocked = (k) => locksIn(settings).includes(k);
   // The open settings follow the ESO login: one row per login in the agency's table, written when
@@ -109,7 +109,16 @@
   ];
   // "Don't use ESO Save": the login's own choice (saved to their row). With it on, the card stays
   // folded and nothing the extension does runs for them until they turn it back on.
-  const off = () => settings.optOut === true;
+  // Only for this organization (the owner, 2026-12-11). ESO loads each agency's setup from an address with that agency's id
+  // in it (`org` in the status, from inject.js). With the requirement on (`settings.org = { on, id }`, the agency's, set by
+  // the owner under Management from the id their own device sees), a sign-in to another organization gets nothing of ESO
+  // Save: everything is off, as with "Don't use ESO Save", and the card says why. The owner is never shut out, so the switch
+  // can always be turned off again (his own safeguard: "if everyone is getting locked out ... I'll simply turn off the
+  // requirement"). An id not seen yet shuts no one out.
+  let orgSeen = null, orgSent = null;
+  const orgWant = () => (settings.org && typeof settings.org === 'object' && settings.org.on === true && settings.org.id) ? String(settings.org.id).toLowerCase() : null;
+  const orgBlocked = () => { const want = orgWant(); return !!(want && orgSeen && orgSeen !== want && !isAdmin()); };
+  const off = () => settings.optOut === true || orgBlocked();
   const managers = () => (settings.managers && typeof settings.managers === 'object' && !Array.isArray(settings.managers)) ? settings.managers : {};
   const myManager = () => (userId && managers()[userId]) || null;
   const can = (perm) => isAdmin() || !!(myManager() && myManager().perms && myManager().perms[perm]);
@@ -193,6 +202,7 @@
     const data = await loadAll();
     settings = data.settings;
     facilityTypes = data.all.facilityTypes || null;
+    orgSeen = typeof data.all.orgSeen === 'string' ? data.all.orgSeen : null; // the organization last seen on this device, until ESO shows it again
     openFold = new Set(Array.isArray(data.all.folds) ? data.all.folds : []);
     wasteSent = Object.fromEntries(Object.entries(data.all.wasteSent || {}).filter(([, at]) => Date.now() - at < 7 * 86400000));
     catalog = data.all.catalog || null;
@@ -212,6 +222,7 @@
     if (document.documentElement.hasAttribute('data-esosave')) await sendInit();
     setTimeout(() => { toPage('action', { name: 'facilities' }); toPage('action', { name: 'catalog' }); }, 1500);
     setInterval(() => purgeLocked(settings), 10 * 60 * 1000);
+    setInterval(() => { if (orgBlocked()) syncAgency(); }, 5 * 60 * 1000); // shut out: the requirement is looked at again, so turning it off lets this device back in without a reload
     // a row that could not be written (no signal, table away) goes when signal is back
     setInterval(() => { if (syncDirty && user && lastStatus && lastStatus.online && Date.now() - syncLastTry > 10000) { if (syncedUser !== user) syncUser(); else pushUser(); } }, 5000);
   })();
@@ -274,6 +285,8 @@
       if (panelOpen) renderPanel();
     } else if (type === 'status' && payload) {
       lastStatus = payload;
+      if (payload.org && payload.org !== orgSeen) { orgSeen = String(payload.org).toLowerCase(); sset({ orgSeen }); }
+      orgSync();
       if (!aiFinalResumed) setTimeout(aiFinalResume, 6500);
       attRetry(); autoSignSoon();
       // the Quick PCR's times follow ESO as they come in (a CAD import, a time entered on the page)
@@ -595,7 +608,7 @@
     lastCls = st.cls;
     if (off()) {
       bar.className = 'bar collapsed off';
-      bar.title = `ESO Save is off for ${user || 'this login'} ("Don't use ESO Save", under Settings). Tap to open Settings and turn it back on.`;
+      bar.title = orgBlocked() ? 'ESO Save cannot be used with your organization.' : `ESO Save is off for ${user || 'this login'} ("Don't use ESO Save", under Settings). Tap to open Settings and turn it back on.`;
       bar.innerHTML = `<img src="${api.runtime.getURL('icons/logo.png')}" alt="ESO Save"><span class="ring"></span>`;
       return;
     }
@@ -649,7 +662,8 @@
     parts.push(`<div class="muted">${s.online ? 'Signal OK' : 'NO SIGNAL'}${s.loggedOut ? ' · logged out' : ''}${s.pushing ? ' · pushing' : ''} · ${nRuns} run${nRuns === 1 ? '' : 's'} on this device` +
       `${user ? ` · signed in as <b>${esc(user)}</b>` : ''}` +
       `${s.hasTemplates ? '' : ' · <span title="Start one run with signal so a blank-run template is saved">no offline new-run template yet</span>'}</div>`);
-    if (off()) parts.push(`<div class="run" style="border-color:#f59e0b;background:#fffbeb"><b>ESO Save is off for you.</b> Nothing is recorded, held, filled or added until you untick "Don't use ESO Save" at the top of Settings.</div>`);
+    if (orgBlocked()) parts.push(`<div class="run" data-orgblock style="border-color:#dc2626;background:#fef2f2"><b>ESO Save cannot be used with your organization.</b> It is set up for another organization: nothing is recorded, held, filled or added here.</div>`);
+    else if (off()) parts.push(`<div class="run" style="border-color:#f59e0b;background:#fffbeb"><b>ESO Save is off for you.</b> Nothing is recorded, held, filled or added until you untick "Don't use ESO Save" at the top of Settings.</div>`);
     const u = s.unsent, nUnsent = u ? u.items.length : 0;
     const tab = (v, label) => `<button class="a ${panelView === v ? '' : 'sec'}" data-act="${v}">${label}</button>`;
     parts.push(`<div class="actions tabs">${tab('runs', `Current Runs${nRuns ? ` (${nRuns})` : ''}`)}${settings.unsentList !== false ? tab('unsent', `Faxes Not Sent${nUnsent ? ` (${nUnsent})` : ''}`) : ''}${tab('settings', 'Settings')}${tab('management', `Management${can('approveTemplates') && mgmt.pending && mgmt.pending.length ? ` (${mgmt.pending.length})` : ''}`)}${can('billing') ? tab('billing', 'Billing') : ''}</div>`);
@@ -1148,6 +1162,7 @@
     const who = user; if (!who) return;
     syncLastTry = Date.now();
     await syncAgency();
+    if (orgBlocked()) return; // another organization's sign-in: nothing of theirs is kept in this agency's table
     try {
       const pid = userId;
       if (settings.signature && settings.signature.pid !== pid) settings.signature = null; // never the last person's
@@ -1165,13 +1180,15 @@
   }
   // Something of theirs changed here: write the row.
   async function pushUser() {
-    const who = user; if (!who) return;
+    const who = user; if (!who || orgBlocked()) return;
     syncLastTry = Date.now();
     try {
       await dbPut(personRow(who, userId, { settings: openSettings(settings) }));
       syncedUser = who; syncDirty = false;
     } catch (e) { syncDirty = true; }
   }
+  // the page side is told whether this ESO is another organization's, whenever that changes; the card follows
+  function orgSync() { const b = orgBlocked(); if (b === orgSent) return; orgSent = b; toPage('orgBlock', { blocked: b }); try { renderBar(); if (panelOpen) renderPanel(); layoutQuick(); } catch (e) { /* not drawn yet */ } }
   // the agency row: locked settings for every tablet, read at start and with each login
   async function syncAgency() {
     try {
@@ -1180,7 +1197,8 @@
       // the lock list and the managers are whatever the row says, even when it says nothing
       settings.locks = locksIn(src); settings.managers = src.managers && typeof src.managers === 'object' ? src.managers : {};
       Object.assign(settings, lockedSettings(src));
-      await sset({ settings }); toPage('settings', settings); renderTimes(); layoutQuick();
+      if (!('org' in src)) delete settings.org; // the requirement is whatever the row says
+      await sset({ settings }); toPage('settings', settings); orgSync(); renderTimes(); layoutQuick();
       if (panelOpen) { if (can('approveTemplates') || can('deleteTemplates')) mgmtLoad(); renderPanel(); }
     } catch (e) { /* no signal: the tablet's copy stands */ }
   }
@@ -1190,7 +1208,7 @@
   let agencyQueue = Promise.resolve();
   function pushAgency(keys) { const run = () => pushAgencyNow(keys); agencyQueue = agencyQueue.then(run, run); return agencyQueue; }
   async function pushAgencyNow(keys) {
-    const allowed = (k) => isAdmin() || (k === 'managers' || k === 'features' || k === 'pcsChecks' ? false : k === 'tplLocks' ? can('lockTemplates') : can('lockSettings'));
+    const allowed = (k) => isAdmin() || (k === 'managers' || k === 'features' || k === 'pcsChecks' || k === 'org' ? false : k === 'tplLocks' ? can('lockTemplates') : can('lockSettings'));
     const want = (keys || AGENCY_ONLY.concat(locksIn(settings))).filter(allowed);
     if (!want.length) return;
     try {
@@ -1266,6 +1284,10 @@
           return `<div class="slk"><span><b>${esc(name)}</b> <span class="muted">· ${esc(what)}</span></span><button class="a ${F[k] === true ? '' : 'sec'}" data-feature="${k}">${F[k] === true ? 'On for everyone' : 'Off for the crews'}</button></div>
             <div class="featppl" data-fk="${k}" style="margin:2px 0 12px 12px">${ppl.map(([pid, x]) => `<div class="slk" data-fpid="${esc(pid)}"><span>${esc(x.name || pid)}${pid === userId ? ' (you)' : ''} <span class="muted">· ${pid === userId ? (x.on ? 'on for you' : 'off for you: you see ESO Save as someone without it does') : `${x.on ? 'on for them' : 'off for them'}, whatever it is for everyone`}</span></span><button class="a sec" data-act="feat-clear">Remove</button></div>`).join('')}
             ${all.length ? `<div class="mgradd"><select data-featsel><option value="">A person by name…</option>${all.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button class="a" data-act="feat-on">On for them</button><button class="a sec" data-act="feat-off">Off for them</button></div>` : ''}</div>`; }).join('') + '</div>');
+      { const o = settings.org && typeof settings.org === 'object' ? settings.org : {}, on = o.on === true && !!o.id, tail = (x) => (x ? '…' + String(x).slice(-6) : 'not seen yet'), differs = !!(o.id && orgSeen && String(o.id).toLowerCase() !== orgSeen);
+        parts.push(`<div class="msec" data-orgsec><div class="mh">Only for this organization</div><div class="muted">On, ESO Save works only where ESO is signed in to your organization: anyone else gets "ESO Save cannot be used with your organization" and nothing more. Your organization is told apart by an id ESO itself uses for it; turning this on saves the id this device sees. You are never shut out, so if people of your own are being shut out, turn it off here.</div>
+          <div class="slk"><span><b>Required</b> <span class="muted" data-orgstate>· this device sees ${esc(tail(orgSeen))}${o.id ? ` · saved as yours: ${esc(tail(o.id))}` : ''}</span></span><button class="a ${on ? '' : 'sec'}" data-act="org-toggle" ${!on && !orgSeen ? 'disabled title="Open a run once so ESO\'s id for the organization is seen"' : ''}>${on ? 'On' : 'Off'}</button></div>
+          ${on && differs ? '<div data-orgdiffers style="color:#b91c1c;font-weight:700;margin-top:4px">This device sees a different id than the one saved. If this is your own organization, the id is not the same on every device: turn this off.</div>' : ''}</div>`); }
       // which checks a Physician Certification is put through: the agency's own list, changed here for every tablet at once
       parts.push(`<div class="msec" data-pcschecks><div class="mh">PCS checks (HFS 2270)</div><div class="muted">What a Physician Certification is checked for when it is attached. Ticked, the crew is told to have it changed ("Per HFS 2270 rules, …") and the billers see it; unticked, it is not looked at. A change here reaches every tablet. The three marked as the AI's judgment are its opinion of the wording, not a reading of the form.</div>` +
         PCS_GROUPS.map(([g, title]) => { const cs = PCS_CHECKS.filter(c => c[1] === g); return fold('m:pcs:' + g, `${esc(title)}<span class="cnt">${cs.filter(c => pcsOn(c[0])).length} of ${cs.length} checked</span>`, cs.map(c => `<label class="s"><input type="checkbox" data-pcscheck="${c[0]}" ${pcsOn(c[0]) ? 'checked' : ''}> ${esc(c[3])}</label>`).join(''), true); }).join('') + '</div>');
@@ -1334,6 +1356,12 @@
         if (!isAdmin()) return;
         settings.pcsChecks = { ...(settings.pcsChecks && typeof settings.pcsChecks === 'object' ? settings.pcsChecks : {}), [el.dataset.pcscheck]: !!el.checked };
         await saveAgency(['pcsChecks']);
+      } else if (act === 'org-toggle') {
+        if (!isAdmin()) return;
+        const o = settings.org && typeof settings.org === 'object' ? settings.org : {}, on = o.on === true && !!o.id;
+        if (!on && !orgSeen) return;
+        settings.org = on ? { ...o, on: false } : { on: true, id: orgSeen, at: Date.now() }; // turned on: the id this device sees is the organization's
+        await saveAgency(['org']); orgSync();
       } else if (act === 'feat-on' || act === 'feat-off' || act === 'feat-clear') {
         if (!isAdmin()) return;
         const box = el.closest('[data-fk]'), k = box.dataset.fk, cur = (settings.features && typeof settings.features === 'object') ? settings.features : {};

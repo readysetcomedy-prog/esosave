@@ -412,7 +412,7 @@
   }
   // locations: type + name pickers in Predefined mode; the bundle is what the extension learns facilities from
   let bundle = null;
-  async function loadBundle() { if (bundle) return bundle; const r = await xhr('GET', '/ehr/api/configurationBundle/agency/5.3.19.1/root'); bundle = JSON.parse(r.text); return bundle; }
+  async function loadBundle() { if (bundle) return bundle; const r = await xhr('GET', `/ehr/api/configurationBundle/${localStorage.getItem('mockOrg') || 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'}/5.3.19.1/root`); /* as real ESO: the organization's own id is in the address */ bundle = JSON.parse(r.text); return bundle; }
   app.locations = { scene: { type: null, name: null }, destination: { type: null, name: null } };
   document.querySelectorAll('eso-location').forEach(loc => {
     const scope = loc.dataset.scope;

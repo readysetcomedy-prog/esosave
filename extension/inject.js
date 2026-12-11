@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.18.3';
+  const VERSION = '0.18.4';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -769,7 +769,7 @@
   // "Don't use ESO Save" (the login's own setting): the app's requests pass straight through,
   // nothing is recorded or held, no prompt, no scan, no outline. Changes held before stay in the
   // queue and still push, since they are real saves.
-  const off = () => !!(S.settings && S.settings.optOut === true);
+  const off = () => !!(S.settings && S.settings.optOut === true) || S.orgBlocked === true; // (or this ESO is another organization's: see `org`)
   function classify(method, url) {
     let u;
     try { u = new URL(url, location.href); } catch { return null; }
@@ -777,6 +777,10 @@
     const path = u.pathname.replace(/\/{2,}/g, '/');
     if (!API_PREFIX_RE.test(path)) return null;
     const rest = path.replace(API_PREFIX_RE, '');
+    // The organization this ESO is signed in to: the id in the address ESO loads the agency's own setup from. It is the same
+    // for everyone of the agency (seen for two people, across ESO versions, 2026-12), and it is in the address with no
+    // signal too. The card side decides what to do with it (`org` in the agency's settings).
+    { const o = /^configurationBundle\/([0-9a-f]{8}-[0-9a-f-]{27})\//i.exec(rest); if (o && S.org !== o[1].toLowerCase()) { S.org = o[1].toLowerCase(); try { emit(); } catch (e) { /* not started yet */ } } }
     const m = method.toUpperCase();
     const rec = /^PatientCareRecords(?:\/([^/]+))?(?:\/(.*))?$/i.exec(rest);
     if (rec) {
@@ -2272,7 +2276,7 @@
     const runs = Object.values(S.runs).map(summary).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
     return {
       version: VERSION, online: S.online, loggedOut: S.loggedOut, pushing: S.pushing, ready: S.ready, hasToken: !!S.xsrf,
-      currentRecordId: S.currentRecordId, runs, lastEvent: S.lastEvent, lastView: S.lastView, user: S.user, userId: S.userId, listFilter: S.listFilter || null,
+      currentRecordId: S.currentRecordId, runs, lastEvent: S.lastEvent, lastView: S.lastView, user: S.user, userId: S.userId, org: S.org || null, listFilter: S.listFilter || null,
       held: runs.reduce((n, r) => n + r.counts.held + (r.pendingCreate ? 1 : 0) + r.sends.filter(x => x.status === 'held').length, 0),
       unsent: S.unsent || null,
       rejected: runs.reduce((n, r) => n + (r.locked ? 0 : r.counts.rejected), 0), // a locked run can take no change
@@ -2323,6 +2327,8 @@
         emit();
         scheduleUnsentScan(20000);
         if (anyHeld()) { log(null, 'Found changes held from before. Pushing as soon as ESO answers.', 'warn'); kick(500); }
+      } else if (type === 'orgBlock') {
+        S.orgBlocked = !!(payload && payload.blocked); emit();
       } else if (type === 'settings') {
         Object.assign(S.settings, payload || {}); emit(); applyValidation(); if (S.settings.valHighlight !== false && S.currentRecordId && S.runs[S.currentRecordId]) scheduleValidate(S.runs[S.currentRecordId], 200);
       } else if (type === 'action') {
