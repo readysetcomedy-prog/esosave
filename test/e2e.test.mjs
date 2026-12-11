@@ -4431,7 +4431,12 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   assert.equal(row.checks.find(c => c.key === 'callLog').reason, `Run ${inc}-B is in the call log.`);
   assert.deepEqual(row.checks.filter(c => c.ack).map(c => [c.label, c.status, c.reason]), [['Acknowledged by the crew', 'na', 'The AI raised: To whom care was handed over is not documented. The crew answered: Report given to the nurse in room four.']], 'the billers see what the crew acknowledged');
   assert.ok(!JSON.stringify(row).includes('ZZTOPSON'), 'no name in it');
-  await waitFor(async () => /^The check, with the narrative/.test((await q(W + '[data-aicheck]')) || ''), { label: 'the last check in the window' });
+  // the medic is finished the moment the narrative is in the box: the window closed by itself, and nothing more is shown
+  await waitFor(async () => (await q('[data-aiesowin]')) === null && (await q('[data-aieso=open]')) === '✓ AI narrative', { label: 'the window closed by itself; the button says it is done' });
+  // the owner alone can look at what went to the billers, by opening the window again
+  const reopen = async () => { await waitFor(async () => (await q('[data-aiesowin]')) === null, { label: 'window shut' }); await click('[data-aieso=open]'); await waitFor(async () => (await q('[data-aiesowin]')) !== null, { label: 'window open again' }); };
+  await reopen();
+  await waitFor(async () => /^The check, with the narrative/.test((await q(W + '[data-aicheck]')) || ''), { label: 'the last check, for the owner' });
   // the two scores at its head: 80 and over green, 65 to 79 yellow, 50 to 64 light red, under 50 dark red; what each means, and what would raise it
   assert.deepEqual(await sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-aiesowin] [data-aiscore]')).map(e => [e.dataset.aiscore, e.dataset.band, e.querySelector('text').textContent, e.querySelector('[data-aiscoreraise]').textContent])),
     [['quality', 'green', '86%', 'Would raise it: Say who took over care, and where'], ['audit', 'lightred', '58%', 'Held down by the call itself: documentation would not change it.']]);
@@ -4455,7 +4460,7 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
       [S(91, 60, 'documentation', [], ['Say why the patient could not sit']), ['yes', 'Better documentation could change whether it holds up: Say why the patient could not sit.', false]],
       [S(91, 20, 'call'), ['no', 'Well documented: what holds it down is the call itself, not the documentation.', true]],
       [S(93, 98, 'documentation', ['Reconcile the lead-provider designation']), ['no', 'Well documented, and it holds up as it stands.', true]],
-    ]) { await T.control({ aiScores: scores }); await click(W + '[data-ai=gen]'); await waitFor(async () => JSON.stringify(await back()) === JSON.stringify(want), { label: 'send back: ' + want.join(' | '), timeout: 40000 }); }
+    ]) { await T.control({ aiScores: scores }); await click(W + '[data-ai=gen]'); await reopen(); await waitFor(async () => JSON.stringify(await back()) === JSON.stringify(want), { label: 'send back: ' + want.join(' | '), timeout: 40000 }); }
     await T.control({ aiScores: null }); }
   await click(W + '[data-aiesoclose]');
   await waitFor(async () => (await q('[data-aiesowin]')) === null && (await q('[data-aieso=open]')) === '✓ AI narrative', { label: 'closed; the button says it is done' });
@@ -4475,6 +4480,19 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   const row2 = await waitFor(async () => (await table('esosave_run_checks'))[0] || null, { label: 'the billers\' list, made after the page was shut', timeout: 40000 });
   assert.deepEqual([row2.run_number, row2.checks.some(c => c.key === 'scores'), row2.checks.some(c => c.key === 'narrative')], [inc + '-B', true, true]);
   await waitFor(async () => { const a = ((await T.storage())['ainar:' + id] || {}).ai || {}; return a.final === true && !a.finalDue; }, { label: 'and nothing is owed any more' });
+  // a crew member who opens the window again is not shown what went to the billers: no list, no scores, no conflicts
+  { const rowA = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+    await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...rowA.settings, features: { ...((rowA.settings || {}).features || {}), ai: true } } }) });
+    await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+    await T.page.reload();
+    await waitFor(() => T.page.evaluate(() => !!window.__esosave), { label: 'the page, for a crew member' });
+    await app((i) => window.app.use(i), id); await app(() => window.app.openTab('Narrative')); await app(() => { window.app.openNarrative(); });
+    await waitFor(async () => (await q('[data-aieso=open]')) !== null, { label: 'the crew member\'s button', timeout: 40000 });
+    await click('[data-aieso=open]');
+    await waitFor(async () => /Generate the narrative again/.test((await q(W + '[data-aibox]')) || ''), { label: 'the window, with the narrative written' });
+    assert.deepEqual([await q(W + '[data-aicheck]'), await q(W + '[data-aiscore]'), await q(W + '[data-aiconflicts]'), await q(W + '[data-aisendback]')], [null, null, null, null], 'the billers\' list is not the crew\'s to see');
+    await click(W + '[data-aiesoclose]');
+    await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify(rowA) }); }
 });
 
 test('the AI narrative on a transport: a box of its own for where the patient was left and how (one place, one thing the patient was left on, how the patient was moved over), with no Nothing of Note; it goes to the AI with the notes', async () => {

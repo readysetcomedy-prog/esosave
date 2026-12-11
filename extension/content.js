@@ -6753,7 +6753,7 @@
   // the panel: the same on the form's Narrative card and in the window over ESO's narrative box
   function aiPanelHtml(src) {
     const ai = src.ai, cs = ai.checks || [], fix = cs.filter(c => c.status === 'fix').length, qs = ai.qs || [], mark = { pass: ['✓', '#15803d'], fix: ['!', '#b91c1c'], na: ['–', '#64748b'] };
-    const busy = { check: ['Checking the PCR…', 'ESO\'s validation, the call log, the paperwork, and the AI\'s reading of the run. This can take up to a minute.'], write: ['The AI is writing the narrative…', 'This can take up to a minute.'], final: ['The narrative is in the box: you do not need to wait.', 'Close this and read it. The run is being checked once more with its narrative for the billers, and that finishes by itself.'] }[ai.busy];
+    const busy = { check: ['Checking the PCR…', 'ESO\'s validation, the call log, the paperwork, and the AI\'s reading of the run. This can take up to a minute.'], write: ['The AI is writing the narrative…', 'This can take up to a minute.'] }[ai.busy];
     const qHtml = qs.map(q => { const x = ai.ans[q.id] || {}, link = aiFixField(q), opts = link ? link.opts : q.quickAnswers.map(o => [o, o]);
       return `<div class="aiq" data-aiq="${esc(q.id)}" data-kind="${esc(q.kind)}" style="border:2px solid ${aiDone(q, x) ? '#16a34a' : '#dc2626'};border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fff">
         ${q.issue ? `<div data-aiissue style="font-weight:700;color:#b91c1c;margin-bottom:4px">${q.kind === 'conflict' ? 'Does not agree' : 'Missing'}${q.area ? ` · ${esc(AI_CHECKS[q.area] || q.area)}` : ''}: <span style="color:#111;font-weight:600">${esc(q.issue)}</span></div>` : ''}
@@ -6763,11 +6763,13 @@
         ${link ? `<div class="muted" data-ailink style="margin-top:6px">Picking one changes <b>${esc(link.f.n)}</b> on the PCR in ESO, and is used in the narrative.</div>` : ''}
         <textarea data-aitext placeholder="Or in your own words…" style="width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;margin-top:8px;min-height:52px;display:block">${esc(x.t || '')}</textarea>${aiMicHtml('q:' + q.id)}
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px"><button type="button" class="tb ${x.ack ? 'pri' : 'sec'}" data-aiack>${x.ack ? '✓ Acknowledged' : 'Acknowledge'}</button>${x.ack ? `<span class="muted" data-aiacknote style="${aiDone(q, x) ? '' : 'color:#b91c1c;font-weight:700'}">${!aiDone(q, x) ? 'Two things in the run do not agree: say in a few words why it is right as it is.' : norm(x.t || '') || (x.p || []).length ? 'What you answered goes in the narrative.' : 'With nothing written, the narrative says nothing of this.'}</span>` : ''}</div></div>`; }).join('');
-    const list = cs.length ? `${ai.final ? aiScoresHtml(ai.scores) : ''}<div data-aicheck style="border:2px solid ${fix ? '#dc2626' : '#16a34a'};border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fff"><div style="font-weight:700;margin-bottom:6px">${ai.final ? 'The check, with the narrative' : 'The check'} <span class="muted" style="font-weight:400">${fix ? `${fix} to fix` : 'nothing to fix'} · ${hhmm(ai.checkedAt)}${ai.final ? ' · this is what the billers see' : ''}</span></div>${cs.filter(c => c.key !== 'scores' && c.key !== 'conflicts' && c.key !== 'pcs').map(c => `<div class="fact" data-aic="${esc(c.key)}" data-status="${esc(c.status)}"><span><b style="color:${mark[c.status][1]}">${mark[c.status][0]} ${esc(c.label)}</b>${c.reason ? `: ${esc(c.reason)}` : ''}</span></div>`).join('')}</div>` : '';
+    // the check made with the narrative is the billers': it goes to them silently, and only the owner sees it here
+    const mine = !ai.final || isAdmin();
+    const list = cs.length && mine ? `${ai.final ? aiScoresHtml(ai.scores) : ''}<div data-aicheck style="border:2px solid ${fix ? '#dc2626' : '#16a34a'};border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fff"><div style="font-weight:700;margin-bottom:6px">${ai.final ? 'The check, with the narrative' : 'The check'} <span class="muted" style="font-weight:400">${fix ? `${fix} to fix` : 'nothing to fix'} · ${hhmm(ai.checkedAt)}${ai.final ? ' · this is what the billers see (shown here to the owner only)' : ''}</span></div>${cs.filter(c => c.key !== 'scores' && c.key !== 'conflicts' && c.key !== 'pcs').map(c => `<div class="fact" data-aic="${esc(c.key)}" data-status="${esc(c.status)}"><span><b style="color:${mark[c.status][1]}">${mark[c.status][0]} ${esc(c.label)}</b>${c.reason ? `: ${esc(c.reason)}` : ''}</span></div>`).join('')}</div>` : '';
     // Possible conflicts, in a box of their own under the list (the owner, 2026-12-09: "separate the possible conflicts from the
     // score altogether", so a biller sees whether each is a true conflict before judging the report, and tells him of the ones
     // that are not, so the AI can be kept from naming them). They are not in the scores and not in what is to fix.
-    const conflicts = ai.final && Array.isArray(ai.conflicts) ? `<div data-aiconflicts data-n="${ai.conflicts.length}" style="border:2px solid ${ai.conflicts.length ? '#d97706' : '#cbd5e1'};border-radius:12px;padding:10px 12px;margin:0 0 10px;background:${ai.conflicts.length ? '#fffbeb' : '#fff'}"><div style="font-weight:700;margin-bottom:4px">Possible conflicts <span class="muted" style="font-weight:400">${ai.conflicts.length ? `${ai.conflicts.length} to look at` : 'none found'}</span></div>
+    const conflicts = ai.final && isAdmin() && Array.isArray(ai.conflicts) ? `<div data-aiconflicts data-n="${ai.conflicts.length}" style="border:2px solid ${ai.conflicts.length ? '#d97706' : '#cbd5e1'};border-radius:12px;padding:10px 12px;margin:0 0 10px;background:${ai.conflicts.length ? '#fffbeb' : '#fff'}"><div style="font-weight:700;margin-bottom:4px">Possible conflicts <span class="muted" style="font-weight:400">${ai.conflicts.length ? `${ai.conflicts.length} to look at` : 'none found'}</span></div>
       ${ai.conflicts.length ? `<div class="muted" style="margin-bottom:6px">Things the AI thinks do not agree. It can be wrong about these, so they are <b>not counted</b> in the scores or in what is to fix: look at each one before judging the report, and report the ones that are not real conflicts.</div>${ai.conflicts.map(x => `<div class="fact" data-aiconflict><span>${esc(x)}</span></div>`).join('')}` : ''}</div>` : '';
     const gate = ai.pre && ai.wants > 0, left = src.left(), open = aiOpen(ai);
     const again = ai.pre && !gate && !ai.final && (ai.failedAI || ((ai.audits || 1) < AI_AUDITS && src.stamp() > (ai.stamp || 0))); // only a run that has changed since, and not without end
@@ -6781,7 +6783,7 @@
         : `${gate ? `<div data-aigate style="border:2px solid #dc2626;border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fef2f2;font-weight:700">ESO wants ${ai.wants} thing${ai.wants === 1 ? '' : 's'} again (listed above under ESO's own validation). Fix ${ai.wants === 1 ? 'it' : 'them'} ${src.where}, then press Look at ESO again: the narrative is generated once ESO's validation has nothing left but the narrative.</div>` : ''}
           ${!gate && open ? `<div data-aiopen style="border:2px solid #dc2626;border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fef2f2;font-weight:700">${open === 1 ? 'One card is' : `${open} cards are`} still red. Answer every one (a tap, or your own words) and Generate narrative appears here.</div>` : ''}
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${gate ? '<button type="button" class="tb pri" data-ai="look">Look at ESO again</button>' : open ? '' : `<button type="button" class="tb pri" data-ai="gen">${ai.last ? 'Generate the narrative again' : 'Generate narrative'}</button>`}${again ? `<button type="button" class="tb sec" data-ai="check">${ai.failedAI ? 'Try the check again' : `Check again (${AI_AUDITS - (ai.audits || 1)} left)`}</button>` : ''}
-          <span class="muted">${gate ? '' : ai.last ? 'Written by the AI from the run and your answers: read it and correct it, it is yours to sign.' : open ? '' : 'It is written under D: A: C: H: A: Rx: T: M: S:, for you to read and correct; the billers\' list is made with it.'}${!gate && !again && !ai.final ? ` ${(ai.audits || 1) >= AI_AUDITS ? 'This run has had its checks.' : 'The check can be run again only after something on the run has changed in ESO.'}` : ''}</span></div>`}
+          <span class="muted">${gate ? '' : ai.last ? 'Written by the AI from the run and your answers: read it and correct it, it is yours to sign.' : open ? '' : 'It is written under D: A: C: H: A: Rx: T: M: S:, for you to read and correct. This window closes when it is in ESO\'s box.'}${!gate && !again && !ai.final ? ` ${(ai.audits || 1) >= AI_AUDITS ? 'This run has had its checks.' : 'The check can be run again only after something on the run has changed in ESO.'}` : ''}</span></div>`}
       ${!busy && isAdmin() && aiGiven && aiGiven.recordId === src.recordId ? `<div style="margin-top:10px"><button type="button" class="tb sec" data-ai="given">${aiGivenOpen ? 'Hide what the AI was given' : 'What the AI was given (owner)'}</button>${aiGivenOpen ? `<pre data-aigiven style="white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,Menlo,monospace;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin:8px 0 0;max-height:60vh;overflow:auto">${esc(aiGiven.text)}</pre>` : ''}</div>` : ''}</div>`;
   }
   // The AI names the field a conflict is in (as the summary names it: the tab, then the field). Where that is one of ESO's
@@ -7244,23 +7246,25 @@
       if (!src.setNarrative(text)) throw new Error('the narrative box could not be found');
       ai.last = text; ai.wroteAt = Date.now();
     } catch (e) { ai.busy = null; ai.error = `The AI could not write it (${e.message}). Nothing was changed: try again, or write it by hand.`; src.draw(); return; }
-    // The narrative is in the box: the medic is done here and is told so at once (the owner, 2026-12-11). The run is checked once
-    // more with its narrative for the billers, and that finishes by itself: with this window closed, on another tab of the
-    // run, with another run's window open, and, when the page was shut before it finished, the next time ESO is open on this
-    // device with the run still known (`aiFinalResume`).
-    ai.finalDue = Date.now(); ai.finalStored = stored || null; ai.finalTries = 0; ai.busy = 'final'; if (src.save) src.save(); src.draw();
-    if (src.kind === 'eso') notice('Narrative generated', 'It is in ESO\'s narrative box: read it, correct it, then press ESO\'s OK to save it. The billers\' list finishes by itself.', 6000);
-    await aiFinal(src, stored, summary);
+    // The narrative is in the box: the medic is finished (the owner, 2026-12-11: "Generate narrative, wait till it pops in,
+    // finished"). The window closes by itself. The run is checked once more with its narrative for the billers, silently: the
+    // crew does not wait for it and is not shown it; it goes to the billers only. It finishes with the window closed, on another
+    // tab of the run, and, when the page was shut before it finished, the next time ESO is open on this device with the run
+    // still known (`aiFinalResume`).
+    ai.finalDue = Date.now(); ai.finalStored = stored || null; ai.finalTries = 0; ai.busy = null; if (src.save) src.save();
+    if (src.kind === 'eso') { if (aiEso && aiEso.recordId === src.recordId && aiEsoWin) aiEsoClose(); notice('Narrative generated', 'It is in ESO\'s narrative box: read it, correct it, then press ESO\'s OK to save it.', 6000); } else src.draw();
+    aiFinal(src, stored, summary); // not waited for
   }
   // the billers' data: the run checked once more, with its narrative. Nothing here waits on the window being open.
   async function aiFinal(src, stored, summary) {
-    const ai = src.ai; ai.busy = 'final';
+    const ai = src.ai, seq = ai.finalSeq = (ai.finalSeq || 0) + 1;
     try {
       await attLoad();
       if (!summary) { summary = await src.summary(); aiGiven = { recordId: src.recordId, text: summary }; }
       const { out, entry } = await aiKnown(src, []);
       out.push({ key: 'narrative', label: AI_CHECKS.narrative, status: 'pass', reason: 'Written by the AI, in D-CHART-MS.' });
       const chk = await aiCall('check', { summary, narrative: ai.last, answers: aiAnswers(ai) }).catch(e => ({ failed: e.message }));
+      if (ai.finalSeq !== seq) return; // the narrative was generated again meanwhile: that one's check is the one that counts
       for (const c of (chk.checks || [])) if (AI_CHECKS[c.key] && ['pass', 'fix', 'na'].includes(c.status)) out.push({ key: c.key, label: AI_CHECKS[c.key], status: c.status, reason: String(c.reason || '') });
       (ai.qs || []).forEach((q, n) => { const x = ai.ans[q.id] || {}; if (!x.ack) return; const said = (x.p || []).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
         out.push({ key: 'ack' + (n + 1), label: 'Acknowledged by the crew', status: 'na', ack: true, reason: `The AI raised: ${q.issue || q.question} The crew ${said ? `answered: ${said}` : 'acknowledged it and wrote nothing.'}`.slice(0, 600) }); });
@@ -7273,14 +7277,13 @@
       ai.scores = chk.scores && typeof chk.scores === 'object' ? chk.scores : null;
       if (ai.scores) ai.scores.sendBack = aiSendBack(ai.scores);
       if (ai.scores) out.push({ key: 'scores', label: 'Scores', status: 'na', reason: String(ai.scores.overall || ''), scores: ai.scores });
-      if (chk.failed) ai.error = `The narrative is written. The AI's last check did not come back (${chk.failed}): press Check again to make the billers' list.`;
       ai.checks = out; ai.checkedAt = Date.now(); ai.entry = entry; ai.final = true;
       ai.run = src.run; // as it is now, not as it was when the PCR was first checked
       aiStoreChecks(ai, src.sent, stored); ai.storedRun = ai.run;
       if (chk.failed && (ai.finalTries || 0) < 3) ai.finalDue = ai.finalDue || Date.now(); else { delete ai.finalDue; delete ai.finalStored; delete ai.finalTries; } // one that did not come back is tried again the next time ESO is open here
-    } catch (e) { ai.error = `The narrative is written. The last check could not be done (${e.message}).`; }
+    } catch (e) { /* silent: it is the billers', and it is tried again the next time ESO is open here */ }
     aiPapersDone(src);
-    ai.busy = null; if (src.save) src.save(); src.draw();
+    if (src.save) src.save(); src.draw();
   }
   // A billers' check that did not finish (the page was shut right after the narrative was written, or the AI did not answer)
   // is done the next time ESO is open on this device with that run still known: once for each loading of the page.

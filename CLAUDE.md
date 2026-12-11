@@ -495,6 +495,15 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.18.2: the narrative pops in and the medic is finished** (the owner, 2026-12-11: "Generate
+  narrative, wait till it pops in, finished (for them) ... they don't see the biller summary after
+  either, it silently goes to billers only"). `aiGen` closes the window itself when the text is
+  in ESO's box and shows the one notice; `aiFinal` is not awaited, sets no busy state and no
+  error (a failure is tried again by `aiFinalResume`), and a stale one is dropped when the
+  narrative was generated again meanwhile (`ai.finalSeq`). In `aiPanelHtml` the check made with
+  the narrative, the scores and the possible conflicts are drawn only for the owner
+  (`isAdmin()`), who sees them by opening the window again; a crew member sees none of it. Do
+  not put the billers' list back in front of the crew.
 - **0.18.1: the medic does not wait for the billers' check** (the owner, 2026-12-11). `aiGen`
   says "Narrative generated" the moment the text is in ESO's box; the check with the narrative
   for the billers is `aiFinal`, which no longer stops when the window is not this run's
