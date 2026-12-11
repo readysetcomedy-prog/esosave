@@ -204,6 +204,7 @@
     const data = await loadAll();
     settings = data.settings;
     facilityTypes = data.all.facilityTypes || null;
+    facHosp = data.all.facHosp && typeof data.all.facHosp === 'object' ? data.all.facHosp : null;
     orgSeen = typeof data.all.orgSeen === 'string' ? data.all.orgSeen : null; // the organization last seen on this device, until ESO shows it again
     openFold = new Set(Array.isArray(data.all.folds) ? data.all.folds : []);
     wasteSent = Object.fromEntries(Object.entries(data.all.wasteSent || {}).filter(([, at]) => Date.now() - at < 7 * 86400000));
@@ -246,6 +247,7 @@
     } else if (type === 'facilities' && payload && Array.isArray(payload.items)) {
       facilities = payload;
       facilityTypes = { locationTypes: payload.locationTypes || [], destinationTypes: payload.destinationTypes || [], crew: payload.crew || [], lists: payload.lists || null };
+      if (Array.isArray(payload.designations)) { facHosp = { designations: payload.designations, departments: payload.departments || [], loc: payload.locDepartments || {}, names: Object.fromEntries(payload.items.map(x => [String(x.id).toLowerCase(), x.name])) }; await sset({ facHosp }); }
       await sset({ facilityTypes });
       if (panelOpen && (panelView === 'settings' || panelView === 'management')) renderPanel(); layoutQuick();
     } else if (type === 'event' && payload && payload.name === 'valNew') {
@@ -320,6 +322,25 @@
   let syncLastTry = 0;
   let facilities = null; // ESO's saved facilities, from its configuration bundle
   let facilityTypes = null; // ESO's location and destination type tables, kept from the last bundle seen
+  // ---- A hospital's designation and its department (the owner, 2026-12-11). They are ESO's own fields under the scene and the
+  // destination on the Incident tab, entered by hand there (CAD does not bring them). The Quick PCR asks them where the run's
+  // scene is a hospital (in Dispatched → On Scene) and where its destination is one (in Transport → Destination): the ten
+  // likeliest as bubbles, the ones picked most moving up as they are used, More for the rest; a bubble tapped again is
+  // un-picked, and one that is on the run is cleared there with the send. The answer is the choice's id (`qk.ans`); what ESO
+  // is sent is `v` (a department is "<FACILITY ID>-<department number>").
+  let facHosp = null; // { designations, departments, loc: { <facility id>: [department number | whole id] }, names }
+  const FAC_FALLBACK = { 'incident.destination.predefinedAddress.hospitalDesignationID': { r: 'DESTINATIONPREDEFINEDHOSPITALDESIGNATIONID', t: 'singleselect' }, 'incident.destination.predefinedAddress.departmentID': { r: 'DESTINATIONPREDEFINEDDEPARTMENTSID', t: 'singleselect' } }; // as ESO's own save sent them (recorded 2026-12-07); the scene's come from ESO's field list only
+  const FAC_TOP = { desig: ['Hospital (General)', 'Critical Access Hospital', 'Stroke-Primary Stroke Center (PSC)', 'Stroke-Acute Stroke Ready Hospital (ASRH)', 'Cardiac-STEMI/PCI Capable (24/7)', 'Cardiac-STEMI/PCI Capable', 'Stroke-Comprehensive Stroke Center (CSC)', 'Behavioral Health', 'Labor and Delivery', 'Pediatric Center'], dept: ['Emergency Department', 'Emergency Room', 'ER', 'ED', 'ICU', 'Intensive Care Unit', 'Med/Surg', 'Medical/Surgical', 'Cath Lab', 'Labor and Delivery', 'Radiology', 'Operating Room'] };
+  const facAddr = (side, what) => `incident.${side}.predefinedAddress.${what === 'desig' ? 'hospitalDesignationID' : 'departmentID'}`;
+  const facDef = (side, what) => { const a = facAddr(side, what), o = (catalog && catalog.own && catalog.own.places && catalog.own.places[a]) || FAC_FALLBACK[a]; return o ? { a, r: o.r, t: o.t, l: what === 'desig' ? 'SL.HOSPITALDESIGNATION' : 'SL.DEPARTMENTS', n: what === 'desig' ? 'Hospital Designation' : 'Department' } : null; };
+  const facOf = (side) => (ed && ed.quick && ed.quick.fac && ed.quick.fac[side]) || null;
+  function facEntries(side, what) {
+    const h = facHosp, p = facOf(side); if (!h || !p || !p.hosp || !p.loc) return [];
+    if (what === 'desig') return (h.designations || []).map(x => ({ id: x.id, n: x.name, v: x.id }));
+    return ((h.loc || {})[String(p.loc).toLowerCase()] || []).map(x => { const n = typeof x === 'number' ? x : Number((/-(\d+)$/.exec(String(x)) || [])[1]), d = (h.departments || []).find(y => Number(y.id) === n); return d ? { id: d.id, n: d.name, v: typeof x === 'number' ? `${String(p.loc).toUpperCase()}-${x}` : x } : null; }).filter(Boolean);
+  }
+  const facShown = (side, what) => !!facDef(side, what) && facEntries(side, what).length > 0;
+  const facTitle = (side, what) => { const p = facOf(side); return `${what === 'desig' ? 'Hospital designation' : 'Department'}${p && p.name ? `: ${p.name}` : side === 'scene' ? ' of the scene' : ' of the destination'}`; };
   let panelOpen = false;
   // a run is its crew's: listed for any login on its personnel list. A run whose crew is not
   // known yet falls back to the login that first worked it on this tablet.
@@ -4873,6 +4894,9 @@
           ['RESPONSEMODELIGHTSANDSIRENSUSE', { yes: 'Lights and Sirens', no: 'No Lights or Sirens', up: 'Initial No Lights or Sirens, Upgraded to Lights and Sirens', down: 'Initial Lights and Sirens, Downgraded to No Lights or Sirens' }[v]],
           ['RESPONSEMODEINTERSECTIONNAVIGATION', 'With Normal Light Patterns'], ['RESPONSEMODESPEED', 'Speed-Normal Traffic'], ['EMDPERFORMEDID', 'No']] },
       { id: 'firstUnit', q: 'First EMS unit on scene?', field: 'ISFIRSTUNITONSCENE' },
+      // the scene is a hospital: its designation and the department the patient is in (ESO's own, under the scene)
+      { id: 'sceneDesig', q: () => facTitle('scene', 'desig'), fac: ['scene', 'desig'], optional: true, show: () => facShown('scene', 'desig') },
+      { id: 'sceneDept', q: () => facTitle('scene', 'dept'), fac: ['scene', 'dept'], optional: true, show: () => facShown('scene', 'dept') },
       // who did what: the crew on the run, each with the roles ESO wants (the quick buttons' own roles)
       { id: 'crew', q: 'Who did what on this call?', crew: true, need: true },
     ] },
@@ -4986,6 +5010,9 @@
       { id: 'lights2', q: 'Lights and sirens to the destination?', opts: YN,
         set: (v) => [['TRANSPORTMODEID', v === 'yes' ? 'Emergent (Immediate Response)' : 'Non-Emergent'], ['TRANSPORTMODELIGHTSANDSIRENSUSE', v === 'yes' ? 'Lights and Sirens' : 'No Lights or Sirens'], ['TRANSPORTMETHODID', 'Ground-Ambulance']] },
       { id: 'dueTo', q: 'Why this destination?', field: { a: /^incident\.disposition\.transportDueToItemIDs$/i } },
+      // the destination is a hospital: its designation and the department the patient goes to (ESO's own, under the destination)
+      { id: 'destDesig', q: () => facTitle('destination', 'desig'), fac: ['destination', 'desig'], optional: true, show: () => facShown('destination', 'desig') },
+      { id: 'destDept', q: () => facTitle('destination', 'dept'), fac: ['destination', 'dept'], optional: true, show: () => facShown('destination', 'dept') },
       { id: 'position', q: 'How did the patient ride?', field: 'PATIENTPOSITIONDURINGTRANSPORTIDS' },
       // on the way: another set of vitals is expected; an assessment or a treatment only if there was one
       E('t:vital', 'vitals.vitalSigns', true), E('t:assess', 'assessments.assessmentsV2', false), E('t:treat', 'flowchartTreatments.treatments', false),
@@ -5259,6 +5286,7 @@
     if (q.zip) { const a = ed.quick.ans, z = a.zip || ''; return z.length === 5 && a.place ? `${z} ${a.place.city}, ${a.place.county} County` : ''; }
     if (q.dob) return dobDone(ed.quick.ans[q.id]);
     if (q.check || q.flag) return ed.quick.ans[q.id] ? 'Yes' : '';
+    if (q.fac) { const e = facEntries(q.fac[0], q.fac[1]).find(x => String(x.id) === String(ed.quick.ans[q.id])); return e ? String(e.n).trim() : ''; }
     if (q.pl) { const a = ed.quick.ans[q.id] || {}, list = q.pl(ed.quick.ans); return list.filter(([k]) => (a.p || []).includes(k)).map(([, t]) => kwPlain(t)).concat(a.t ? [a.t] : []).join(' '); }
     if (q.under) { const f = quickField(q.field), u = quickField(q.under), c = f && ed.fields[f.a], cu = u && ed.fields[u.a]; return c && c.v !== '' && c.v !== null && c.v !== undefined && (!u || cu) ? `${c.v}${u ? ' ' + String(nameOf(u.l, cu.v)).trim() : ''}` : ''; }
     if (q.when) { const v = ed.quick.ans[q.id]; if (v === undefined || v === null) return ''; const rows = whenRows(true), ms = whenMs(v, rows), r = v.k ? rows.find(x => x.k === v.k) : null; return ms ? hhmm(ms) : r ? `${v.m} min after ${r.from}` : ''; }
@@ -5542,6 +5570,9 @@
       if (h && h.city) out[OWN_PATIENT.city.a] = { r: OWN_PATIENT.city.r, t: 'string', v: String(h.city) };
       if (h && h.stateId != null) out[OWN_PATIENT.stateId.a] = { r: OWN_PATIENT.stateId.r, t: 'singleselect', v: h.stateId };
     }
+    for (const { ph, q } of quickAll()) { if (!q.fac || !quickShown(ph, q)) continue; const f = facDef(q.fac[0], q.fac[1]); if (!f) continue;
+      const e = facEntries(q.fac[0], q.fac[1]).find(x => String(x.id) === String(A[q.id]));
+      if (e) out[f.a] = { r: f.r, t: f.t, v: e.v }; else if ((ed.quick.known || {})[f.a]) out[f.a] = { r: f.r, t: f.t, v: null, clear: true }; }
     for (const { ph, q } of quickAll()) { const d = quickShown(ph, q) && utoDef(q), e = d && utoOf(q); if (e) out[d.a] = { r: d.r, t: d.t, v: e.id }; }
     if (shown('dob') && dobDone(A.dob)) out[OWN_PATIENT.dob.a] = { r: OWN_PATIENT.dob.r, t: OWN_PATIENT.dob.t, v: `${dobDone(A.dob)} 00:00:00` };
     const num = (id) => (/^\d+$/.test(id) ? Number(id) : id);
@@ -5670,6 +5701,17 @@
         if (x && quickShown(x.ph, x.q) && now && (moved || !qk.ans.zip) && String(qk.ans.zip || '') !== now) quickSetZip(now);
         known[o.a] = now; }
     }
+    // the scene and the destination as the run holds them (CAD or ESO put them there): a hospital is asked its designation and
+    // department, and what the run already holds for them is the answer here
+    if (models.incident) { const inc = models.incident, T = facilityTypes || facilities || {}; qk.fac = qk.fac || {};
+      for (const side of ['scene', 'destination']) {
+        const pa = (inc[side] && inc[side].predefinedAddress) || {}, ty = ((side === 'scene' ? T.locationTypes : T.destinationTypes) || []).find(x => String(x.id) === String(pa.locationTypeID)), loc = pa.predefinedLocationID != null && pa.predefinedLocationID !== '' ? String(pa.predefinedLocationID) : null;
+        qk.fac[side] = { loc, name: (loc && facHosp && facHosp.names && facHosp.names[loc.toLowerCase()]) || '', type: ty ? ty.name : '', hosp: !!(loc && ty && /hospital|freestanding er/i.test(ty.name)) };
+        for (const what of ['desig', 'dept']) { const x = quickAll().find(y => y.q.fac && y.q.fac[0] === side && y.q.fac[1] === what), d = facDef(side, what); if (!x || !d) continue;
+          const raw = pa[what === 'desig' ? 'hospitalDesignationID' : 'departmentID'], now = raw === null || raw === undefined ? '' : String(raw), moved = d.a in known ? now !== known[d.a] : false;
+          const e = now ? facEntries(side, what).find(y => String(y.v).toLowerCase() === now.toLowerCase()) : null;
+          if (moved || (qk.ans[x.q.id] === undefined && e)) { if (e) qk.ans[x.q.id] = e.id; else delete qk.ans[x.q.id]; }
+          known[d.a] = now; } } }
     quickSettle();
     // ---- the paperwork: one that went from here and has been deleted in ESO is off the form too, with what was read from it
     const cur = currentRun();
@@ -6504,6 +6546,12 @@
         html += `<div class="${cls}${q.need && !answered ? ' need' : ''}" data-q="${esc(q.id)}"${q.need && !answered ? ' title="Needed to use the AI narrative writer"' : ''}><div class="qt">${esc(qText(q))}${open ? ' <span class="muted" style="font-weight:400">(all that apply)</span>' : ''}</div>${open
           ? `<div class="qa">${list.map(chip).join('')}</div>${q.box ? `<textarea data-pltext placeholder="${esc(q.ai ? AI_NUDGE : q.box)}" style="margin-top:10px">${esc(a.t || '')}</textarea>` : ''}<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px"><button type="button" class="tb pri" data-pldone>Done</button>${q.ai && q.box ? micHtml(q) : ''}</div>`
           : `${picked.length ? `<div class="qa">${list.filter(([k]) => picked.includes(k)).map(chip).join('')}</div>` : ''}${a.t ? `<div style="margin:8px 0 0">${esc(a.t)}</div>` : ''}<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:${picked.length || a.t ? 10 : 0}px"><button type="button" class="tb sec" data-plopen>${answered ? 'Change…' : 'Choose…'}</button>${q.ai && q.box ? micHtml(q) : ''}</div>`}${q.id === 'necessity' && quickJustification() ? `<div class="muted" data-plnote style="margin-top:8px">Goes to ESO as Justification for Transfer: ${esc(quickJustification())}</div>` : ''}</div>`;
+        continue;
+      }
+      if (q.fac) {
+        const [side, what] = q.fac, f = facDef(side, what), es = facEntries(side, what), picked = es.find(x => String(x.id) === String(qk.ans[q.id])), open = !!(qk.facMore && qk.facMore[q.id]);
+        const all = [...new Set(quickRank(f, es, f.a, FAC_TOP[what]).concat(es))]; let list = open ? all : all.slice(0, 10); if (picked && !list.includes(picked)) list = list.concat([picked]);
+        html += `<div class="${cls}" data-q="${esc(q.id)}"><div class="qt">${esc(qText(q))}</div><div class="qa">${list.map(e => `<button type="button" class="bub ${picked === e ? 'on' : ''}" data-facpick="${esc(String(e.id))}">${esc(String(e.n).trim())}</button>`).join('')}${all.length > 10 ? `<button type="button" class="bub more" data-facmore>${open ? 'Fewer' : `More (${all.length - list.length})`}</button>` : ''}</div></div>`;
         continue;
       }
       if (q.field) {
@@ -7602,7 +7650,7 @@
     if (!ed || !ed.quick) return Promise.resolve();
     const qk = ed.quick;
     const items = ed.items.map(it => { const { _open, _cat, ...rest } = it; return rest; });
-    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], gone: qk.gone || [], multi: qk.multi || {}, known: qk.known || {}, attGone: qk.attGone || [], ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
+    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], gone: qk.gone || [], multi: qk.multi || {}, known: qk.known || {}, fac: qk.fac || {}, attGone: qk.attGone || [], ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
   }
   // a new entry under the open tab, its window opened
   const VITAL_READ = /^(bloodPressure\.(bloodPressureSystolic|bloodPressureDiastolic|shockIndex)|pulse\.pulseRate|respiration\.respirationRate|etCO2SPO2CO\.(spO2|etCO2\w*|co|coDecimal)|glucoseAndTemp\.(glucose|temperature[FC])|revisedTraumaScore\.\w+)$/;
@@ -7735,6 +7783,11 @@
     W.querySelectorAll('[data-qtext]').forEach(t => t.addEventListener('change', () => { quickAnswer(qOf(t), t.value.trim()); }));
     // the patient: a name typed, the date of birth tapped in part by part, the weight's unit, the height
     W.querySelectorAll('[data-qline]').forEach(t => t.addEventListener('change', () => { quickAnswer(qOf(t), t.value.trim()); }));
+    W.querySelectorAll('[data-facpick]').forEach(b => b.addEventListener('click', () => { const qid = b.closest('[data-q]').dataset.q, x = quickAll().find(y => y.q.id === qid); if (!x || !x.q.fac) return; const id = b.dataset.facpick;
+      if (String(qk.ans[qid]) === id) quickAnswer(x.q, undefined); // tapped again: un-picked (and cleared on the run with the send, when it is there)
+      else { quickAnswer(x.q, /^\d+$/.test(id) ? Number(id) : id); quickPicked(facDef(x.q.fac[0], x.q.fac[1]), id, facAddr(x.q.fac[0], x.q.fac[1])); }
+      renderEditor(); }));
+    W.querySelectorAll('[data-facmore]').forEach(b => b.addEventListener('click', () => { const qid = b.closest('[data-q]').dataset.q; qk.facMore = qk.facMore || {}; qk.facMore[qid] = !qk.facMore[qid]; renderEditor(); }));
     W.querySelectorAll('[data-scenecopy]').forEach(b => b.addEventListener('click', () => quickSceneCopy()));
     W.querySelectorAll('[data-scenepick]').forEach(b => b.addEventListener('click', () => quickSceneCopy(Number(b.dataset.scenepick))));
     if (qk.attView) quickAttWire(W);
@@ -8032,7 +8085,7 @@
       fields: onlyOffered({ fields: d.fields || {} }).fields, items: Array.isArray(d.items) ? d.items : [] };
     ed.quick.test = d.test || null; ed.quick.testReport = d.testReport || null; ed.quick.fsExtra = Array.isArray(d.fsExtra) ? d.fsExtra : [];
     ed.quick.gone = Array.isArray(d.gone) ? d.gone : []; ed.quick.multi = d.multi && typeof d.multi === 'object' ? d.multi : {};
-    ed.quick.known = d.known && typeof d.known === 'object' ? d.known : {}; ed.quick.attGone = Array.isArray(d.attGone) ? d.attGone : [];
+    ed.quick.known = d.known && typeof d.known === 'object' ? d.known : {}; ed.quick.fac = d.fac && typeof d.fac === 'object' ? d.fac : {}; ed.quick.attGone = Array.isArray(d.attGone) ? d.attGone : [];
     await attLoad();
     // what this browser knows of the run (what was done in ESO and what went from here) is taken into the form; a slip in
     // that must never keep the form from opening

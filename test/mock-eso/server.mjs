@@ -242,6 +242,11 @@ export function createMockEso() {
     'incident.response.incidentNumber': F('INCIDENTNUMBER', 'string', 'Incident Number'),
     'incident.response.unitId': F('UNITID', 'singleselect', 'Unit', 'UDL.UNIT'),
     'incident.response.runTypeId': F('RUNTYPEID', 'singleselect', 'Run Type', 'SL.RUNTYPE'),
+    // a hospital's designation and department, under the scene and under the destination (the call's own: never in a template)
+    'incident.scene.predefinedAddress.hospitalDesignationID': F('DISPATCHPREDEFINEDHOSPITALDESIGNATIONID', 'singleselect', 'Hospital Designation', 'SL.HOSPITALDESIGNATION'),
+    'incident.scene.predefinedAddress.departmentID': F('DISPATCHPREDEFINEDDEPARTMENTSID', 'singleselect', 'Department', 'UDL.PREDEFINEDLOCATION_DEPARTMENT'),
+    'incident.destination.predefinedAddress.hospitalDesignationID': F('DESTINATIONPREDEFINEDHOSPITALDESIGNATIONID', 'singleselect', 'Hospital Designation', 'SL.HOSPITALDESIGNATION'),
+    'incident.destination.predefinedAddress.departmentID': F('DESTINATIONPREDEFINEDDEPARTMENTSID', 'singleselect', 'Department', 'UDL.PREDEFINEDLOCATION_DEPARTMENT'),
     'incident.response.priorityId': F('PRIORITYID', 'singleselect', 'Priority', 'SL.RESPONSEPRIORITY'),
     'incident.response.unitCapabilityID': F('UNITCAPABILITYID', 'singleselect', 'Unit Capability', 'SL.RESPONSEPRIORITY'), // ESO sets it from the unit; never offered
     'incident.response.mutualAidID': F('MUTUALAIDID', 'singleselect', 'Mutual Aid', 'SL.MUTUALAID'),
@@ -726,6 +731,11 @@ export function createMockEso() {
             { itemId: 'person-j', firstName: 'JANE', lastName: 'SMITH', credentials: [{ credentialName: 'EMT-Basic', personCredentialID: 'cred-bj', credentialId: 'd4874fd4' }] },
             { itemId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0', firstName: 'MICHAEL', lastName: 'GASTON', credentials: [{ credentialName: 'EMT-Basic', personCredentialID: 'cred-bg', credentialId: 'd4874fd4' }] },
           ] },
+          // a hospital's designation and department, as real ESO keeps them: the designations, the departments, and each
+          // saved facility's own departments filed as "<FACILITY ID>-<department number>"
+          'SL.HOSPITALDESIGNATION': { values: [[9530, 'Behavioral Health'], [9531, 'Burn Center'], [9532, 'Cancer Center'], [9533, 'Stroke-Primary Stroke Center (PSC)'], [9534, 'Cardiac-STEMI/PCI Capable (24/7)'], [9535, 'Critical Access Hospital'], [9536, 'Hospital (General)'], [9537, 'Labor and Delivery'], [9538, 'Neonatal Center'], [9539, 'Pediatric Center'], [9540, 'Rehab Center'], [9541, 'Stroke-Acute Stroke Ready Hospital (ASRH)'], [9542, 'Stroke-Comprehensive Stroke Center (CSC)']].map(([itemId, itemName]) => ({ itemId, itemName })) },
+          'SL.DEPARTMENTS': { values: [[11796, 'Emergency Department'], [11797, 'ICU'], [11798, 'Med/Surg'], [11799, 'Cath Lab']].map(([itemId, itemName]) => ({ itemId, itemName })) },
+          'UDL.PREDEFINEDLOCATION_DEPARTMENT': { values: [['LOC-ANDERSON', [11796, 11797, 11798]], ['LOC-STJOHNS', [11796, 11799]]].flatMap(([loc, ds]) => ds.map(d => ({ itemId: `${loc}-${d}`, itemName: String(d) }))) },
           'SL.LOCATIONTYPE': { values: [{ itemId: 6535, itemName: 'Home/Residence' }, { itemId: 6540, itemName: 'Hospital' }, { itemId: 6542, itemName: 'Nursing home' }, { itemId: 6545, itemName: 'Rehabilitation Center' }, { itemId: 6556, itemName: 'Other Specified Place' }] },
           'SL.DESTINATIONTYPE': { values: [{ itemId: 6575, itemName: 'Hospital', parentItemId: 6540 }, { itemId: 6577, itemName: 'Nursing Home', parentItemId: 6542 }, { itemId: 6580, itemName: 'Rehabilitation Center', parentItemId: 6545 }, { itemId: 6582, itemName: 'Home', parentItemId: 6535 }, { itemId: 6588, itemName: 'Other (Not Listed)', parentItemId: 6556 }] },
           // what a facesheet fill needs, as ESO lists them

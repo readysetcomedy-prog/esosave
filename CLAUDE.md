@@ -495,6 +495,25 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.18.7: a hospital's designation and department, on the Quick PCR** (the owner, 2026-12-11).
+  They are ESO's own fields under the scene and the destination on the Incident tab
+  (`incident.<scene|destination>.predefinedAddress.hospitalDesignationID` and `.departmentID`),
+  entered by hand in ESO: of 59 recorded runs one had them, and that save was ESO's own, not a
+  CAD import. From ESO's setup (`learnBundle`): `SL.HOSPITALDESIGNATION`, `SL.DEPARTMENTS`, and
+  `UDL.PREDEFINEDLOCATION_DEPARTMENT`, where a facility's department is filed as
+  `<FACILITY ID IN CAPITALS>-<department number>` (seen in ESO's own save: that string is what
+  `departmentID` is sent as; the designation is sent as its number). Kept on the card side as
+  `facHosp` (stored). The fields' own names come from ESO's field list (`catalog.own.places`);
+  the destination's are also known from the recorded save (`FAC_FALLBACK`); the scene's were
+  never seen saved, so without the field list the scene is not asked. Questions `sceneDesig`,
+  `sceneDept` (Dispatched → On Scene) and `destDesig`, `destDept` (Transport → Destination),
+  kind `q.fac = [side, what]`, shown when the run's scene or destination is a saved facility
+  whose location type is Hospital or Freestanding ER (`qk.fac`, read from the run in
+  `quickTakeRun`). Ten bubbles by the shared ranking (`quickRank`, seeds `FAC_TOP`, use counted
+  with `quickPicked`), More for the rest. The answer is the choice's id in `qk.ans`; a bubble
+  tapped again is un-picked; it goes with the call's own fields (`quickOwnFields`), and one
+  un-picked while the run holds a value goes as `{ clear: true }`: `templateOps` sends ESO's own
+  EDIT with null. Optional: never red. NOT tried on real ESO.
 - **0.18.6: off for everyone is off for the owner too, with nothing ticked for him** (the owner,
   2026-12-11, with a picture: Quick PCR "Off for everyone, 0 of 101 have it" and the Quick PCR
   button still on his page: "the entire point here is that I need to make sure off for everyone

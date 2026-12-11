@@ -3594,6 +3594,72 @@ test('Quick PCR and the run say the same: an entry that went to ESO can still be
   assert.deepEqual((await draft()).items.filter(x => x.kind === 'vital').map(x => x.fields['pulse.pulseRate'].v), ['77'], 'the vital deleted in ESO is off the form');
 });
 
+test('Quick PCR: a hospital\'s designation and department are asked where the scene is a hospital and where the destination is one: the likeliest as bubbles, More for the rest, a bubble tapped again un-picked; they go to ESO\'s own fields, and one un-picked that is on the run is cleared there', async () => {
+  await featuresOn();
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+  const id = await freshRun();
+  await featuresReached();
+  await waitFor(async () => !!(await T.storage()).catalog && !!(await T.storage()).facHosp, { label: 'ESO\'s setup, with its hospitals' });
+  const draft = async () => (await T.storage())['qpcr:' + id];
+  const tree = async () => (await T.record(id)).tree;
+  const noVeil = () => waitFor(() => shEval(() => !document.getElementById('esosave-host').shadowRoot.querySelector('.veil')), { label: 'nothing over the page', timeout: 20000 });
+  const openForm = async () => { await noVeil(); await openRunCard(id); await runClick(id, 'quick'); await waitFor(() => twHas('.qhead [data-qact=feed]'), { label: 'the form' }); };
+  const bubs = (q) => shEval((qid) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll(`.tplwin .qq[data-q="${qid}"] .bub`)).map(b => (b.classList.contains('on') ? '*' : '') + b.textContent.trim()), q);
+  const tap = (q, label) => shEval(([qid, l]) => { const b = Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll(`.tplwin .qq[data-q="${qid}"] .bub`)).find(x => x.textContent.trim() === l); if (!b) throw new Error(`no bubble ${qid} ${l}`); b.click(); }, [q, label]);
+  const send = async () => { await twClick('.tophead [data-qact=send]'); await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox')), { label: 'asked' }); await askChoose('Yes, send it'); };
+  // ---- a scene that is not a hospital: nothing is asked
+  await openForm();
+  assert.ok(!(await twHas('.qq[data-q="sceneDesig"]')) && !(await twHas('.qq[data-q="destDept"]')), 'no hospital on the run: not asked');
+  await twClick('.tophead [data-qact=close]');
+  // ---- the run's scene is a hospital and its destination another (as CAD or ESO puts them there)
+  await app(() => { const A = window.app;
+    A.edit('incident', 'incident.scene.predefinedAddress.locationTypeID', 6540, 'singleselect'); A.edit('incident', 'incident.scene.predefinedAddress.predefinedLocationID', 'loc-anderson', 'singleselect');
+    A.edit('incident', 'incident.destination.predefinedAddress.locationTypeID', 6575, 'singleselect'); A.edit('incident', 'incident.destination.predefinedAddress.predefinedLocationID', 'loc-stjohns', 'singleselect');
+    return A.flush(); });
+  await waitFor(async () => (await tree()).incident?.destination?.predefinedAddress?.predefinedLocationID === 'loc-stjohns', { label: 'on the run' });
+  await sleep(600);
+  await openForm();
+  await waitFor(() => twHas('.qq[data-q="sceneDesig"]'), { label: 'asked of the scene' });
+  assert.equal(await tw('.qq[data-q="sceneDesig"] .qt'), 'Hospital designation: Anderson Hospital');
+  assert.equal(await tw('.qq[data-q="sceneDept"] .qt'), 'Department: Anderson Hospital');
+  assert.equal(await tw('.qq[data-q="destDesig"] .qt'), "Hospital designation: HSHS St. John's");
+  // the likeliest first, ten of them, More for the rest
+  { const b = await bubs('sceneDesig');
+    assert.deepEqual(b.slice(0, 3), ['Hospital (General)', 'Critical Access Hospital', 'Stroke-Primary Stroke Center (PSC)'], 'the likeliest lead');
+    assert.equal(b.length, 11, 'ten, and More'); assert.equal(b[10], 'More (3)');
+    await tap('sceneDesig', 'More (3)');
+    await waitFor(async () => (await bubs('sceneDesig')).length === 14 && (await bubs('sceneDesig'))[13] === 'Fewer', { label: 'all thirteen' });
+    await tap('sceneDesig', 'Fewer'); }
+  // a facility's own departments, by name
+  assert.deepEqual(await bubs('sceneDept'), ['Emergency Department', 'ICU', 'Med/Surg'], 'the departments ESO lists for that hospital');
+  assert.deepEqual(await bubs('destDept'), ['Emergency Department', 'Cath Lab']);
+  // picked, un-picked by a second tap, picked again
+  await tap('sceneDesig', 'Critical Access Hospital');
+  await waitFor(async () => (await bubs('sceneDesig')).includes('*Critical Access Hospital'), { label: 'picked' });
+  await tap('sceneDesig', 'Critical Access Hospital');
+  await waitFor(async () => !(await bubs('sceneDesig')).some(x => x.startsWith('*')), { label: 'tapped again: un-picked' });
+  await tap('sceneDesig', 'Critical Access Hospital'); await tap('sceneDept', 'ICU');
+  await tap('destDesig', 'Stroke-Primary Stroke Center (PSC)'); await tap('destDept', 'Emergency Department');
+  await waitFor(async () => (await draft())?.ans?.destDept === 11796, { label: 'answered' });
+  await send();
+  await waitFor(async () => { const t = await tree(), s = t.incident.scene.predefinedAddress, d = t.incident.destination.predefinedAddress; return JSON.stringify([s.hospitalDesignationID, s.departmentID, d.hospitalDesignationID, d.departmentID]) === JSON.stringify([9535, 'LOC-ANDERSON-11797', 9533, 'LOC-STJOHNS-11796']); }, { label: 'in ESO\'s own fields: the designation by its id, the department as the facility\'s own', timeout: 30000 });
+  // ---- on the form again: what the run holds is the answer; changed in ESO, it is the answer here; un-picked here, cleared there
+  await noVeil();
+  await app(() => { window.app.edit('incident', 'incident.destination.predefinedAddress.departmentID', 'LOC-STJOHNS-11799', 'singleselect'); return window.app.flush(); });
+  await waitFor(async () => (await tree()).incident.destination.predefinedAddress.departmentID === 'LOC-STJOHNS-11799', { label: 'changed in ESO' });
+  await sleep(600);
+  await openForm();
+  await waitFor(async () => (await bubs('destDept')).includes('*Cath Lab'), { label: 'the department picked in ESO is the answer here' });
+  assert.ok((await bubs('sceneDept')).includes('*ICU'));
+  await tap('sceneDept', 'ICU');
+  await waitFor(async () => !(await bubs('sceneDept')).some(x => x.startsWith('*')), { label: 'un-picked on the form' });
+  await send();
+  await waitFor(async () => { const s = (await tree()).incident.scene.predefinedAddress; return (s.departmentID ?? null) === null && s.hospitalDesignationID === 9535; }, { label: 'cleared on the run; the designation stays', timeout: 30000 });
+  await noVeil();
+  await openForm();
+  assert.ok(!(await bubs('sceneDept')).some(x => x.startsWith('*')), 'it does not come back: the first thing picked can be undone');
+});
+
 test('Quick PCR: the camera is in the form. A page is photographed, straightened, kept on the tablet and goes onto the run with Send to ESO; a facesheet is read onto the form; the scene address copies onto the patient\'s; ESO\'s own Attachments dialog is left alone', async () => {
   await fetch(T.base + '/__db_tpl_reset', { method: 'POST' });
   await featuresOn();

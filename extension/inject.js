@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.18.6';
+  const VERSION = '0.18.7';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -897,6 +897,13 @@
       items: vals('UDL.LOCATIONS').filter(x => x && x.itemId && x.itemName).map(x => ({ id: x.itemId, name: x.itemName, typeId: x.locationTypeId || null, city: x.city || null })),
       locationTypes: vals('SL.LOCATIONTYPE').map(x => ({ id: x.itemId, name: x.itemName })),
       destinationTypes: vals('SL.DESTINATIONTYPE').map(x => ({ id: x.itemId, name: x.itemName, locationTypeId: x.parentItemId || null })),
+      // A hospital's designation and department (the Incident tab's own, under the scene and the destination; the owner, 2026-12-11):
+      // ESO's list of designations, its list of departments, and which departments each saved facility has. A facility's
+      // department is filed as "<FACILITY ID>-<department number>" (seen in ESO's own save, 2026-12-07): kept as the number
+      // where that holds, as the whole id where it does not.
+      designations: vals('SL.HOSPITALDESIGNATION').filter(x => x && x.itemId != null && x.itemName).map(x => ({ id: x.itemId, name: x.itemName })),
+      departments: vals('SL.DEPARTMENTS').filter(x => x && x.itemId != null && x.itemName).map(x => ({ id: x.itemId, name: x.itemName })),
+      locDepartments: (() => { const out = {}; for (const x of vals('UDL.PREDEFINEDLOCATION_DEPARTMENT')) { const raw = String((x && x.itemId) || ''), m = /^(.+)-(\d+)$/.exec(raw); if (!m) continue; const k = m[1].toLowerCase(); (out[k] = out[k] || []).push(raw === `${m[1].toUpperCase()}-${m[2]}` ? Number(m[2]) : raw); } return out; })(),
       // the agency's people and their credentials (a run's crew entry names one by personCredentialID)
       crew: vals('UDL.CREW').filter(x => x && x.itemId).map(x => ({ id: x.itemId, name: `${x.lastName || ''}, ${x.firstName || ''}`.replace(/^, |, $/g, '').trim(), creds: (Array.isArray(x.credentials) ? x.credentials : []).map(c => ({ id: c.personCredentialID || c.credentialId || null, name: c.credentialName || '' })) })),
       // the lists a facesheet fill needs on the Patient and Billing pages
@@ -970,7 +977,7 @@
     const fc = j && j.fieldConfigs, lists = j && j.lists;
     if (!fc || typeof fc !== 'object') return;
     const version = String(j.bundleVersion || j.configVersion || '');
-    if (S.catalog && S.catalog.version === version) return;
+    if (S.catalog && S.catalog.version === version && S.catalog.own && S.catalog.own.places) return;
     const roots = Object.keys(CATALOG_ITEMS);
     const fields = [], need = new Set();
     for (const [a, c] of Object.entries(fc)) {
@@ -1014,12 +1021,13 @@
     // the assessment sections' names, for the assessment item
     // the call's own fields a template never carries but the Quick PCR writes for the open run: each call time (ESO keeps the clock
     // time and its day apart) and a crew member's roles, by ESO's own names for them
-    const callOwn = { times: {}, roles: null, uto: {} };
+    const callOwn = { times: {}, roles: null, uto: {}, places: {} };
     const UTO_OWN = /^patient\.(demographics\.patient(FirstName|LastName)PertinentNegativeId|contact\.patientAddressPertinentNegativeId)$/;
     for (const [a, c] of Object.entries(fc)) {
       if (!c || !c.fieldRef || !c.dataType) continue;
       const m = /^incident\.incidentTimes\.(\w+(?:Time|Date))$/.exec(a); if (m) callOwn.times[m[1]] = { a, r: c.fieldRef, t: c.dataType };
       if (a === 'incident.crew.roleIds') callOwn.roles = { r: c.fieldRef, t: c.dataType };
+      if (/^incident\.(scene|destination)\.predefinedAddress\.(hospitalDesignationID|departmentID)$/.test(a)) callOwn.places[a] = { r: c.fieldRef, t: c.dataType };
       if (UTO_OWN.test(a)) {
         callOwn.uto[c.fieldRef] = { a, r: c.fieldRef, t: c.dataType, l: c.listRef || null };
         const l = c.listRef && lists[c.listRef]; if (l && Array.isArray(l.values) && !out[c.listRef]) out[c.listRef] = l.values.filter(x => x && x.itemId != null).map(x => ({ id: x.itemId, n: x.itemName || String(x.itemId) }));
@@ -1889,6 +1897,7 @@
     const fit = (a, v) => { const n = typeof v === 'string' ? maxLen.get(a) : 0; if (!n || v.length <= n) return v; const cut = v.slice(0, n), sp = cut.lastIndexOf(' '); return (sp > n * 0.6 ? cut.slice(0, sp) : cut).trim(); };
     for (const [a, f] of Object.entries(body.fields || {})) {
       if (!f || !f.r) continue;
+      if (f.clear === true) { push({ verb: 'EDIT', address: a, fieldRef: f.r, value: null, dataType: f.t }); continue; } // a choice un-picked that is on the run: cleared as ESO's own screen clears it
       if (f.t === 'multiselect') {
         // choices to take off the run first (a crew member's role un-picked in the Quick PCR), then the ones to add
         for (const v of (Array.isArray(f.del) ? f.del : [])) if (v !== null && v !== '') push({ verb: 'DELETE', address: `${a}.['${v}']`, fieldRef: f.r, value: null, dataType: 'multiselect' });
