@@ -2667,6 +2667,14 @@ const twHas = (sel) => shEval((s) => !!document.getElementById('esosave-host').s
 const askChoose = (label) => shEval((l) => { const b = Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.askbox button')).find(x => x.textContent.trim() === l); if (!b) throw new Error('no button ' + l); b.click(); }, label);
 
 // Quick PCR and Make a Template are off for the crews until the owner turns them on: for the tests that use them, the agency has
+// The owner has a feature like anyone: when it is on for everyone or his own name is ticked (0.18.6). A test in which the owner
+// uses the new features names him first, as he would under Management.
+const ownerNamed = async () => {
+  const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+  const F = (row.settings || {}).features || {}, people = { ...(F.people || {}) };
+  for (const k of ['quickPcr', 'runTemplates', 'ai', 'aiPaper']) people[k] = { ...(people[k] || {}), 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0': { on: true, name: 'GASTON, MICHAEL' } };
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...(row.settings || {}), features: { ...F, people } } }) });
+};
 const featuresOn = async () => {
   const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
   await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, features: { quickPcr: true, runTemplates: true } } }) });
@@ -4224,7 +4232,7 @@ test('only for this organization: with the requirement on (Management, the owner
   }
 });
 
-test('new features are off for the crews until the owner turns them on under Management; the owner has them meanwhile', async () => {
+test('new features are off for everyone until the owner turns them on under Management; off for everyone is off for the owner too, until he ticks his own name', async () => {
   const dbRow = async () => (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
   const row0 = await dbRow(); const { features, ...rest } = row0.settings || {};
   await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...rest, features: { quickPcr: false, runTemplates: false } } }) });
@@ -4241,7 +4249,22 @@ test('new features are off for the crews until the owner turns them on under Man
   id = await freshRun();
   await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'owner on the card' });
   await card(id);
-  await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR' && (await runBtn(id, 'mktpl')) === 'Make a Template', { label: 'the owner has both while they are off' });
+  // off for everyone is off for the owner too (the owner, 2026-12-11: "I need to make sure off for everyone is actually working.
+  // I can't do that if I can still see it"): neither button, and no name ticked for him
+  await waitFor(async () => { const f = ((await T.storage()).settings || {}).features; return !!f && f.quickPcr !== true; }, { label: 'the switches reached the owner\'s tablet' });
+  await sleep(600);
+  assert.deepEqual([await runBtn(id, 'quick'), await runBtn(id, 'mktpl')], [null, null], 'off for everyone: not the owner\'s either');
+  assert.equal((await dbRow()).settings.features.people, undefined, 'and nothing was ticked for him');
+  // he ticks his own name in each, under Management, and has them
+  { const ME = 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0';
+    await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-act=management]').click());
+    await waitFor(() => shEval(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-fk=quickPcr] [data-featall]')), { label: 'the switches' });
+    assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-fk=quickPcr] [data-featsum]').textContent), 'No one has it.');
+    for (const k of ['quickPcr', 'runTemplates']) {
+      await shEval(([f, me]) => document.getElementById('esosave-host').shadowRoot.querySelector(`.mgmt [data-fk=${f}] [data-featp="${me}"]`).click(), [k, ME]);
+      await waitFor(async () => ((((await dbRow()).settings.features || {}).people || {})[k] || {})[ME]?.on === true, { label: 'the owner, ticked by his own hand: ' + k }); }
+    await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-act=runs]').click()); }
+  await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR' && (await runBtn(id, 'mktpl')) === 'Make a Template', { label: 'the owner has both, by name' });
   // the owner's own tool: a test call answers the whole form for a kind of call; after the send, what ESO refused and still wants
   await runClick(id, 'quick');
   await waitFor(() => twHas('[data-qact=test]'), { label: 'the form, with Test call for the owner' });
@@ -4297,8 +4320,8 @@ test('new features are off for the crews until the owner turns them on under Man
   const asOwner = async () => { await T.control({ userName: 'GASTON, MICHAEL', userId: OWNER }); id = await freshRun(); await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'owner on the card' }); await card(id); };
   const medicSees = (want) => waitFor(async () => { const f = ((await T.storage()).settings || {}).features || {}; return JSON.stringify([f.quickPcr === true, f.people?.quickPcr?.['person-1']?.on ?? null]) === JSON.stringify(want); }, { label: 'it reached the tablet: ' + JSON.stringify(want) });
   await asOwner(); await mgmt();
-  // the owner had it by being the owner; that is by name now, like anyone's: put in the list once, so nothing went away
-  await waitFor(async () => (await dbRow()).settings.features?.v === 2 && (await named(OWNER))?.on === true, { label: 'the owner, named once in what is off for everyone' });
+  // the owner ticked his own name above: he is in the list like anyone else
+  assert.equal((await named(OWNER))?.on, true);
   await waitFor(async () => JSON.stringify(await person(OWNER)) === JSON.stringify([true, 'on by name', true]), { label: 'the owner in the list, ticked, as "you"' });
   assert.equal(await now(), '✓ Off for everyone', 'the tick is how it stands');
   assert.deepEqual(await person('person-1'), [false, '', false], 'the medic: not ticked');
@@ -4354,6 +4377,7 @@ test('new features are off for the crews until the owner turns them on under Man
 });
 
 test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative beside its OK once the report is finished; first the notes of each part of the call (red until filled or Nothing of Note, spoken or typed), then Check PCR, then the cards to answer, then Generate narrative into ESO\'s box and the billers\' list; nothing that names the patient goes to the AI', async () => {
+  await ownerNamed();
   await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0', aiCalls: [], aiDown: false, aiQuestions: null, aiFixes: null, valExtra: null });
   const table = (name) => fetch(`${T.base}/__db/${name}`, { headers: { apikey: 'test-anon' } }).then(r => r.json());
   const seed = (name, rows) => fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table: name, rows }) });
@@ -4588,6 +4612,7 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
 });
 
 test('the AI narrative on a transport: a box of its own for where the patient was left and how (one place, one thing the patient was left on, how the patient was moved over), with no Nothing of Note; it goes to the AI with the notes', async () => {
+  await ownerNamed();
   await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0', aiCalls: [], aiDown: false, aiQuestions: null, aiFixes: null, valExtra: null });
   const calls = () => fetch(T.base + '/__fn_ai').then(r => r.json());
   const id = await freshRun();
@@ -4640,6 +4665,7 @@ test('the AI narrative on a transport: a box of its own for where the patient wa
 });
 
 test('Quick PCR, the AI reads the paperwork as soon as it is attached and puts it on the form: a PCS gives the reasons for the ambulance (ESO\'s Justification for Transfer, held until the call is a transfer) and what is wrong with it, a facesheet the patient, a monitor printout its vitals at their printed times; each says what it put in and what it could not', async () => {
+  await ownerNamed();
   await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0', aiCalls: [], pcsCalls: [], pcsRead: null, aiDown: false, aiRead: null });
   const calls = () => fetch(T.base + '/__fn_ai').then(r => r.json());
   const id = await freshRun();

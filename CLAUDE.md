@@ -495,6 +495,18 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.18.6: off for everyone is off for the owner too, with nothing ticked for him** (the owner,
+  2026-12-11, with a picture: Quick PCR "Off for everyone, 0 of 101 have it" and the Quick PCR
+  button still on his page: "the entire point here is that I need to make sure off for everyone
+  is actually working. I can't do that if I can still see it"). 0.18.5 had kept "the owner has
+  everything" until a one-time step named him in each list; that step ran only where the
+  agency's settings were read after the person's id was known, which on his device was never
+  (`userId` comes with the first status, after `syncAgency` at start), so the old rule stayed.
+  Both are gone: `featureOn` is the person's own entry, else on for everyone, else a manager's
+  "Try new features". No fallback for the owner, no `featuresMove`, no `features.v`. **Do not
+  give the owner a feature by being the owner again, in any form, and do not tick anything for
+  him: Management must show exactly who has it.** In the tests the owner is named first
+  (`ownerNamed`) where he uses a feature.
 - **0.18.5: who has a feature is a checklist, and the owner has nothing by being the owner** (the
   owner, 2026-12-11: the old switches were "very confusing": a button that said Off, a dropdown
   with "On for them / Off for them", names that "just sit in there"; he pointed at the website's
@@ -508,9 +520,8 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   for this organization" (`[data-orgset]`: Not required / Required, with "Now: …").
   `featureOn` no longer gives the owner everything: he is in the list like anyone ("if I turn it
   off for everyone and I have not turned it on for myself the default isn't that it's still on
-  for me"). `featuresMove` runs once on the owner's device (`features.v = 2`) and names him in
-  each feature that was off for everyone, so nothing he had went away; until it has run the
-  owner still has everything. **A control here shows how it stands, never what a press would
+  for me"). (0.18.5 still named him once and kept the old rule until then: wrong, see 0.18.6.)
+  **A control here shows how it stands, never what a press would
   do. Do not bring back a single button whose label is ambiguous between the two.**
 - **0.18.4: only for this organization** (the owner, 2026-12-11). ESO loads the agency's setup
   from `/ehr/api/configurationBundle/{id}/{version}/root`; the `{id}` was the same in every

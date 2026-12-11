@@ -127,18 +127,16 @@
   const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs'], ['ai', 'AI check and narrative', 'Check PCR before Narrative and Generate narrative (D-CHART-MS), in the Quick PCR and in ESO\'s own narrative box; the check list goes to the billers'], ['aiPaper', 'AI paperwork', 'in the Quick PCR: a facesheet, PCS or monitor printout is read as soon as it is attached and put on the form, with the tip that explains it (each paper read costs money; with this off, papers are only read when a narrative is being made)']];
   // Who has a feature (the owner, 2026-12-11, after the website's own access list): it is off for everyone or on for everyone,
   // and a person named in its list is the exception (`features.people[<feature>][<person id>] = { on, name }`): on for them
-  // while it is off for everyone, off for them while it is on. The owner is in the list like anyone else and has nothing by
-  // being the owner ("if I turn it off for everyone and I have not turned it on for myself the default isn't that it's still
-  // on for me"). A manager given "Try new features" has what is off for everyone, unless taken off by name. `features.v` is 2
-  // once the owner's device has put the owner in the lists of what was off for everyone (`featuresMove`), so nothing he had
-  // went away with this change; until then the owner still has everything.
+  // while it is off for everyone, off for them while it is on. THE OWNER HAS NOTHING BY BEING THE OWNER: off for everyone is
+  // off for him too until he ticks his own name ("the entire point here is that I need to make sure off for everyone is
+  // actually working. I can't do that if I can still see it"). Nothing is ticked for him automatically either: what Management
+  // shows is exactly who has it. A manager given "Try new features" has what is off for everyone, unless taken off by name.
   const previewer = (id) => { const m = managers()[id]; return !!(m && m.perms && m.perms.preview); };
   const featureBase = (F, k, id) => F[k] === true || previewer(id);
   const featureOn = (k) => {
     const F = settings.features && typeof settings.features === 'object' ? settings.features : {};
     const mine = userId && F.people && F.people[k] ? F.people[k][userId] : null;
     if (mine && typeof mine.on === 'boolean') return mine.on;
-    if (F.v !== 2 && isAdmin()) return true;
     return featureBase(F, k, userId);
   };
   // New Record is the one grant the owner does not hold by being the owner: it is off for them too
@@ -1191,18 +1189,6 @@
       syncedUser = who; syncDirty = false;
     } catch (e) { syncDirty = true; }
   }
-  // Once, on the owner's own device: the owner had every feature by being the owner; from now it is by name like anyone's. So
-  // nothing he had goes away, he is put in the list of each feature that is off for everyone (and can untick himself there).
-  let featuresMoving = false;
-  async function featuresMove() {
-    const F = settings.features && typeof settings.features === 'object' ? settings.features : {};
-    if (featuresMoving || F.v === 2 || !isAdmin() || !userId) return;
-    featuresMoving = true;
-    try { const people = { ...(F.people || {}) };
-      for (const [k] of FEATURES) if (F[k] !== true && !(people[k] && people[k][userId])) people[k] = { ...(people[k] || {}), [userId]: { on: true, name: user || userId } };
-      settings.features = { ...F, v: 2, people }; await saveAgency(['features']); if (panelOpen) renderPanel();
-    } catch (e) { /* tried again at the next loading */ } finally { featuresMoving = false; }
-  }
   // the page side is told whether this ESO is another organization's, whenever that changes; the card follows
   function orgSync() { const b = orgBlocked(); if (b === orgSent) return; orgSent = b; toPage('orgBlock', { blocked: b }); try { renderBar(); if (panelOpen) renderPanel(); layoutQuick(); } catch (e) { /* not drawn yet */ } }
   // the agency row: locked settings for every tablet, read at start and with each login
@@ -1214,7 +1200,6 @@
       settings.locks = locksIn(src); settings.managers = src.managers && typeof src.managers === 'object' ? src.managers : {};
       Object.assign(settings, lockedSettings(src));
       if (!('org' in src)) delete settings.org; // the requirement is whatever the row says
-      featuresMove();
       await sset({ settings }); toPage('settings', settings); orgSync(); renderTimes(); layoutQuick();
       if (panelOpen) { if (can('approveTemplates') || can('deleteTemplates')) mgmtLoad(); renderPanel(); }
     } catch (e) { /* no signal: the tablet's copy stands */ }
@@ -1300,7 +1285,7 @@
       // with the tick is how it stands for everyone, and a ticked person has it. A tag says when a person is an exception.
       const seg = (attr, on, offLabel, onLabel, extra) => `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0"><button class="a ${on ? 'sec' : ''}" ${attr}="off" data-now="${on ? '' : '1'}">${on ? '' : '✓ '}${offLabel}</button><button class="a ${on ? '' : 'sec'}" ${attr}="on" data-now="${on ? '1' : ''}" ${extra || ''}>${on ? '✓ ' : ''}${onLabel}</button></div>`;
       const tagCss = (bg, fg) => `style="font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px;margin-left:6px;background:${bg};color:${fg}"`;
-      parts.push(`<div class="msec"><div class="mh">New features</div><div class="muted">Each feature is off for everyone or on for everyone: the button with the tick is how it stands. Under it is everyone by name, and a ticked name has it. Off for everyone: tick the people who should have it anyway. On for everyone: untick the people who should not. You are in the list like anyone else.</div>` +
+      parts.push(`<div class="msec"><div class="mh">New features</div><div class="muted">Each feature is off for everyone or on for everyone: the button with the tick is how it stands. Under it is everyone by name, and a ticked name has it. Off for everyone: tick the people who should have it anyway. On for everyone: untick the people who should not. You are in the list like anyone else: off for everyone is off for you too, until you tick your own name.</div>` +
         FEATURES.map(([k, name, what]) => { const on = F[k] === true, P = (F.people || {})[k] || {};
           const crew = ((facilityTypes && facilityTypes.crew) || []).filter(c => c.name && c.id).map(c => ({ id: c.id, name: c.name }));
           if (userId && !crew.some(c => c.id === userId)) crew.push({ id: userId, name: user || 'You' });
@@ -1396,7 +1381,7 @@
         if (!isAdmin()) return;
         const k = el.closest('[data-fk]').dataset.fk, cur = (settings.features && typeof settings.features === 'object') ? settings.features : {}, want = el.dataset.featall === 'on';
         if ((cur[k] === true) === want) return;
-        settings.features = { ...cur, v: 2, [k]: want };
+        settings.features = { ...cur, [k]: want };
         await saveAgency(['features']);
       } else if (el.dataset.featp) {
         if (!isAdmin()) return;
@@ -1404,7 +1389,7 @@
         const k = el.closest('[data-fk]').dataset.fk, id = el.dataset.featp, cur = (settings.features && typeof settings.features === 'object') ? settings.features : {}, want = !!el.checked;
         const ppl = { ...((cur.people || {})[k] || {}) }, c = ((facilityTypes && facilityTypes.crew) || []).find(x => x.id === id);
         if (want === featureBase(cur, k, id)) delete ppl[id]; else ppl[id] = { on: want, name: c ? c.name : (ppl[id] && ppl[id].name) || (id === userId && user ? user : id) };
-        settings.features = { ...cur, v: 2, people: { ...(cur.people || {}), [k]: ppl } };
+        settings.features = { ...cur, people: { ...(cur.people || {}), [k]: ppl } };
         await saveAgency(['features']);
       } else if (el.dataset.slock) {
         if (!can('lockSettings')) return;
