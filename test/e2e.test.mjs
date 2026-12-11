@@ -3710,7 +3710,7 @@ test('call times from the call log: with the feature on, the times of the call w
       assert.deepEqual([t.dispatchedTime, t.enRouteTime, t.onSceneDate, t.dispatchedDate], ['01/01/1890 14:02:00', '01/01/1890 14:04:00', '09/15/2026 00:00:00', '09/15/2026 00:00:00'], 'as ESO keeps a call time: the clock time, and its day beside it');
       assert.deepEqual([t.psapCallTime, t.callReceivedTime, t.psapCallDate, t.callReceivedDate], ['01/01/1890 14:02:00', '01/01/1890 14:02:00', '09/15/2026 00:00:00', '09/15/2026 00:00:00'], 'the dispatched time is the PSAP call and the call received too; the notified time (13:58) goes nowhere');
       assert.deepEqual([t.departSceneTime ?? null, t.atDestinationTime ?? null, t.callClosedTime ?? null], [null, null, null], 'what the call log does not have yet is not written; the dispatchers\' return time goes nowhere'); }
-    assert.ok(((await T.run(id)).log || []).some(l => /Call log times put on the run: psap call 14:02, call received 14:02, dispatched 14:02, en route 14:04, on scene 14:11\./.test(l.msg || '')), 'the log says what went');
+    assert.ok(((await T.run(id)).log || []).some(l => /From the call log, put on the run: psap call 14:02, call received 14:02, dispatched 14:02, en route 14:04, on scene 14:11\./.test(l.msg || '')), 'the log says what went');
     // on the Incident page, with the Quick PCR shut: the page is read again and the medic is told
     await waitFor(() => shEval(() => /ESO Save Auto Pulled CAD[\s\S]*From the call log: psap call 14:02, call received 14:02, dispatched 14:02, en route 14:04, on scene 14:11\./.test((document.getElementById('esosave-host').shadowRoot.querySelector('.veil') || {}).textContent || '')), { label: 'the notice on the Incident page', timeout: 20000 });
     // ---- a new time in the call log follows; a time ESO Save wrote is corrected when the call log corrects it
@@ -3733,6 +3733,51 @@ test('call times from the call log: with the feature on, the times of the call w
       assert.deepEqual([t.dispatchedDate, t.onSceneDate, t.departSceneDate], ['09/15/2026 00:00:00', '09/16/2026 00:00:00', '09/16/2026 00:00:00'], 'after midnight: the next day'); }
   } finally {
     await seed([]);
+    const row = await agency(); const F = { ...((row.settings || {}).features || {}) }; delete F.cadTimes;
+    await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, features: F } }) });
+  }
+});
+
+test('call log, the scene and the destination: the call\'s sending and receiving facility go onto the run as ESO\'s own saved facilities (by the code the website keeps, else by the same name), when the agency\'s CAD feed sends facilities; the destination waits for the disposition; a place put there by someone else is left alone', async () => {
+  const seed = (table, rows) => fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table, rows }) });
+  const agency = async () => (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+  const row0 = await agency();
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row0.settings, features: { ...((row0.settings || {}).features || {}), cadTimes: true } } }) });
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+  await seed('facilities', [{ id: 'fac-a', name: 'anderson  hospital', eso_code: null }, { id: 'fac-s', name: 'St. Johns (as the website names it)', eso_code: 'SJ01' }, { id: 'fac-x', name: 'Nowhere Clinic', eso_code: 'ZZ9' }]);
+  const place = async (id, side) => (await T.record(id)).tree.incident?.[side]?.predefinedAddress || {};
+  const logHas = async (id, re) => ((await T.run(id)).log || []).some(l => re.test(l.msg || ''));
+  const call = (inc, x) => ({ id: 'cl-' + inc, runnumber: inc, date: '2026-09-15', dispatched: '14:02:00', ...x });
+  try {
+    // ---- the agency's CAD feed does not send facilities: the times go, the places do not
+    await seed('eso_sync_settings', [{ id: 1, send_facilities: false }]);
+    const off = await freshRun(), incOff = (await T.record(off)).incidentNumber;
+    await waitFor(async () => (((await T.storage()).settings || {}).features || {}).cadTimes === true && !!(await T.storage()).catalog, { label: 'the feature reached the tablet' });
+    await seed('call_log_entries', [call(incOff, { sendingfacilityid: 'fac-a', receivingfacilityid: 'fac-s' })]);
+    await waitFor(async () => (await T.record(off)).tree.incident?.incidentTimes?.dispatchedTime === '01/01/1890 14:02:00', { label: 'the times go', timeout: 45000 });
+    assert.equal((await place(off, 'scene')).predefinedLocationID ?? null, null, 'no facilities in the feed: none here');
+    // ---- it does: the scene goes on (found by its name), the destination waits for the disposition
+    await seed('eso_sync_settings', [{ id: 1, send_facilities: true }]);
+    const id = await freshRun(), inc = (await T.record(id)).incidentNumber;
+    await seed('call_log_entries', [call(inc, { sendingfacilityid: 'fac-a', receivingfacilityid: 'fac-s' })]);
+    await waitFor(async () => (await place(id, 'scene')).predefinedLocationID === 'loc-anderson', { label: 'the scene, as ESO\'s own saved facility', timeout: 45000 });
+    assert.equal((await place(id, 'scene')).locationTypeID, 6540, 'with its location type');
+    assert.equal((await place(id, 'destination')).predefinedLocationID ?? null, null, 'no disposition yet: the destination waits');
+    await app(() => { window.app.edit('incident', 'incident.disposition.unitDispositionItemID', 14402, 'singleselect'); return window.app.flush(); });
+    await waitFor(async () => (await place(id, 'destination')).predefinedLocationID === 'loc-stjohns', { label: 'the destination, by itself once the run has its disposition (found by the website\'s code for it)', timeout: 60000 });
+    assert.equal((await place(id, 'destination')).locationTypeID, 6575, 'as a destination type');
+    assert.ok(await logHas(id, /From the call log, put on the run: .*scene Anderson Hospital/), 'the log says the scene went');
+    assert.ok(await logHas(id, /From the call log, put on the run: destination HSHS St\. John's\./), 'and the destination');
+    // ---- a scene put there by someone else is left alone; a facility ESO does not have is said and not guessed
+    const mine = await freshRun(), incMine = (await T.record(mine)).incidentNumber;
+    await app(() => { window.app.edit('incident', 'incident.scene.predefinedAddress.locationTypeID', 6540, 'singleselect'); window.app.edit('incident', 'incident.scene.predefinedAddress.predefinedLocationID', 'loc-sbl', 'singleselect'); window.app.edit('incident', 'incident.disposition.unitDispositionItemID', 14402, 'singleselect'); return window.app.flush(); });
+    await waitFor(async () => (await place(mine, 'scene')).predefinedLocationID === 'loc-sbl', { label: 'a scene picked in ESO' });
+    await seed('call_log_entries', [call(incMine, { sendingfacilityid: 'fac-a', receivingfacilityid: 'fac-x' })]);
+    await waitFor(async () => (await logHas(mine, /Call log: the scene is Anderson Hospital; the run has another one, which ESO Save did not put there\. Left as it is\./)) && (await logHas(mine, /Call log: the destination \(Nowhere Clinic\) is not one of ESO's saved facilities by its code or its name\. Not put on the run\./)), { label: 'both said in the log', timeout: 60000 });
+    assert.equal((await place(mine, 'scene')).predefinedLocationID, 'loc-sbl', 'the scene picked in ESO stays');
+    assert.equal((await place(mine, 'destination')).predefinedLocationID ?? null, null, 'nothing is guessed for a facility ESO does not have');
+  } finally {
+    await seed('call_log_entries', []); await seed('facilities', []); await seed('eso_sync_settings', []);
     const row = await agency(); const F = { ...((row.settings || {}).features || {}) }; delete F.cadTimes;
     await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, features: F } }) });
   }

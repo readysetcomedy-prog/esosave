@@ -82,7 +82,7 @@ export function createMockEso() {
   const control = { loggedOut: false, rejectValue: null, failAutosaves: 0, refuseAutosaves: 0, failAttachments: 0, faxStatus: 'SUCCESS', userName: 'TEST, MEDIC', userId: 'person-1', dbDown: false, scanner: false, log: [] };
   // a stand-in for the extension's settings table (Supabase's REST shape): one row per ESO login
   const dbUsers = new Map();
-  const dbTables = { call_log_entries: [], users: [], ambulances: [], biller_row_highlights: [], biller_highlight_history: [], incomplete_run_status: [], form_submissions: [], esosave_run_checks: [] }; // the agency's own tables, seeded by tests
+  const dbTables = { facilities: [], eso_sync_settings: [], call_log_entries: [], users: [], ambulances: [], biller_row_highlights: [], biller_highlight_history: [], incomplete_run_status: [], form_submissions: [], esosave_run_checks: [] }; // the agency's own tables, seeded by tests
   const dbTpl = { esosave_templates: new Map(), esosave_template_shares: [] }; // the crew's templates
   const faxHistory = []; // agency-wide, like ESO's Fax History
   const emails = [];
@@ -648,7 +648,7 @@ export function createMockEso() {
       if (path === '/__fn_pcs') return send(200, control.pcsCalls || []);
       if (path === '/__db_seed' && req.method === 'POST') { const b = JSON.parse(body || '{}'); dbTables[b.table] = b.rows || []; return send(200, { ok: true }); }
       // the agency's tables, read the way Supabase's REST answers: ?col=eq.v, ?col=in.(a,b)
-      { const m = /^\/__db\/(call_log_entries|users|ambulances|biller_row_highlights|biller_highlight_history|incomplete_run_status|form_submissions|esosave_run_checks)$/.exec(path);
+      { const m = /^\/__db\/(facilities|eso_sync_settings|call_log_entries|users|ambulances|biller_row_highlights|biller_highlight_history|incomplete_run_status|form_submissions|esosave_run_checks)$/.exec(path);
         if (m) {
           if (control.dbDown) { res.writeHead(503); return res.end(); }
           if (req.headers.apikey !== 'test-anon') return send(401, { message: 'No API key found in request' });
@@ -723,7 +723,7 @@ export function createMockEso() {
           ...TPL_LISTS,
           'UDL.LOCATIONS': { values: [
             { itemId: 'loc-anderson', itemName: 'Anderson Hospital', locationTypeId: 6540, city: 'Maryville' },
-            { itemId: 'loc-stjohns', itemName: "HSHS St. John's", locationTypeId: 6540, city: 'Springfield' },
+            { itemId: 'loc-stjohns', itemName: "HSHS St. John's", locationTypeId: 6540, city: 'Springfield', locationCode: 'SJ01' },
             { itemId: 'loc-sbl', itemName: 'Sarah Bush Lincoln', locationTypeId: 6540, city: 'Mattoon' },
             { itemId: 'loc-breese', itemName: 'Breese Nursing Home', locationTypeId: 6542, city: 'Breese' },
             { itemId: 'loc-lakeland', itemName: 'Lakeland Rehab & Healthcare', locationTypeId: 6545, city: 'Effingham' },

@@ -495,6 +495,25 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.19.4: the call log's scene and destination go on too** (the owner, 2026-12-11: "should be the
+  same pull that we are doing for eso? otherwise things like the destination doesn't go in since
+  eso doesn't reveal it without your disposition"). What the agency's CAD feed gives ESO is the
+  website's `supabase/functions/eso-cad-sync` (rmedwebsite): run number, unit, the times, the
+  crew, and, when its settings say so (`eso_sync_settings.send_facilities`), the sending and
+  receiving facility with the website's code for each (`facilities.eso_code`, "ESO's own code";
+  the website's facilities were imported from ESO). `cadTimesCheck` now also reads the call's
+  `sendingfacilityid` / `receivingfacilityid`, finds each among ESO's saved facilities
+  (`facilities.items`: by a property of the ESO entry whose name has "code" in it, kept as
+  `codes` in `learnBundle`; else by the same name; one match or none) and writes
+  `incident.<scene|destination>.predefinedAddress.locationTypeID` then `.predefinedLocationID`
+  (refs as ESO's own saves, recorded). The destination waits until the run has a disposition
+  and then goes by itself. A place on the run from anywhere else is left alone; a facility ESO
+  does not have is said in the log and not guessed. Only when `send_facilities` is on. NOT
+  pulled: the unit and the crew (the first CAD pull brings them), a typed address with no
+  facility (the website keeps those encrypted). NOT known: which property of ESO's saved
+  facility holds the code (`bundleShape.locationKeys` in a capture shows the names); until then
+  the name is what matches. NOT tried on real ESO. The stand-in's agency database answers for
+  `facilities` and `eso_sync_settings` now.
 - **0.19.3: the Send to ESO button says how it stands; ESO's page is read again when the form is
   shut; the call-times notice** (the owner, 2026-12-11). (1) The grey line beside the button is
   gone ("this looks bad"). The button itself: yellow "Send to ESO" while anything on the form is

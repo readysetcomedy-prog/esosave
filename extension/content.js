@@ -124,7 +124,7 @@
   const can = (perm) => isAdmin() || !!(myManager() && myManager().perms && myManager().perms[perm]);
   // New features are off for the crews until the owner turns each on under Management (`features` in the agency row);
   // off, a feature is there only for the owner and for a manager given "Try new features", so it can be tried before it is released
-  const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs'], ['ai', 'AI check and narrative', 'Check PCR before Narrative and Generate narrative (D-CHART-MS), in the Quick PCR and in ESO\'s own narrative box; the check list goes to the billers'], ['cadTimes', 'Call times from the call log', 'the times of the call (dispatched, which is also ESO\'s PSAP call and call received; en route, on scene, left scene, at destination, call closed) go onto the open run from the call log by themselves, with no CAD pull, when the call log\'s run number is the run\'s incident number; a time changed in ESO by hand is left alone'], ['aiPaper', 'AI paperwork', 'in the Quick PCR: a facesheet, PCS or monitor printout is read as soon as it is attached and put on the form, with the tip that explains it (each paper read costs money; with this off, papers are only read when a narrative is being made)']];
+  const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs'], ['ai', 'AI check and narrative', 'Check PCR before Narrative and Generate narrative (D-CHART-MS), in the Quick PCR and in ESO\'s own narrative box; the check list goes to the billers'], ['cadTimes', 'Call times from the call log', 'the times of the call (dispatched, which is also ESO\'s PSAP call and call received; en route, on scene, left scene, at destination, call closed), its scene and its destination go onto the open run from the call log by themselves, with no CAD pull, when the call log\'s run number is the run\'s incident number; a time changed in ESO by hand is left alone'], ['aiPaper', 'AI paperwork', 'in the Quick PCR: a facesheet, PCS or monitor printout is read as soon as it is attached and put on the form, with the tip that explains it (each paper read costs money; with this off, papers are only read when a narrative is being made)']];
   // Who has a feature (the owner, 2026-12-11, after the website's own access list): it is off for everyone or on for everyone,
   // and a person named in its list is the exception (`features.people[<feature>][<person id>] = { on, name }`): on for them
   // while it is off for everyone, off for them while it is on. THE OWNER HAS NOTHING BY BEING THE OWNER: off for everyone is
@@ -5909,13 +5909,21 @@
   // calls look days long). The call log's notified time goes nowhere.
   const CAD_MAP = [['dispatched', ['psapCall', 'callReceived', 'dispatched']], ['enroute', ['enRoute']], ['onscene', ['onScene']], ['transport', ['departScene']], ['destination', ['atDestination']], ['teneight', ['callClosed']]];
   const cadWait = new Map(); let cadBusy = false, cadSeenRun = null, cadStale = null; // (`lastInputAt`: the last time ESO's own page was touched)
+  // does the agency's CAD feed to ESO send facilities at all (the website's ESO Sync setting)? Asked every ten minutes at most.
+  let cadFacAt = 0, cadFacOn = false;
+  async function cadSendsFacilities() {
+    if (Date.now() - cadFacAt < 600000) return cadFacOn;
+    const r = await agencyGet('eso_sync_settings?id=eq.1&select=send_facilities'); // (a failure is the caller's to say: it is not taken for "no")
+    cadFacOn = !!(r && r[0] && r[0].send_facilities); cadFacAt = Date.now();
+    return cadFacOn;
+  }
   async function cadTimesCheck() {
     if (cadBusy || off() || !featureOn('cadTimes') || !catalog || !lastStatus || !lastStatus.online || lastStatus.loggedOut || tplFilling) return;
     const run = currentRun(); if (!run || run.locked || !String(run.incidentNumber || '').trim()) return;
     cadBusy = true;
     try {
       const inc = String(run.incidentNumber).trim();
-      const rows = await agencyGet(`call_log_entries?runnumber=eq.${encodeURIComponent(inc)}&select=id,runnumber,date,dispatched,enroute,onscene,transport,destination,teneight&limit=3`);
+      const rows = await agencyGet(`call_log_entries?runnumber=eq.${encodeURIComponent(inc)}&select=id,runnumber,date,dispatched,enroute,onscene,transport,destination,teneight,sendingfacilityid,receivingfacilityid&limit=3`);
       const hit = (rows || []).filter(r => String(r.runnumber || '').trim() === inc);
       if (hit.length !== 1) return; // no call under that number, or more than one: not this run's for certain
       const row = hit[0], T = ownTimes(), key = 'cadt:' + run.recordId, mem = (await sget(key))[key] || { wrote: {}, said: {} }, cur = run.times || {};
@@ -5939,6 +5947,39 @@
         going[tn] = { hm, a: tf.a }; names.push(`${name.replace(/([A-Z])/g, ' $1').toLowerCase()} ${hm}`);
         }
       }
+      // ---- The scene and the destination, the same as the website's CAD feed gives ESO (the owner, 2026-12-11: "should be the same
+      // pull that we are doing for eso ... the destination doesn't go in since eso doesn't reveal it without your disposition").
+      // The call's sending and receiving facility, when the agency's CAD feed sends facilities at all (`eso_sync_settings`), are
+      // ESO's own saved facilities: found by the code the website keeps for each (`facilities.eso_code`), else by the same name.
+      // The destination waits until the run has a disposition, because ESO takes none before; then it goes by itself, which
+      // ESO's own CAD pull does not do without being pulled again. A place that is on the run from anywhere else is left alone.
+      const places = [];
+      try {
+        const wantFac = [['scene', row.sendingfacilityid], ['destination', row.receivingfacilityid]].filter(([side, fid]) => fid && mem[side + 'Fac'] !== String(fid));
+        if (wantFac.length && facilities && (facilities.items || []).length && await cadSendsFacilities()) {
+          const r = await pageAsk('knownModels', { recordId: run.recordId }, 8000), inc = r && r.ok && r.models && r.models.incident;
+          const fr = inc ? await agencyGet(`facilities?id=in.(${wantFac.map(([, fid]) => encodeURIComponent(fid)).join(',')})&select=id,name,eso_code`) : [];
+          const key2 = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+          for (const [side, fid] of (inc ? wantFac : [])) {
+            const f = (fr || []).find(x => String(x.id) === String(fid)); if (!f) continue;
+            const code = String(f.eso_code || '').trim(), byCode = code ? facilities.items.filter(x => (x.codes || []).includes(code)) : [], byName = facilities.items.filter(x => key2(x.name) === key2(f.name));
+            const loc = byCode.length === 1 ? byCode[0] : byName.length === 1 ? byName[0] : null; // one of ESO's saved facilities for certain, or none
+            if (!loc) { if (mem.said[side] !== String(fid)) { mem.said[side] = String(fid); changed = true; toPage('action', { name: 'note', recordId: run.recordId, msg: `Call log: the ${side} (${f.name || 'a facility'}) is not one of ESO's saved facilities by its code or its name. Not put on the run.`, level: 'warn' }); } continue; }
+            const pa = (inc[side] && inc[side].predefinedAddress) || {}, ma = (inc[side] && inc[side].manualAddress) || {};
+            const has = pa.predefinedLocationID != null && pa.predefinedLocationID !== '', typed = !!(ma.address1 || ma.locationName);
+            if (has && String(pa.predefinedLocationID).toLowerCase() === String(loc.id).toLowerCase()) { mem[side + 'Fac'] = String(fid); mem[side + 'Loc'] = String(loc.id); changed = true; continue; } // it is there already
+            if ((has && String(pa.predefinedLocationID).toLowerCase() !== String(mem[side + 'Loc'] || '').toLowerCase()) || (!has && typed)) { // on the run from somewhere else: left alone, said once
+              mem[side + 'Fac'] = String(fid); changed = true; toPage('action', { name: 'note', recordId: run.recordId, msg: `Call log: the ${side} is ${loc.name}; the run has another one, which ESO Save did not put there. Left as it is.`, level: 'warn' }); continue; }
+            if (side === 'destination') { const d = inc.disposition || {}; if (d.unitDispositionItemID == null && d.transportDispositionItemID == null && d.patientEvaluationCareDispositionItemID == null) continue; } // ESO takes no destination before the disposition: it waits
+            const T2 = facilityTypes || facilities || {}, type = side === 'scene' ? loc.typeId : ((T2.destinationTypes || []).find(x => String(x.locationTypeId) === String(loc.typeId)) || {}).id;
+            if (type == null) continue;
+            const base2 = `incident.${side}.predefinedAddress`, R = side === 'scene' ? ['DISPATCHPREDEFINEDLOCATIONTYPEID', 'DISPATCHPREDEFINEDLOCATIONID'] : ['DESTINATIONPREDEFINEDLOCATIONTYPEID', 'DESTINATIONPREDEFINEDLOCATIONID']; // as ESO's own screen saves them (recorded)
+            fields[`${base2}.locationTypeID`] = { r: R[0], t: 'singleselect', v: type };
+            fields[`${base2}.predefinedLocationID`] = { r: R[1], t: 'singleselect', v: loc.id };
+            places.push({ side, fid: String(fid), loc: String(loc.id), a: `${base2}.predefinedLocationID`, name: loc.name }); names.push(`${side} ${loc.name}`);
+          }
+        }
+      } catch (e) { const why = String(e && e.message || e).slice(0, 160); if (mem.said.facErr !== why) { mem.said.facErr = why; changed = true; toPage('action', { name: 'note', recordId: run.recordId, msg: `Call log: the scene and destination could not be looked at (${why}). The times still go; it is tried again in half a minute.`, level: 'warn' }); } }
       if (!Object.keys(fields).length) { if (changed) await sset({ [key]: mem }); return; }
       const now = currentRun(); if (!now || now.recordId !== run.recordId || now.locked || String(now.incidentNumber || '').trim() !== inc) return; // still that run, under that number
       const id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -5948,8 +5989,9 @@
       if (!p || !p.ok) return;
       const bad = new Set((p.refused || []).map(x => String(x.address || '')));
       for (const [tn, g] of Object.entries(going)) if (!bad.has(g.a)) mem.wrote[tn] = g.hm;
+      for (const x of places) if (!bad.has(x.a)) { mem[x.side + 'Fac'] = x.fid; mem[x.side + 'Loc'] = x.loc; }
       await sset({ [key]: mem });
-      toPage('action', { name: 'note', recordId: run.recordId, msg: `Call log times put on the run${p.held ? ' (held until ESO answers)' : ''}: ${names.join(', ')}.`, level: 'info' });
+      toPage('action', { name: 'note', recordId: run.recordId, msg: `From the call log, put on the run${p.held ? ' (held until ESO answers)' : ''}: ${names.join(', ')}.`, level: 'info' });
       cadStale = { id: run.recordId, names, at: Date.now() };
       // the Quick PCR shows them at once, unless the medic is typing or in an entry's window
       if (tplWin && ed && ed.quick && ed.quick.recordId === run.recordId && !ed.quick.modal) { const a = shadow && shadow.activeElement; if (!a || !/^(INPUT|TEXTAREA)$/.test(a.tagName)) renderEditor(); }

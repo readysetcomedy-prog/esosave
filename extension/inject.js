@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.19.3';
+  const VERSION = '0.19.4';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -889,12 +889,13 @@
         registryFull: ['IV Therapy', 'Intraosseous', 'Oxygen', 'CPR', '12-Lead ECG', 'Manual Defibrillation', 'Orotracheal Intubation', 'Splint Fx/Disloc.'].map(n => reg.find(x => x && String(x.itemName).trim() === n)).filter(Boolean).map(x => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== false && v !== null && v !== ''))),
         signParents: vals('SL.SUPPORTINGSIGNSYMPTOM').filter(x => x && x.parentItemId != null).length + ' of ' + vals('SL.SUPPORTINGSIGNSYMPTOM').length + ' signs name a category',
         registryNames: reg.filter(x => x && !x.isMedication).map(x => x.itemName),
+        locationKeys: Object.keys(vals('UDL.LOCATIONS')[0] || {}), // which properties a saved facility has (names only), to see where its code is kept
         listKeys: Object.keys(lists).map(k => `${k} (${vals(k).length})`),
       };
     } catch (e) { /* only for a capture */ }
     S.facilities = {
       at: Date.now(),
-      items: vals('UDL.LOCATIONS').filter(x => x && x.itemId && x.itemName).map(x => ({ id: x.itemId, name: x.itemName, typeId: x.locationTypeId || null, city: x.city || null })),
+      items: vals('UDL.LOCATIONS').filter(x => x && x.itemId && x.itemName).map(x => { const codes = Object.entries(x).filter(([k, v]) => /code/i.test(k) && (typeof v === 'string' || typeof v === 'number') && String(v).trim()).map(([, v]) => String(v).trim()); return { id: x.itemId, name: x.itemName, typeId: x.locationTypeId || null, city: x.city || null, ...(codes.length ? { codes } : {}) }; }),
       locationTypes: vals('SL.LOCATIONTYPE').map(x => ({ id: x.itemId, name: x.itemName })),
       destinationTypes: vals('SL.DESTINATIONTYPE').map(x => ({ id: x.itemId, name: x.itemName, locationTypeId: x.parentItemId || null })),
       // A hospital's designation and department (the Incident tab's own, under the scene and the destination; the owner, 2026-12-11):
