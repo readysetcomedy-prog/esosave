@@ -255,6 +255,7 @@ export function createMockEso() {
     'incident.additionalFactors.sceneDelays': F('SCENEDELAYS', 'multiselect', 'Scene Delays', 'SL.SCENEDELAY'),
     'incident.crew.roleIds': F('PERSONNELROLEIDS', 'multiselect', 'Roles', 'SL.CREWROLE'),
     // ESO keeps a call time as a clock time (on 01/01/1890) and its day in a field beside it
+    ...Object.fromEntries([['psapCall', 'PSAP Call'], ['callReceived', 'Call Received'], ['dispatched', 'Dispatched'], ['enRoute', 'En Route'], ['onScene', 'On Scene'], ['departScene', 'Depart Scene'], ['atDestination', 'At Destination'], ['callClosed', 'Call Closed']].flatMap(([k, n]) => [[`incident.incidentTimes.${k}Time`, F(`${k.toUpperCase()}TIME`, 'time', n)], [`incident.incidentTimes.${k}Date`, F(`${k.toUpperCase()}DATE`, 'date', n + ' Date')]])),
     'incident.incidentTimes.atPatientTime': F('ATPATIENTTIME', 'time', 'At Patient'),
     'incident.incidentTimes.atPatientDate': F('ATPATIENTDATE', 'date', 'At Patient Date'),
     'incident.incidentTimes.transferPatientTime': F('TRANSFERPATIENTTIME', 'time', 'Transfer of Patient'),

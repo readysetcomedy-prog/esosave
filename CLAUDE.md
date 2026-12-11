@@ -495,6 +495,24 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.19.1: call times from the call log** (the owner, 2026-12-11: "what if we updated the times
+  ... in real time? ... eso save pulls in and puts it in from the database rather than the cad
+  pull"; "it doesn't push unless the run number matches the incident number in eso"; "transport
+  is depart scene, ignore returning that's just for dispatchers, ten eight is call closed").
+  `cadTimesCheck` (content.js): while a run is open in ESO and unlocked, every 30 s (and when a
+  run or the Quick PCR is opened) the agency's `call_log_entries` row whose `runnumber` IS the
+  run's incident number is read (exactly one row, or nothing is done) and what is new is written
+  through `fillTemplate` (`auto` id, `cadWait`), as the form writes a time: the clock time on
+  01/01/1890 and its day in the date field beside it (`ownTimes()`). `CAD_MAP`: notified → call
+  received, dispatched, enroute → en route, onscene → on scene, transport → depart scene,
+  destination → at destination, teneight → call closed; `returntime` nowhere. A time the run
+  lacks is written; a time ESO Save wrote (`cadt:<run>`.wrote) is written again when the call
+  log changes it; a time on the run from anywhere else that differs is left alone and the run's
+  log says so once. Midnight: a time more than six hours before the one ahead of it is the next
+  day's. ESO's own Incident tab is re-read only when nothing was touched for eight seconds and
+  the Quick PCR is shut. It is a feature (`cadTimes`, off for everyone until turned on or a name
+  is ticked). Not written: PSAP call time, at patient, transfer of patient (the crew's own).
+  NOT tried on real ESO; the call log's columns were read by name and type only.
 - **0.19.0: the Quick PCR sends by itself** (the owner, 2026-12-11: he put a hospital's designation
   on the form, ESO still wanted it, and "it did not automatically put it into eso without me
   having to send it. I thought we decided to put everything in automatically because the browser

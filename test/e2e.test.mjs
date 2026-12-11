@@ -3678,6 +3678,55 @@ test('Quick PCR sends by itself: what is entered goes onto the run a few seconds
   }
 });
 
+test('call times from the call log: with the feature on, the times of the call whose run number is the run\'s incident number go onto the open run by themselves; a new time follows, a corrected time is corrected, a time changed in ESO by hand is left alone, a call that crosses midnight gets the next day, and a run with no call under its number gets nothing', async () => {
+  const seed = (rows) => fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table: 'call_log_entries', rows }) });
+  const agency = async () => (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+  const row0 = await agency();
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row0.settings, features: { ...((row0.settings || {}).features || {}), cadTimes: true } } }) });
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+  try {
+    // ---- a run with no call under its number: nothing is written
+    const other = await freshRun();
+    await waitFor(async () => (((await T.storage()).settings || {}).features || {}).cadTimes === true && !!(await T.storage()).catalog, { label: 'the feature reached the tablet' });
+    const incOther = (await T.record(other)).incidentNumber;
+    await seed([{ id: 'cl-x', runnumber: incOther + '-NOT', date: '2026-09-15', notified: '13:58:00', dispatched: '14:02:00' }]);
+    await sleep(5000);
+    assert.equal((await T.record(other)).tree.incident?.incidentTimes?.dispatchedTime ?? null, null, 'another call\'s times never go onto this run');
+    // ---- the run's own call: its times go on, each on its day
+    const id = await freshRun(), inc = (await T.record(id)).incidentNumber;
+    const times = async () => (await T.record(id)).tree.incident?.incidentTimes || {};
+    const call = (x) => seed([{ id: 'cl-x', runnumber: incOther + '-NOT', date: '2026-09-15', dispatched: '09:00:00' }, { id: 'cl-1', runnumber: inc, date: '2026-09-15', notifieddate: '2026-09-15', notified: '13:58:00', dispatched: '14:02:00', enroute: '14:04:00', onscene: '14:11:00', returntime: '15:30:00', ...x }]);
+    await call({});
+    await waitFor(async () => { const t = await times(); return t.onSceneTime === '01/01/1890 14:11:00' && t.callReceivedTime === '01/01/1890 13:58:00'; }, { label: 'the times of its own call, by themselves', timeout: 45000 });
+    { const t = await times();
+      assert.deepEqual([t.dispatchedTime, t.enRouteTime, t.onSceneDate, t.dispatchedDate], ['01/01/1890 14:02:00', '01/01/1890 14:04:00', '09/15/2026 00:00:00', '09/15/2026 00:00:00'], 'as ESO keeps a call time: the clock time, and its day beside it');
+      assert.deepEqual([t.departSceneTime ?? null, t.atDestinationTime ?? null, t.callClosedTime ?? null], [null, null, null], 'what the call log does not have yet is not written; the dispatchers\' return time goes nowhere'); }
+    assert.ok(((await T.run(id)).log || []).some(l => /Call log times put on the run: call received 13:58, dispatched 14:02, en route 14:04, on scene 14:11\./.test(l.msg || '')), 'the log says what went');
+    // ---- a new time in the call log follows; a time ESO Save wrote is corrected when the call log corrects it
+    await call({ transport: '14:29:00', dispatched: '14:03:00' });
+    await waitFor(async () => { const t = await times(); return t.departSceneTime === '01/01/1890 14:29:00' && t.dispatchedTime === '01/01/1890 14:03:00'; }, { label: 'the new time, and the corrected one', timeout: 45000 });
+    // ---- a time changed in ESO by hand is left alone, whatever the call log says after
+    await app(() => { window.app.edit('incident', 'incident.incidentTimes.onSceneTime', '01/01/1890 14:15:00', 'time'); return window.app.flush(); });
+    await waitFor(async () => (await times()).onSceneTime === '01/01/1890 14:15:00', { label: 'changed by hand in ESO' });
+    await call({ transport: '14:29:00', dispatched: '14:03:00', onscene: '14:12:00', destination: '14:52:00', teneight: '15:20:00' });
+    await waitFor(async () => (await times()).callClosedTime === '01/01/1890 15:20:00', { label: 'the later times follow', timeout: 45000 });
+    { const t = await times();
+      assert.equal(t.onSceneTime, '01/01/1890 14:15:00', 'the time changed by hand stays');
+      assert.equal(t.atDestinationTime, '01/01/1890 14:52:00'); }
+    assert.ok(((await T.run(id)).log || []).some(l => /the call log has on scene at 14:12; the run has 14:15, which ESO Save did not put there\. Left as it is\./.test(l.msg || '')), 'and the log says so');
+    // ---- a call that crosses midnight: what comes after midnight is the next day's
+    const late = await freshRun(), incLate = (await T.record(late)).incidentNumber;
+    await seed([{ id: 'cl-2', runnumber: incLate, date: '2026-09-15', notified: '23:40:00', dispatched: '23:50:00', onscene: '00:10:00', transport: '00:35:00' }]);
+    await waitFor(async () => (await T.record(late)).tree.incident?.incidentTimes?.departSceneTime === '01/01/1890 00:35:00', { label: 'the late call\'s times', timeout: 45000 });
+    { const t = (await T.record(late)).tree.incident.incidentTimes;
+      assert.deepEqual([t.dispatchedDate, t.onSceneDate, t.departSceneDate], ['09/15/2026 00:00:00', '09/16/2026 00:00:00', '09/16/2026 00:00:00'], 'after midnight: the next day'); }
+  } finally {
+    await seed([]);
+    const row = await agency(); const F = { ...((row.settings || {}).features || {}) }; delete F.cadTimes;
+    await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, features: F } }) });
+  }
+});
+
 test('Quick PCR: a hospital\'s designation and department are asked where the scene is a hospital and where the destination is one: the likeliest as bubbles, More for the rest, a bubble tapped again un-picked; they go to ESO\'s own fields, and one un-picked that is on the run is cleared there', async () => {
   await featuresOn();
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });

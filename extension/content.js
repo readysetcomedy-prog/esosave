@@ -124,7 +124,7 @@
   const can = (perm) => isAdmin() || !!(myManager() && myManager().perms && myManager().perms[perm]);
   // New features are off for the crews until the owner turns each on under Management (`features` in the agency row);
   // off, a feature is there only for the owner and for a manager given "Try new features", so it can be tried before it is released
-  const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs'], ['ai', 'AI check and narrative', 'Check PCR before Narrative and Generate narrative (D-CHART-MS), in the Quick PCR and in ESO\'s own narrative box; the check list goes to the billers'], ['aiPaper', 'AI paperwork', 'in the Quick PCR: a facesheet, PCS or monitor printout is read as soon as it is attached and put on the form, with the tip that explains it (each paper read costs money; with this off, papers are only read when a narrative is being made)']];
+  const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs'], ['ai', 'AI check and narrative', 'Check PCR before Narrative and Generate narrative (D-CHART-MS), in the Quick PCR and in ESO\'s own narrative box; the check list goes to the billers'], ['cadTimes', 'Call times from the call log', 'the times of the call (received, dispatched, en route, on scene, left scene, at destination, call closed) go onto the open run from the call log by themselves, with no CAD pull, when the call log\'s run number is the run\'s incident number; a time changed in ESO by hand is left alone'], ['aiPaper', 'AI paperwork', 'in the Quick PCR: a facesheet, PCS or monitor printout is read as soon as it is attached and put on the form, with the tip that explains it (each paper read costs money; with this off, papers are only read when a narrative is being made)']];
   // Who has a feature (the owner, 2026-12-11, after the website's own access list): it is off for everyone or on for everyone,
   // and a person named in its list is the exception (`features.people[<feature>][<person id>] = { on, name }`): on for them
   // while it is off for everyone, off for them while it is on. THE OWNER HAS NOTHING BY BEING THE OWNER: off for everyone is
@@ -265,7 +265,7 @@
     } else if (type === 'event' && payload && payload.name === 'templateProgress') {
       onTemplateProgress(payload);
     } else if (type === 'event' && payload && payload.name === 'templateFilled') {
-      if (payload.auto) onAutoFilled(payload); else onTemplateFilled(payload);
+      if (payload.auto && cadWait.has(payload.auto)) { const w = cadWait.get(payload.auto); cadWait.delete(payload.auto); w(payload); } else if (payload.auto) onAutoFilled(payload); else onTemplateFilled(payload);
     } else if (type === 'event' && payload && payload.name === 'sendPrompt') {
       showSendPrompt(payload);
     } else if (type === 'event' && payload && payload.name === 'sent') {
@@ -291,6 +291,7 @@
       lastStatus = payload;
       if (payload.org && payload.org !== orgSeen) { orgSeen = String(payload.org).toLowerCase(); sset({ orgSeen }); }
       orgSync();
+      if (payload.currentRecordId && payload.currentRecordId !== cadSeenRun) { cadSeenRun = payload.currentRecordId; setTimeout(cadTimesCheck, 2500); } // a run was opened: its times are looked for
       if (!aiFinalResumed) setTimeout(aiFinalResume, 6500);
       attRetry(); autoSignSoon();
       // the Quick PCR's times follow ESO as they come in (a CAD import, a time entered on the page)
@@ -5869,6 +5870,74 @@
       const run = currentRun(); if (run && run.recordId === info.recordId && !tplWin) reReadOpenTab(); // ESO's own page shows what went
     }
   }
+  // ---- Call times from the call log (the owner, 2026-12-11: "even if they don't pull the cad, it's a no matter because when a new
+  // time goes in, eso save pulls in and puts it in from the database rather than the cad pull"). The agency's call log (the
+  // dispatchers' own table, `call_log_entries`) holds each call's times. While a run is open in ESO, unlocked, its times are
+  // read from the call log every half minute and what is new is written onto the run, as the Quick PCR writes a time.
+  //   ONLY the call whose run number IS the run's incident number ("it doesn't push unless the run number matches the incident
+  //   number in eso"); two calls under one number are nobody's.
+  //   notified → call received, dispatched, en route, on scene, transport → left scene, destination → at destination,
+  //   ten eight → call closed (his words: "transport is depart scene, ignore returning that's just for dispatchers, ten eight
+  //   is call closed").
+  //   A time the run does not have is written. A time ESO Save wrote is written again when the call log changes it. A time that
+  //   is on the run from anywhere else (typed in ESO, a CAD pull) and differs is LEFT ALONE, and the log says so once.
+  //   The call log keeps one date and clock times: a time more than six hours before the one ahead of it is the next day's.
+  const CAD_MAP = [['notified', 'callReceived'], ['dispatched', 'dispatched'], ['enroute', 'enRoute'], ['onscene', 'onScene'], ['transport', 'departScene'], ['destination', 'atDestination'], ['teneight', 'callClosed']];
+  const cadWait = new Map(); let cadBusy = false, cadSeenRun = null, cadStale = null; // (`lastInputAt`: the last time ESO's own page was touched)
+  async function cadTimesCheck() {
+    if (cadBusy || off() || !featureOn('cadTimes') || !catalog || !lastStatus || !lastStatus.online || lastStatus.loggedOut || tplFilling) return;
+    const run = currentRun(); if (!run || run.locked || !String(run.incidentNumber || '').trim()) return;
+    cadBusy = true;
+    try {
+      const inc = String(run.incidentNumber).trim();
+      const rows = await agencyGet(`call_log_entries?runnumber=eq.${encodeURIComponent(inc)}&select=id,runnumber,date,notifieddate,notified,dispatched,enroute,onscene,transport,destination,teneight&limit=3`);
+      const hit = (rows || []).filter(r => String(r.runnumber || '').trim() === inc);
+      if (hit.length !== 1) return; // no call under that number, or more than one: not this run's for certain
+      const row = hit[0], T = ownTimes(), key = 'cadt:' + run.recordId, mem = (await sget(key))[key] || { wrote: {}, said: {} }, cur = run.times || {};
+      const hmOf = (v) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(v || '')); return m ? `${two(Number(m[1]))}:${m[2]}` : ''; }, mins = (hm) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
+      const dayOf = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }, mdyOfDay = (d) => `${two(d.getMonth() + 1)}/${two(d.getDate())}/${d.getFullYear()}`;
+      const base = dayOf(row.date); if (!base) return;
+      const fields = {}, going = {}, names = []; let prev = null, add = 0, changed = false;
+      for (const [col, name] of CAD_MAP) {
+        const hm = hmOf(row[col]); if (!hm) continue;
+        let day;
+        if (col === 'notified') day = dayOf(row.notifieddate) || base; // the call can come in the day before it is run
+        else { if (prev !== null && mins(hm) < prev - 360) add++; prev = mins(hm); day = new Date(base.getFullYear(), base.getMonth(), base.getDate() + add); }
+        const tn = name + 'Time', tf = T[tn], df = T[name + 'Date']; if (!tf) continue;
+        const have = cur[tn] || '', last = mem.wrote[tn];
+        if (have === hm) { if (mem.wrote[tn] !== hm && last !== undefined) { mem.wrote[tn] = hm; changed = true; } continue; }
+        if (have && !(last && have === last)) { // on the run from somewhere else, and different: left alone, said once
+          const sig = `${have}|${hm}`; if (mem.said[tn] !== sig) { mem.said[tn] = sig; changed = true; toPage('action', { name: 'note', recordId: run.recordId, msg: `Call log times: the call log has ${name.replace(/([A-Z])/g, ' $1').toLowerCase()} at ${hm}; the run has ${have}, which ESO Save did not put there. Left as it is.`, level: 'warn' }); }
+          continue; }
+        fields[tf.a] = { r: tf.r, t: tf.t, v: tf.t === 'datetime' ? `${mdyOfDay(day)} ${hm}:00` : `01/01/1890 ${hm}:00` };
+        if (df) fields[df.a] = { r: df.r, t: df.t, v: `${mdyOfDay(day)} 00:00:00` };
+        going[tn] = { hm, a: tf.a }; names.push(`${name.replace(/([A-Z])/g, ' $1').toLowerCase()} ${hm}`);
+      }
+      if (!Object.keys(fields).length) { if (changed) await sset({ [key]: mem }); return; }
+      const now = currentRun(); if (!now || now.recordId !== run.recordId || now.locked || String(now.incidentNumber || '').trim() !== inc) return; // still that run, under that number
+      const id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      const done = new Promise(res => { cadWait.set(id, res); setTimeout(() => { if (cadWait.delete(id)) res(null); }, 60000); });
+      toPage('action', { name: 'fillTemplate', recordId: run.recordId, body: { v: 1, fields, items: [] }, tplName: 'Call log times', tplId: null, items: false, auto: id });
+      const p = await done;
+      if (!p || !p.ok) return;
+      const bad = new Set((p.refused || []).map(x => String(x.address || '')));
+      for (const [tn, g] of Object.entries(going)) if (!bad.has(g.a)) mem.wrote[tn] = g.hm;
+      await sset({ [key]: mem });
+      toPage('action', { name: 'note', recordId: run.recordId, msg: `Call log times put on the run${p.held ? ' (held until ESO answers)' : ''}: ${names.join(', ')}.`, level: 'info' });
+      cadStale = run.recordId;
+      // the Quick PCR shows them at once, unless the medic is typing or in an entry's window
+      if (tplWin && ed && ed.quick && ed.quick.recordId === run.recordId && !ed.quick.modal) { const a = shadow && shadow.activeElement; if (!a || !/^(INPUT|TEXTAREA)$/.test(a.tagName)) renderEditor(); }
+    } catch (e) { /* no signal, or the table is away: looked at again in half a minute */ } finally { cadBusy = false; cadTimesShow(); }
+  }
+  // ESO's own Incident tab is read again so it shows the new times: only when nobody is in the middle of something (no Quick
+  // PCR open, nothing touched for eight seconds), and only on that tab
+  function cadTimesShow() {
+    if (!cadStale || tplWin || Date.now() - lastInputAt < 8000) return;
+    const s = lastStatus; if (!s || s.currentRecordId !== cadStale) { cadStale = null; return; }
+    if (s.lastView && s.lastView.recordId === cadStale && s.lastView.view === 'Incident') { cadStale = null; reReadOpenTab().catch(() => {}); }
+    else cadStale = null; // another tab is open: the Incident tab is read afresh when it is opened
+  }
+  setInterval(() => { cadTimesCheck(); }, 30000);
   // the paperwork goes by itself too: when the Attachments page is left and when the form is shut
   function quickAttAuto(recordId) { if (!autoOn() || !recordId) return; quickAttSend(recordId).then(() => quickAttOff(recordId)).catch(() => { /* it stays queued */ }); }
   function quickBody() {
@@ -8253,6 +8322,7 @@
     tplView = 'edit'; renderEditor();
     tplLoad().catch(() => {});
     quickValidation();
+    cadTimesCheck();
     // the notes for the AI narrative are read now, so the Narrative Data button can say whether they are all done
     if (featureOn('ai')) { const rid = ed.quick.recordId; quickNarLoad(rid).then(() => { if (tplWin && ed && ed.quick && ed.quick.recordId === rid && !ed.quick.modal) renderEditor(); }).catch(() => {}); }
   }
