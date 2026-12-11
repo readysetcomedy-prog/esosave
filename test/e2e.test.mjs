@@ -3697,14 +3697,15 @@ test('call times from the call log: with the feature on, the times of the call w
     const times = async () => (await T.record(id)).tree.incident?.incidentTimes || {};
     const call = (x) => seed([{ id: 'cl-x', runnumber: incOther + '-NOT', date: '2026-09-15', dispatched: '09:00:00' }, { id: 'cl-1', runnumber: inc, date: '2026-09-15', notifieddate: '2026-09-15', notified: '13:58:00', dispatched: '14:02:00', enroute: '14:04:00', onscene: '14:11:00', returntime: '15:30:00', ...x }]);
     await call({});
-    await waitFor(async () => { const t = await times(); return t.onSceneTime === '01/01/1890 14:11:00' && t.callReceivedTime === '01/01/1890 13:58:00'; }, { label: 'the times of its own call, by themselves', timeout: 45000 });
+    await waitFor(async () => { const t = await times(); return t.onSceneTime === '01/01/1890 14:11:00' && t.callReceivedTime === '01/01/1890 14:02:00'; }, { label: 'the times of its own call, by themselves', timeout: 45000 });
     { const t = await times();
       assert.deepEqual([t.dispatchedTime, t.enRouteTime, t.onSceneDate, t.dispatchedDate], ['01/01/1890 14:02:00', '01/01/1890 14:04:00', '09/15/2026 00:00:00', '09/15/2026 00:00:00'], 'as ESO keeps a call time: the clock time, and its day beside it');
+      assert.deepEqual([t.psapCallTime, t.callReceivedTime, t.psapCallDate, t.callReceivedDate], ['01/01/1890 14:02:00', '01/01/1890 14:02:00', '09/15/2026 00:00:00', '09/15/2026 00:00:00'], 'the dispatched time is the PSAP call and the call received too; the notified time (13:58) goes nowhere');
       assert.deepEqual([t.departSceneTime ?? null, t.atDestinationTime ?? null, t.callClosedTime ?? null], [null, null, null], 'what the call log does not have yet is not written; the dispatchers\' return time goes nowhere'); }
-    assert.ok(((await T.run(id)).log || []).some(l => /Call log times put on the run: call received 13:58, dispatched 14:02, en route 14:04, on scene 14:11\./.test(l.msg || '')), 'the log says what went');
+    assert.ok(((await T.run(id)).log || []).some(l => /Call log times put on the run: psap call 14:02, call received 14:02, dispatched 14:02, en route 14:04, on scene 14:11\./.test(l.msg || '')), 'the log says what went');
     // ---- a new time in the call log follows; a time ESO Save wrote is corrected when the call log corrects it
     await call({ transport: '14:29:00', dispatched: '14:03:00' });
-    await waitFor(async () => { const t = await times(); return t.departSceneTime === '01/01/1890 14:29:00' && t.dispatchedTime === '01/01/1890 14:03:00'; }, { label: 'the new time, and the corrected one', timeout: 45000 });
+    await waitFor(async () => { const t = await times(); return t.departSceneTime === '01/01/1890 14:29:00' && t.dispatchedTime === '01/01/1890 14:03:00' && t.psapCallTime === '01/01/1890 14:03:00' && t.callReceivedTime === '01/01/1890 14:03:00'; }, { label: 'the new time, and the corrected one in all three places', timeout: 45000 });
     // ---- a time changed in ESO by hand is left alone, whatever the call log says after
     await app(() => { window.app.edit('incident', 'incident.incidentTimes.onSceneTime', '01/01/1890 14:15:00', 'time'); return window.app.flush(); });
     await waitFor(async () => (await times()).onSceneTime === '01/01/1890 14:15:00', { label: 'changed by hand in ESO' });

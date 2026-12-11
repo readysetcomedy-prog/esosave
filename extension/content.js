@@ -124,7 +124,7 @@
   const can = (perm) => isAdmin() || !!(myManager() && myManager().perms && myManager().perms[perm]);
   // New features are off for the crews until the owner turns each on under Management (`features` in the agency row);
   // off, a feature is there only for the owner and for a manager given "Try new features", so it can be tried before it is released
-  const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs'], ['ai', 'AI check and narrative', 'Check PCR before Narrative and Generate narrative (D-CHART-MS), in the Quick PCR and in ESO\'s own narrative box; the check list goes to the billers'], ['cadTimes', 'Call times from the call log', 'the times of the call (received, dispatched, en route, on scene, left scene, at destination, call closed) go onto the open run from the call log by themselves, with no CAD pull, when the call log\'s run number is the run\'s incident number; a time changed in ESO by hand is left alone'], ['aiPaper', 'AI paperwork', 'in the Quick PCR: a facesheet, PCS or monitor printout is read as soon as it is attached and put on the form, with the tip that explains it (each paper read costs money; with this off, papers are only read when a narrative is being made)']];
+  const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs'], ['ai', 'AI check and narrative', 'Check PCR before Narrative and Generate narrative (D-CHART-MS), in the Quick PCR and in ESO\'s own narrative box; the check list goes to the billers'], ['cadTimes', 'Call times from the call log', 'the times of the call (dispatched, which is also ESO\'s PSAP call and call received; en route, on scene, left scene, at destination, call closed) go onto the open run from the call log by themselves, with no CAD pull, when the call log\'s run number is the run\'s incident number; a time changed in ESO by hand is left alone'], ['aiPaper', 'AI paperwork', 'in the Quick PCR: a facesheet, PCS or monitor printout is read as soon as it is attached and put on the form, with the tip that explains it (each paper read costs money; with this off, papers are only read when a narrative is being made)']];
   // Who has a feature (the owner, 2026-12-11, after the website's own access list): it is off for everyone or on for everyone,
   // and a person named in its list is the exception (`features.people[<feature>][<person id>] = { on, name }`): on for them
   // while it is off for everyone, off for them while it is on. THE OWNER HAS NOTHING BY BEING THE OWNER: off for everyone is
@@ -5876,13 +5876,16 @@
   // read from the call log every half minute and what is new is written onto the run, as the Quick PCR writes a time.
   //   ONLY the call whose run number IS the run's incident number ("it doesn't push unless the run number matches the incident
   //   number in eso"); two calls under one number are nobody's.
-  //   notified → call received, dispatched, en route, on scene, transport → left scene, destination → at destination,
-  //   ten eight → call closed (his words: "transport is depart scene, ignore returning that's just for dispatchers, ten eight
+  //   dispatched → PSAP call, call received and dispatched; en route, on scene, transport → left scene, destination → at
+  //   destination, ten eight → call closed (his words: "transport is depart scene, ignore returning that's just for dispatchers, ten eight
   //   is call closed").
   //   A time the run does not have is written. A time ESO Save wrote is written again when the call log changes it. A time that
   //   is on the run from anywhere else (typed in ESO, a CAD pull) and differs is LEFT ALONE, and the log says so once.
   //   The call log keeps one date and clock times: a time more than six hours before the one ahead of it is the next day's.
-  const CAD_MAP = [['notified', 'callReceived'], ['dispatched', 'dispatched'], ['enroute', 'enRoute'], ['onscene', 'onScene'], ['transport', 'departScene'], ['destination', 'atDestination'], ['teneight', 'callClosed']];
+  // The dispatched time is ESO's PSAP call, call received and dispatched alike (the owner, 2026-12-11: "dispatched should be pulled
+  // for all three"; ESO's own advice to the agency, because a scheduled call's notified time is days before it is run and made
+  // calls look days long). The call log's notified time goes nowhere.
+  const CAD_MAP = [['dispatched', ['psapCall', 'callReceived', 'dispatched']], ['enroute', ['enRoute']], ['onscene', ['onScene']], ['transport', ['departScene']], ['destination', ['atDestination']], ['teneight', ['callClosed']]];
   const cadWait = new Map(); let cadBusy = false, cadSeenRun = null, cadStale = null; // (`lastInputAt`: the last time ESO's own page was touched)
   async function cadTimesCheck() {
     if (cadBusy || off() || !featureOn('cadTimes') || !catalog || !lastStatus || !lastStatus.online || lastStatus.loggedOut || tplFilling) return;
@@ -5890,7 +5893,7 @@
     cadBusy = true;
     try {
       const inc = String(run.incidentNumber).trim();
-      const rows = await agencyGet(`call_log_entries?runnumber=eq.${encodeURIComponent(inc)}&select=id,runnumber,date,notifieddate,notified,dispatched,enroute,onscene,transport,destination,teneight&limit=3`);
+      const rows = await agencyGet(`call_log_entries?runnumber=eq.${encodeURIComponent(inc)}&select=id,runnumber,date,dispatched,enroute,onscene,transport,destination,teneight&limit=3`);
       const hit = (rows || []).filter(r => String(r.runnumber || '').trim() === inc);
       if (hit.length !== 1) return; // no call under that number, or more than one: not this run's for certain
       const row = hit[0], T = ownTimes(), key = 'cadt:' + run.recordId, mem = (await sget(key))[key] || { wrote: {}, said: {} }, cur = run.times || {};
@@ -5898,11 +5901,11 @@
       const dayOf = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }, mdyOfDay = (d) => `${two(d.getMonth() + 1)}/${two(d.getDate())}/${d.getFullYear()}`;
       const base = dayOf(row.date); if (!base) return;
       const fields = {}, going = {}, names = []; let prev = null, add = 0, changed = false;
-      for (const [col, name] of CAD_MAP) {
+      for (const [col, into] of CAD_MAP) {
         const hm = hmOf(row[col]); if (!hm) continue;
-        let day;
-        if (col === 'notified') day = dayOf(row.notifieddate) || base; // the call can come in the day before it is run
-        else { if (prev !== null && mins(hm) < prev - 360) add++; prev = mins(hm); day = new Date(base.getFullYear(), base.getMonth(), base.getDate() + add); }
+        if (prev !== null && mins(hm) < prev - 360) add++; prev = mins(hm);
+        const day = new Date(base.getFullYear(), base.getMonth(), base.getDate() + add);
+        for (const name of into) {
         const tn = name + 'Time', tf = T[tn], df = T[name + 'Date']; if (!tf) continue;
         const have = cur[tn] || '', last = mem.wrote[tn];
         if (have === hm) { if (mem.wrote[tn] !== hm && last !== undefined) { mem.wrote[tn] = hm; changed = true; } continue; }
@@ -5912,6 +5915,7 @@
         fields[tf.a] = { r: tf.r, t: tf.t, v: tf.t === 'datetime' ? `${mdyOfDay(day)} ${hm}:00` : `01/01/1890 ${hm}:00` };
         if (df) fields[df.a] = { r: df.r, t: df.t, v: `${mdyOfDay(day)} 00:00:00` };
         going[tn] = { hm, a: tf.a }; names.push(`${name.replace(/([A-Z])/g, ' $1').toLowerCase()} ${hm}`);
+        }
       }
       if (!Object.keys(fields).length) { if (changed) await sset({ [key]: mem }); return; }
       const now = currentRun(); if (!now || now.recordId !== run.recordId || now.locked || String(now.incidentNumber || '').trim() !== inc) return; // still that run, under that number

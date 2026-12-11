@@ -495,6 +495,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.19.2: the dispatched time is ESO's PSAP call, call received and dispatched alike** (the
+  owner, 2026-12-11: "dispatched should be pulled for all three ... We were having issues with
+  scheduled calls saying that they took several days to complete ... Eso doesn't distinguish so
+  they told us best to use dispatched time"). `CAD_MAP` is now column → the ESO times it fills;
+  the call log's `notified` and `notifieddate` are not read at all. A run where 0.19.1 had
+  written call received from the notified time is corrected by itself (ESO Save wrote it, so the
+  new value replaces it). **Do not map notified to anything.**
 - **0.19.1: call times from the call log** (the owner, 2026-12-11: "what if we updated the times
   ... in real time? ... eso save pulls in and puts it in from the database rather than the cad
   pull"; "it doesn't push unless the run number matches the incident number in eso"; "transport
