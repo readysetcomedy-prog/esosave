@@ -165,6 +165,8 @@ const PCS = `You are checking up to three things on an Illinois HFS 2270 Physici
 When in doubt, ok=true: a crew is sent back to the facility on your word, so say ok=false only when it is plain. "why" is one short plain sentence, under 140 characters, naming what on the form; empty when ok.
 Return JSON: {"judge":{"<check>":{"ok":true,"why":""}}} with exactly the checks in want.`;
 
+// the most the chart's ECG notes box holds (the extension sends ESO's own limit; 255 when it does not)
+const noteMax = (lists: any) => { const n = Number(lists && lists.noteMax); return n >= 60 && n <= 2000 ? Math.floor(n) : 255; };
 const READ: Record<string, (lists: any) => string> = {
   // The HFS 2270 itself, read as it is: every blank and every box by its own label. Nothing is judged here: what is to change on
   // it is worked out in the extension, from the agency's own list of checks.
@@ -205,9 +207,11 @@ The patient is the person the sheet is about, not the guarantor, the insured, th
   strip: (lists) => `You are reading a CARDIAC MONITOR PRINTOUT (a strip, a 12-lead, a code summary or a vitals trend report) for an ambulance crew. Read ONLY the numbers and words the monitor PRINTED. Do not interpret the waveform yourself. Every time you give is the time of day only (HH:MM), never a date: the date printed on the strip is not used.
 
 Return ONLY JSON, no markdown:
-{"vitals":[{"time":"HH:MM, 24 hour, as printed","hr":"","sys":"","dia":"","spo2":"","rr":"","etco2":""}],"ekg":[{"time":"HH:MM","type":"exactly one of: ${(Array.isArray(lists && lists.ecgTypes) ? lists.ecgTypes : []).join(" | ")} (or empty)","rhythm":["only when the monitor printed an interpretation: the matching name(s), exactly, from: ${(Array.isArray(lists && lists.rhythms) ? lists.rhythms : []).join(" | ")}"],"notes":"the monitor's own printed interpretation and measurements (rate, PR, QRS, QT/QTc, axis, statements), as printed"}],"unreadable":["each thing that is on the printout but could not be read with certainty, or has no printed time"]}
+{"vitals":[{"time":"HH:MM, 24 hour, as printed","hr":"","sys":"","dia":"","spo2":"","rr":"","etco2":""}],"ekg":[{"time":"HH:MM","type":"exactly one of: ${(Array.isArray(lists && lists.ecgTypes) ? lists.ecgTypes : []).join(" | ")} (or empty)","rhythm":["only when the monitor printed an interpretation: the matching name(s), exactly, from: ${(Array.isArray(lists && lists.rhythms) ? lists.rhythms : []).join(" | ")}"],"notes":"the monitor's own printed interpretation and measurements, summarised to fit the chart's notes box (see NOTES)"}],"unreadable":["each thing that is on the printout but could not be read with certainty, or has no printed time"]}
 
-A standard 12-lead is the "Left Sided / Normal" type when the list has one. One "vitals" entry for each printed time that has at least one value; numbers only, no units; "" for what is not printed at that time. One "ekg" entry for each strip or 12-lead with a printed time. A value without a printed time is not entered: list it under "unreadable". NEVER guess a digit.`,
+A standard 12-lead is the "Left Sided / Normal" type when the list has one. One "vitals" entry for each printed time that has at least one value; numbers only, no units; "" for what is not printed at that time. One "ekg" entry for each strip or 12-lead with a printed time. A value without a printed time is not entered: list it under "unreadable". NEVER guess a digit.
+
+NOTES: the chart's notes box holds ${noteMax(lists)} characters, so each "notes" is AT MOST ${noteMax(lists) - 25} characters, spaces included, and complete in itself: never a sentence or a word cut off. When the printout says more than fits, summarise it: the monitor's interpretation statements first (an acute MI or STEMI statement always, in the monitor's words), then the measurements in short form (rate, PR, QRS, QT/QTc, axis), dropping what matters least. Short forms a medic reads at a glance, no filler. Only what is printed.`,
 };
 
 // any other paper, read only for what it adds to the narrative (never put on the form)

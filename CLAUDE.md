@@ -495,6 +495,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.17.15: the monitor's reading is summarised by the AI to fit ESO's ECG notes box** (the
+  owner, 2026-12-11: "why wouldn't we just have it summarize in 255 or less instead of gibberish
+  if only a segment goes in"). The strip read sends ESO's own limit (`lists.noteMax`, 255 when
+  the field list gives none); the prompt's NOTES rule asks for at most limit minus 25 characters,
+  complete in itself, the interpretation statements first (an acute MI statement always), then
+  the measurements in short form. The cut of 0.17.14 stays as the net behind it. Live trial on a
+  made-up 12-lead with ten printed statements, three times: 235, 237 and 243 characters, all whole.
 - **0.17.14: a text is cut to the length ESO's own box holds before it is sent** (2026-12-10).
   The 500 catcher named "Notes of the 13:31 entry (vitals tab)": the monitor's reading had been
   written as the ECG notes up to 1,000 characters, and ESO's field list gives that box 255

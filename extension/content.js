@@ -6913,7 +6913,7 @@
     const root = Object.keys(catalog.items || {}).find(r => catalog.items[r] === 'vital'), VM = root ? memberFields(root) : [], vm = (rel) => VM.find(m => m.rel === rel);
     try {
       const key = attKey(qk.recordId, doc.id), pages = ((await sget(key))[key] || []).slice(0, 8);
-      const lists = kind === 'strip' ? { rhythms: names((vm('cardiacMonitoring.ecgRhythm') || {}).l), ecgTypes: names((vm('cardiacMonitoring.ecgTypeId') || {}).l) } : {};
+      const lists = kind === 'strip' ? { rhythms: names((vm('cardiacMonitoring.ecgRhythm') || {}).l), ecgTypes: names((vm('cardiacMonitoring.ecgTypeId') || {}).l), noteMax: (vm('cardiacMonitoring.ecgNotes') && quickLimit(vm('cardiacMonitoring.ecgNotes')).len) || 255 } : {};
       // A Physician Certification is read by the AI too (`pcsRead`, since 0.16.2), by a prompt of its own: every blank and every box.
       // It reads the form's one page: the first picture (what follows it in the packet is another form).
       const d = kind === 'pcs' ? await pcsRead(doc, pages[0]) : ((await aiCall('read', { kind, pages, lists })).data || {});
