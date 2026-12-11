@@ -4422,7 +4422,7 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
     assert.deepEqual([p.status, p.label, p.reason, p.pcs.ok, p.pcs.issues], ['na', 'Physician Certification (PCS)', '1 thing to change, as it was last checked', false, ['Per HFS 2270 rules, the Ambulance side of the form (page 1) is the one to be completed for an ambulance: this is the Medicar/Service Car side.']], 'the PCS as it was last checked, with the list'); }
   { const sc = row.checks.find(c => c.key === 'scores');
     assert.deepEqual([sc.status, sc.scores.quality.score, sc.scores.audit.score, sc.scores.audit.limit, sc.reason], ['na', 86, 58, 'call', 'Well documented for what it was, but the transport itself may not meet the necessity criteria.'], 'the two scores go to the billers with the list');
-    assert.deepEqual([row.fix_count, row.pass_count], [1, 9], 'and are not counted as something passed or to fix'); }
+    assert.deepEqual([row.fix_count, row.pass_count], [1, 10], 'and are not counted as something passed or to fix (the paperwork is read afresh for the list: the certification put on the run just now counts as attached)'); }
   // possible conflicts: a list of their own, for a biller to look at; not a line of the check, and counted nowhere
   { const cf = row.checks.find(c => c.key === 'conflicts');
     assert.deepEqual([cf.status, cf.reason, cf.conflicts], ['na', '1 for a biller to check', ['The exam marks the legs normal (Assessment 14:13); the crew\'s note of the scene says contractures of both legs.']]);
@@ -4463,6 +4463,18 @@ test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative besid
   await app(() => document.querySelector('narrative-entry-shelf35ai .shelf-header-controls button').click());
   await waitFor(async () => /^D: Stand-in/.test((await T.record(id)).tree.narrative?.narrative?.chiefNarrative || ''), { label: 'saved by ESO' });
   await waitFor(async () => (await q('[data-aieso]')) === null, { label: 'the button goes with ESO\'s box' });
+  // the medic does not wait for the billers' check (the owner, 2026-12-11): it finishes by itself, and one that did not finish
+  // because the page was shut is done the next time ESO is open here
+  await seed('esosave_run_checks', []);
+  { const k = 'ainar:' + id, d = (await T.storage())[k];
+    assert.ok(d.ai.final === true && !d.ai.finalDue, 'done: nothing is owed');
+    d.ai.final = false; d.ai.finalDue = Date.now(); await T.setStorage({ [k]: d }); }
+  await T.page.reload();
+  await waitFor(() => T.page.evaluate(() => !!window.__esosave), { label: 'the page again' });
+  await app((i) => window.app.use(i), id);
+  const row2 = await waitFor(async () => (await table('esosave_run_checks'))[0] || null, { label: 'the billers\' list, made after the page was shut', timeout: 40000 });
+  assert.deepEqual([row2.run_number, row2.checks.some(c => c.key === 'scores'), row2.checks.some(c => c.key === 'narrative')], [inc + '-B', true, true]);
+  await waitFor(async () => { const a = ((await T.storage())['ainar:' + id] || {}).ai || {}; return a.final === true && !a.finalDue; }, { label: 'and nothing is owed any more' });
 });
 
 test('the AI narrative on a transport: a box of its own for where the patient was left and how (one place, one thing the patient was left on, how the patient was moved over), with no Nothing of Note; it goes to the AI with the notes', async () => {

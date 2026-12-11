@@ -271,6 +271,7 @@
       if (panelOpen) renderPanel();
     } else if (type === 'status' && payload) {
       lastStatus = payload;
+      if (!aiFinalResumed) setTimeout(aiFinalResume, 6500);
       attRetry(); autoSignSoon();
       // the Quick PCR's times follow ESO as they come in (a CAD import, a time entered on the page)
       if (tplWin && ed && ed.quick) { const el = tplWin.querySelector('[data-qtimes]'); if (el) { const t = document.createElement('template'); t.innerHTML = quickTimes(); if (t.content.firstElementChild && t.content.firstElementChild.outerHTML !== el.outerHTML) {
@@ -6580,7 +6581,8 @@
       pcsCtx: () => st.pcsCtx || {}, // what the run says, for the PCS checks that are against the run
       localFixes: () => st.timeFixes || [], // what the arithmetic found (see `aiTimeFacts`): cards of their own, ahead of the AI's
       left: () => (aiEsoVal && aiEsoVal.recordId === st.recordId ? aiEsoVal.left : null), sawLeft: (n) => { aiEsoVal = { recordId: st.recordId, left: n, at: Date.now() }; }, stamp: () => runStamp(st.recordId),
-      transfer: () => null, sent: true, draw: () => aiEsoDraw() };
+      transfer: () => null, sent: true, draw: () => aiEsoDraw(),
+      save: () => sset({ ['ainar:' + st.recordId]: { notes: st.notes, step: st.step, ai: { ...st.ai, busy: null, error: '' }, at: Date.now() } }) };
   }
   // ESO's issues as lines: one for each thing, an entry's with the time of each entry it means
   function wantLines(issues) {
@@ -6751,7 +6753,7 @@
   // the panel: the same on the form's Narrative card and in the window over ESO's narrative box
   function aiPanelHtml(src) {
     const ai = src.ai, cs = ai.checks || [], fix = cs.filter(c => c.status === 'fix').length, qs = ai.qs || [], mark = { pass: ['✓', '#15803d'], fix: ['!', '#b91c1c'], na: ['–', '#64748b'] };
-    const busy = { check: ['Checking the PCR…', 'ESO\'s validation, the call log, the paperwork, and the AI\'s reading of the run. This can take up to a minute.'], write: ['The AI is writing the narrative…', 'This can take up to a minute.'], final: ['Checking the run once more, with the narrative…', 'This list is what the billers will see.'] }[ai.busy];
+    const busy = { check: ['Checking the PCR…', 'ESO\'s validation, the call log, the paperwork, and the AI\'s reading of the run. This can take up to a minute.'], write: ['The AI is writing the narrative…', 'This can take up to a minute.'], final: ['The narrative is in the box: you do not need to wait.', 'Close this and read it. The run is being checked once more with its narrative for the billers, and that finishes by itself.'] }[ai.busy];
     const qHtml = qs.map(q => { const x = ai.ans[q.id] || {}, link = aiFixField(q), opts = link ? link.opts : q.quickAnswers.map(o => [o, o]);
       return `<div class="aiq" data-aiq="${esc(q.id)}" data-kind="${esc(q.kind)}" style="border:2px solid ${aiDone(q, x) ? '#16a34a' : '#dc2626'};border-radius:12px;padding:10px 12px;margin:0 0 10px;background:#fff">
         ${q.issue ? `<div data-aiissue style="font-weight:700;color:#b91c1c;margin-bottom:4px">${q.kind === 'conflict' ? 'Does not agree' : 'Missing'}${q.area ? ` · ${esc(AI_CHECKS[q.area] || q.area)}` : ''}: <span style="color:#111;font-weight:600">${esc(q.issue)}</span></div>` : ''}
@@ -7242,13 +7244,23 @@
       if (!src.setNarrative(text)) throw new Error('the narrative box could not be found');
       ai.last = text; ai.wroteAt = Date.now();
     } catch (e) { ai.busy = null; ai.error = `The AI could not write it (${e.message}). Nothing was changed: try again, or write it by hand.`; src.draw(); return; }
-    // the billers' data: the run checked once more, with its narrative
-    ai.busy = 'final'; src.draw();
+    // The narrative is in the box: the medic is done here and is told so at once (the owner, 2026-12-11). The run is checked once
+    // more with its narrative for the billers, and that finishes by itself: with this window closed, on another tab of the
+    // run, with another run's window open, and, when the page was shut before it finished, the next time ESO is open on this
+    // device with the run still known (`aiFinalResume`).
+    ai.finalDue = Date.now(); ai.finalStored = stored || null; ai.finalTries = 0; ai.busy = 'final'; if (src.save) src.save(); src.draw();
+    if (src.kind === 'eso') notice('Narrative generated', 'It is in ESO\'s narrative box: read it, correct it, then press ESO\'s OK to save it. The billers\' list finishes by itself.', 6000);
+    await aiFinal(src, stored, summary);
+  }
+  // the billers' data: the run checked once more, with its narrative. Nothing here waits on the window being open.
+  async function aiFinal(src, stored, summary) {
+    const ai = src.ai; ai.busy = 'final';
     try {
+      await attLoad();
+      if (!summary) { summary = await src.summary(); aiGiven = { recordId: src.recordId, text: summary }; }
       const { out, entry } = await aiKnown(src, []);
       out.push({ key: 'narrative', label: AI_CHECKS.narrative, status: 'pass', reason: 'Written by the AI, in D-CHART-MS.' });
       const chk = await aiCall('check', { summary, narrative: ai.last, answers: aiAnswers(ai) }).catch(e => ({ failed: e.message }));
-      if (!src.alive()) return;
       for (const c of (chk.checks || [])) if (AI_CHECKS[c.key] && ['pass', 'fix', 'na'].includes(c.status)) out.push({ key: c.key, label: AI_CHECKS[c.key], status: c.status, reason: String(c.reason || '') });
       (ai.qs || []).forEach((q, n) => { const x = ai.ans[q.id] || {}; if (!x.ack) return; const said = (x.p || []).concat(norm(x.t || '') ? [norm(x.t)] : []).join('; ');
         out.push({ key: 'ack' + (n + 1), label: 'Acknowledged by the crew', status: 'na', ack: true, reason: `The AI raised: ${q.issue || q.question} The crew ${said ? `answered: ${said}` : 'acknowledged it and wrote nothing.'}`.slice(0, 600) }); });
@@ -7265,10 +7277,27 @@
       ai.checks = out; ai.checkedAt = Date.now(); ai.entry = entry; ai.final = true;
       ai.run = src.run; // as it is now, not as it was when the PCR was first checked
       aiStoreChecks(ai, src.sent, stored); ai.storedRun = ai.run;
+      if (chk.failed && (ai.finalTries || 0) < 3) ai.finalDue = ai.finalDue || Date.now(); else { delete ai.finalDue; delete ai.finalStored; delete ai.finalTries; } // one that did not come back is tried again the next time ESO is open here
     } catch (e) { ai.error = `The narrative is written. The last check could not be done (${e.message}).`; }
     aiPapersDone(src);
-    ai.busy = null; src.draw();
-    if (src.kind === 'eso') notice('Narrative generated', 'It is in ESO\'s narrative box: read it, correct it, then press ESO\'s OK to save it.', 6000);
+    ai.busy = null; if (src.save) src.save(); src.draw();
+  }
+  // A billers' check that did not finish (the page was shut right after the narrative was written, or the AI did not answer)
+  // is done the next time ESO is open on this device with that run still known: once for each loading of the page.
+  const aiT0 = Date.now(); let aiFinalResumed = false;
+  async function aiFinalResume() {
+    if (aiFinalResumed || Date.now() - aiT0 < 6000 || !lastStatus || !catalog || !featureOn('ai')) return;
+    aiFinalResumed = true;
+    try {
+      const all = await sget(null), due = Object.keys(all).filter(k => k.startsWith('ainar:') && all[k] && all[k].ai && all[k].ai.finalDue && all[k].ai.last && Date.now() - all[k].ai.finalDue < 3 * 86400000 && (all[k].ai.finalTries || 0) < 3);
+      for (const k of due.slice(0, 3)) {
+        const rid = k.slice(6), run = (lastStatus.runs || []).find(r => r.recordId === rid); if (!run) continue;
+        if (aiEso && aiEso.recordId === rid && aiEso.ai.busy) continue; // it is being worked on in its own window
+        const d = all[k], st = aiEso && aiEso.recordId === rid ? aiEso : { recordId: rid, run: d.ai.run || run.incidentNumber || '', notes: d.notes && typeof d.notes === 'object' ? d.notes : {}, step: d.step || 'check', parts: aiPartsOf(run), ai: { ...aiNew(), ...d.ai, error: '' } };
+        st.ai.finalTries = (st.ai.finalTries || 0) + 1;
+        await aiFinal(aiSrcEso(st), st.ai.finalStored || null, null);
+      }
+    } catch (e) { /* tried again at the next loading */ }
   }
   // Papers the paperwork reader has not read (it is off, or they were attached before it was on) are read now, only for what
   // they say: nothing is put on the form and no report is shown. A paper already sent stays on the device for this until the

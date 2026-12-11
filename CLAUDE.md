@@ -495,6 +495,16 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.18.1: the medic does not wait for the billers' check** (the owner, 2026-12-11). `aiGen`
+  says "Narrative generated" the moment the text is in ESO's box; the check with the narrative
+  for the billers is `aiFinal`, which no longer stops when the window is not this run's
+  (`src.alive()` is not asked after the narrative is written) and saves its own run's state
+  (`src.save`). `ai.finalDue` is set when the narrative is written and cleared when the list is
+  stored; `aiFinalResume` (once per page load, 6 s in, runs still known to this browser, up to
+  3 days and 3 tries) finishes one the page was shut on or the AI did not answer. Closing the
+  window never stopped the check (`aiEsoClose` keeps `aiEso`): what was wrong was that the
+  window said to wait and the notice came after. `aiFinal` loads the attachment list afresh,
+  so the paperwork line counts what is attached now.
 - **0.18.0: the Quick PCR and the run say the same** (the owner, 2026-12-11: "the browser already
   knows ... whatever the last thing the browser says has happened in that run for that thing
   shows up in the quick pcr", and what was pushed stays editable; "same tablet, or push first" is
