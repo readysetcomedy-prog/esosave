@@ -4259,6 +4259,27 @@ test('new features are off for the crews until the owner turns them on under Man
   await card(id);
   await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR', { label: 'Quick PCR for the medic' });
   assert.equal(await runBtn(id, 'mktpl'), null, 'still no Make a Template');
+  // the owner is in each list too (the owner, 2026-12-11): off for themselves, they see it as someone without it does; on
+  // again, or their name removed, they have it; Management stays theirs throughout
+  const OWNER = 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0';
+  const toRuns = async () => { await shEval(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-act=runs]'); if (b) b.click(); }); await waitFor(() => shEval((i) => !!document.getElementById('esosave-host').shadowRoot.querySelector(`.panel .run[data-id="${i}"] [data-act=toggle-log]`), id), { label: 'back on the runs' }); };
+  const self = (act) => shEval(([a, me]) => { const box = document.getElementById('esosave-host').shadowRoot.querySelector('.mgmt [data-fk=quickPcr]'); if (a === 'feat-clear') box.querySelector(`[data-fpid="${me}"] [data-act=feat-clear]`).click(); else { box.querySelector('[data-featsel]').value = me; box.querySelector(`[data-act=${a}]`).click(); } }, [act, OWNER]);
+  const forOwner = async () => ((((await dbRow()).settings.features || {}).people || {}).quickPcr || {})[OWNER];
+  await asOwner(); await mgmt();
+  assert.ok(await shEval((me) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.mgmt [data-fk=quickPcr] [data-featsel] option')).some(o => o.value === me && /GASTON, MICHAEL \(you\)/.test(o.textContent)), OWNER), 'the owner is in the list');
+  await toRuns(); assert.equal(await runBtn(id, 'quick'), 'Quick PCR', 'the owner has it without being named');
+  await mgmt(); await self('feat-off');
+  await waitFor(async () => (await forOwner())?.on === false, { label: 'off for the owner, by their own hand' });
+  await toRuns(); await waitFor(async () => (await runBtn(id, 'quick')) === null, { label: 'no Quick PCR for the owner now' });
+  await mgmt();
+  assert.match(await shEval((me) => document.getElementById('esosave-host').shadowRoot.querySelector(`.mgmt [data-fk=quickPcr] [data-fpid="${me}"]`).textContent, OWNER), /GASTON, MICHAEL \(you\) · off for you/, 'Management is still theirs, and says so');
+  await self('feat-on');
+  await waitFor(async () => (await forOwner())?.on === true, { label: 'on for the owner again' });
+  await toRuns(); await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR', { label: 'Quick PCR is back' });
+  await mgmt(); await self('feat-off'); await waitFor(async () => (await forOwner())?.on === false, { label: 'off once more' });
+  await mgmt(); await self('feat-clear');
+  await waitFor(async () => (await forOwner()) === undefined, { label: 'the owner\'s name removed' });
+  await toRuns(); await waitFor(async () => (await runBtn(id, 'quick')) === 'Quick PCR', { label: 'back to having everything' });
 });
 
 test('the AI narrative: ESO\'s own narrative box has Generate AI Narrative beside its OK once the report is finished; first the notes of each part of the call (red until filled or Nothing of Note, spoken or typed), then Check PCR, then the cards to answer, then Generate narrative into ESO\'s box and the billers\' list; nothing that names the patient goes to the AI', async () => {

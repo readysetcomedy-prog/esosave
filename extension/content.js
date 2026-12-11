@@ -117,12 +117,15 @@
   // off, a feature is there only for the owner and for a manager given "Try new features", so it can be tried before it is released
   const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs'], ['ai', 'AI check and narrative', 'Check PCR before Narrative and Generate narrative (D-CHART-MS), in the Quick PCR and in ESO\'s own narrative box; the check list goes to the billers'], ['aiPaper', 'AI paperwork', 'in the Quick PCR: a facesheet, PCS or monitor printout is read as soon as it is attached and put on the form, with the tip that explains it (each paper read costs money; with this off, papers are only read when a narrative is being made)']];
   // The owner can also turn a feature on or off for a person by name (`features.people[<feature>][<person id>] = { on, name }`),
-  // whatever it is for everyone: a few can have it first, or a few can be left without it. The owner always has it.
+  // whatever it is for everyone: a few can have it first, or a few can be left without it. The owner has every feature,
+  // unless they turned one on or off for themselves by name (the owner, 2026-12-11: "I should be in the list as well so I can
+  // give myself permissions and take it away", to see that the switch works as it does for others). Management is the
+  // owner's whatever these say, so it can always be taken back.
   const featureOn = (k) => {
     const F = settings.features && typeof settings.features === 'object' ? settings.features : {};
     const mine = userId && F.people && F.people[k] ? F.people[k][userId] : null;
-    if (isAdmin()) return true;
     if (mine && typeof mine.on === 'boolean') return mine.on;
+    if (isAdmin()) return true;
     return can('preview') || F[k] === true;
   };
   // New Record is the one grant the owner does not hold by being the owner: it is off for them too
@@ -1258,10 +1261,10 @@
     } else parts.push(locked('Managers'));
     if (isAdmin()) {
       const F = (settings.features && typeof settings.features === 'object') ? settings.features : {};
-      parts.push(`<div class="msec"><div class="mh">New features</div><div class="muted">Off, a feature is there only for you and for a manager given "Try new features", so it can be tried before the crews have it. On, everyone has it.</div>` +
-        FEATURES.map(([k, name, what]) => { const ppl = Object.entries((F.people || {})[k] || {}), all = ((facilityTypes && facilityTypes.crew) || []).filter(c => c.name && c.id !== userId).sort((a, b) => a.name.localeCompare(b.name));
+      parts.push(`<div class="msec"><div class="mh">New features</div><div class="muted">Off, a feature is there only for you and for a manager given "Try new features", so it can be tried before the crews have it. On, everyone has it. You are in each list too: turn one off for yourself to see ESO Save as someone without it does, and Remove puts you back to having everything.</div>` +
+        FEATURES.map(([k, name, what]) => { const ppl = Object.entries((F.people || {})[k] || {}), all = ((facilityTypes && facilityTypes.crew) || []).filter(c => c.name && c.id !== userId).concat(userId ? [{ id: userId, name: `${user || 'You'} (you)` }] : []).sort((a, b) => a.name.localeCompare(b.name));
           return `<div class="slk"><span><b>${esc(name)}</b> <span class="muted">· ${esc(what)}</span></span><button class="a ${F[k] === true ? '' : 'sec'}" data-feature="${k}">${F[k] === true ? 'On for everyone' : 'Off for the crews'}</button></div>
-            <div class="featppl" data-fk="${k}" style="margin:2px 0 12px 12px">${ppl.map(([pid, x]) => `<div class="slk" data-fpid="${esc(pid)}"><span>${esc(x.name || pid)} <span class="muted">· ${x.on ? 'on for them' : 'off for them'}, whatever it is for everyone</span></span><button class="a sec" data-act="feat-clear">Remove</button></div>`).join('')}
+            <div class="featppl" data-fk="${k}" style="margin:2px 0 12px 12px">${ppl.map(([pid, x]) => `<div class="slk" data-fpid="${esc(pid)}"><span>${esc(x.name || pid)}${pid === userId ? ' (you)' : ''} <span class="muted">· ${pid === userId ? (x.on ? 'on for you' : 'off for you: you see ESO Save as someone without it does') : `${x.on ? 'on for them' : 'off for them'}, whatever it is for everyone`}</span></span><button class="a sec" data-act="feat-clear">Remove</button></div>`).join('')}
             ${all.length ? `<div class="mgradd"><select data-featsel><option value="">A person by name…</option>${all.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select><button class="a" data-act="feat-on">On for them</button><button class="a sec" data-act="feat-off">Off for them</button></div>` : ''}</div>`; }).join('') + '</div>');
       // which checks a Physician Certification is put through: the agency's own list, changed here for every tablet at once
       parts.push(`<div class="msec" data-pcschecks><div class="mh">PCS checks (HFS 2270)</div><div class="muted">What a Physician Certification is checked for when it is attached. Ticked, the crew is told to have it changed ("Per HFS 2270 rules, …") and the billers see it; unticked, it is not looked at. A change here reaches every tablet. The three marked as the AI's judgment are its opinion of the wording, not a reading of the form.</div>` +
@@ -1336,7 +1339,7 @@
         const box = el.closest('[data-fk]'), k = box.dataset.fk, cur = (settings.features && typeof settings.features === 'object') ? settings.features : {};
         const ppl = { ...((cur.people || {})[k] || {}) };
         if (act === 'feat-clear') delete ppl[el.closest('[data-fpid]').dataset.fpid];
-        else { const id = box.querySelector('[data-featsel]').value; if (!id) return; const c = ((facilityTypes && facilityTypes.crew) || []).find(x => x.id === id); ppl[id] = { on: act === 'feat-on', name: c ? c.name : id }; }
+        else { const id = box.querySelector('[data-featsel]').value; if (!id) return; const c = ((facilityTypes && facilityTypes.crew) || []).find(x => x.id === id); ppl[id] = { on: act === 'feat-on', name: c ? c.name : id === userId && user ? user : id }; }
         settings.features = { ...cur, people: { ...(cur.people || {}), [k]: ppl } };
         await saveAgency(['features']);
       } else if (el.dataset.feature) {

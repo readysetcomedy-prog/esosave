@@ -495,6 +495,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.18.3: the owner is in each feature's list of names** (the owner, 2026-12-11), so he can turn
+  a feature off for himself to see ESO Save as someone without it does, and on again. `featureOn`
+  asks the person's own entry (`features.people[k][userId]`) BEFORE `isAdmin()`: with no entry
+  the owner has everything, as before. The list adds "(you)" to his name; Remove puts him back
+  to having everything. Management itself is `isAdmin()`, not a feature, so it cannot be lost
+  this way. Other owner-only things (Test call, what the AI was given, the billers' list in the
+  narrative window) are still by `isAdmin()` and do not follow these switches.
 - **0.18.2: the narrative pops in and the medic is finished** (the owner, 2026-12-11: "Generate
   narrative, wait till it pops in, finished (for them) ... they don't see the biller summary after
   either, it silently goes to billers only"). `aiGen` closes the window itself when the text is
