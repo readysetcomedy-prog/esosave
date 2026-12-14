@@ -4451,7 +4451,7 @@
       }
       renderEditor();
     }));
-    W.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => { const i = Number(b.closest('.item').dataset.item), it = ed.items[i]; if (ed.quick && it && it.sent && it.eso) (ed.quick.gone = ed.quick.gone || []).push({ root: it.root, kind: it.kind, r: it.r || rootRef(it.root), t: it.t || rootType(it.kind), eso: it.eso, n: `${quickName(it)}${it.at ? ' ' + hhmm(it.at) : ''}` }); ed.items.splice(i, 1); if (ed.quick) ed.quick.modal = null; renderEditor(); }));
+    W.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => { const i = Number(b.closest('.item').dataset.item), it = ed.items[i]; if (ed.quick) { ed.quick.ask = { del: i }; renderEditor(); return; } /* Quick PCR asks first (`quickAskHtml`) */ if (ed.quick && it && it.sent && it.eso) (ed.quick.gone = ed.quick.gone || []).push({ root: it.root, kind: it.kind, r: it.r || rootRef(it.root), t: it.t || rootType(it.kind), eso: it.eso, n: `${quickName(it)}${it.at ? ' ' + hhmm(it.at) : ''}` }); ed.items.splice(i, 1); if (ed.quick) ed.quick.modal = null; renderEditor(); }));
     const axItem = (b) => ed.items[Number(b.closest('.item').dataset.item)];
     W.querySelectorAll('[data-allnormal]').forEach(b => b.addEventListener('click', () => { const it = axItem(b); it.findings = AX().top.map(id => ({ loc: id, id: 'No_Abnormalities' })); renderEditor(); }));
     W.querySelectorAll('[data-allna]').forEach(b => b.addEventListener('click', () => { const it = axItem(b); it.findings = AX().top.map(id => ({ loc: id, id: 'Not_Assessed' })); renderEditor(); }));
@@ -5851,7 +5851,7 @@
     const qk = ed.quick; let b; try { b = quickBody(); } catch (e) { return true; }
     const pushed = qk.pushed || {}, refusedF = qk.refusedF || {};
     if (Object.entries(b.fields).some(([a, f]) => { const c = canonF(f); return pushed[a] !== c && refusedF[a] !== c; })) return true;
-    if (b.items.some(x => !(x.bad && x.bad === snapKey(itemSnap(x))))) return true;
+    if (b.items.some(x => !(x.bad && x.bad === snapKey(itemSnap(x))) && !(autoOn() && TIMED.includes(x.kind) && !x.at))) return true; /* one with no time cannot go by itself: said at the top (`quickHeld`), not by a button that stays yellow */
     if ((b.edits || []).some(e => { const it = ed.items.find(x => x.eso === e.id); return !(it && it.badEdit && it.badEdit === snapKey(itemSnap(it))); })) return true;
     if ((qk.gone || []).some(g => !g.bad) || (qk.fsExtra || []).length || (qk.attGone || []).length) return true;
     return attOf(qk.recordId).some(d => !d.sent || d.off);
@@ -5866,8 +5866,45 @@
     return qk.sentAt || Object.keys(qk.pushed || {}).length ? ['sent', '✓ Sent to ESO'] : ['send', 'Send to ESO'];
   }
   const quickSendBtn = (extra, attrs) => { const [st, label] = quickSendState(); return `<button class="tb" data-qact="send" data-state="${st}" data-look="${esc(extra || '')}" style="${SEND_LOOK[st]};${SEND_BASE}${extra || ''}" ${attrs || ''}${st === 'refused' ? ' title="See the end of the form for what ESO would not take"' : ''}>${esc(label)}</button>`; };
+  // What is not on the run and will not go as it stands, each with why (the owner, 2026-12-14: "they may think it is sent when it
+  // isn't"): an entry with no time yet (sending by itself leaves it until it has one), and what ESO would not take. Said in a
+  // strip at the very top of the form, above every button; a line of an entry opens it.
+  function quickHeld() {
+    const qk = ed.quick, out = [];
+    if (autoOn()) { const openIt = qk.modal && qk.modal.item != null ? ed.items[qk.modal.item] : null, rows = whenRows(true);
+      ed.items.forEach((it, i) => { if (it === openIt || it.sent || it.at || !TIMED.includes(it.kind) || quickEmpty(it) || utoSet(ed.fields, it.root)) return;
+        const r = it.when ? rows.find(x => x.k === it.when.k) : null;
+        out.push({ i, t: quickName(it), why: r ? `it needs a time first. It is set ${it.when.m} min after ${r.k === 'dest' ? 'arriving at the destination' : r.from}, and that time is not on the run yet` : 'it needs a time first' }); }); }
+    for (const x of (qk.refusedSay || [])) out.push({ t: typeof x === 'string' ? x : x.t });
+    return out;
+  }
+  function quickHeldHtml() {
+    const h = quickHeld(); if (!h.length) return '';
+    const line = (x) => x.i != null ? `<div data-heldline style="margin-top:2px"><b>${esc(x.t)}</b>: ${esc(x.why)}. <button type="button" data-heldopen="${x.i}" style="border:1px solid #b45309;background:#fff;color:#78350f;border-radius:8px;padding:2px 10px;font:inherit;font-weight:700;cursor:pointer">Open it</button></div>` : `<div data-heldline style="margin-top:2px">ESO would not take <b>${esc(x.t)}</b></div>`;
+    return `<b>⚠ Not sent to ESO:</b>${h.slice(0, 5).map(line).join('')}${h.length > 5 ? `<div>and ${h.length - 5} more</div>` : ''}`;
+  }
+  function quickHeldPaint() {
+    if (!ed || !ed.quick || !tplWin) return; const el = tplWin.querySelector('[data-qheld]'); if (!el) return;
+    const h = quickHeldHtml(); if (el._h === h) return;
+    el._h = h; el.innerHTML = h; el.style.display = h ? 'block' : 'none';
+    el.querySelectorAll('[data-heldopen]').forEach(b => b.addEventListener('click', () => { if (!ed || !ed.quick) return; ed.quick.modal = { item: Number(b.dataset.heldopen) }; renderEditor(); }));
+  }
+  // Delete, asked first (the owner, 2026-12-14): an entry is only taken off once "Delete" is pressed in the popup
+  function quickAskHtml() {
+    const a = ed.quick.ask, it = a && a.del != null ? ed.items[a.del] : null; if (!it) return '';
+    return `<div data-qask style="position:absolute;inset:0;z-index:30;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:20px 12px"><div style="background:#fff;border-radius:14px;max-width:480px;width:100%;padding:18px 20px;box-sizing:border-box">
+      <div style="font-size:19px;font-weight:800;margin-bottom:6px">Delete ${esc(quickName(it))}${it.at ? ' · ' + esc(hhmm(it.at)) : ''}?</div>
+      <div style="font-size:16px;margin-bottom:16px">Are you sure you want to delete it? What is in it will be lost.${it.sent && it.eso ? ' It is on the run in ESO and comes off there too.' : ''}</div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button type="button" class="tb sec" data-askno>Keep it</button><button type="button" class="tb" data-askyes style="background:#dc2626;color:#fff">Delete</button></div></div></div>`;
+  }
+  function quickDeleteItem(i) {
+    const qk = ed.quick, it = ed.items[i]; qk.ask = null; if (!it) return;
+    if (it.sent && it.eso) (qk.gone = qk.gone || []).push({ root: it.root, kind: it.kind, r: it.r || rootRef(it.root), t: it.t || rootType(it.kind), eso: it.eso, n: `${quickName(it)}${it.at ? ' ' + hhmm(it.at) : ''}` });
+    ed.items.splice(i, 1); qk.modal = null; qk.feedPad = null;
+  }
   function quickAutoSay() {
     if (!ed || !ed.quick || !tplWin) return;
+    quickHeldPaint();
     const [st, label] = quickSendState();
     tplWin.querySelectorAll('[data-qact=send]').forEach(b => { if (b.dataset.state === st && b.textContent === label) return; b.dataset.state = st; b.textContent = label; b.style.cssText = `${SEND_LOOK[st]};${SEND_BASE}${b.dataset.look || ''}`; });
   }
@@ -6069,9 +6106,9 @@
   }
   function quickFrame(content, tabs, modal) {
     const qk = ed.quick, ph = QPCR[qk.step];
-    return `<div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button>${isAdmin() ? '<button class="tb sec" data-qact="test" title="Fill the form for a kind of call, to test it">Test call</button>' : ''}${quickSendBtn()}<button class="tb sec" data-qact="close">Close</button></div>
+    return `<div data-qheld style="display:none;background:#fef3c7;border-bottom:2px solid #f59e0b;color:#78350f;padding:8px 16px;font-size:15px"></div><div class="tophead"><h1>Quick PCR${qk.incident ? ' · ' + esc(qk.incident) : ''}</h1><button class="tb sec" data-qact="use">Use a template</button><button class="tb sec" data-qact="astpl">Save as template</button>${isAdmin() ? '<button class="tb sec" data-qact="test" title="Fill the form for a kind of call, to test it">Test call</button>' : ''}${quickSendBtn()}<button class="tb sec" data-qact="close">Close</button></div>
       <div class="qhead"><div class="qcol"><div class="pages">${tabs}${quickFeedButton()}${featureOn('ai') ? quickNarButton() : ''}<button type="button" data-qact="att" class="${qk.attView ? 'on' : ''}" title="The paperwork: photograph it or pick a file; it goes onto the run with Send to ESO" style="border-color:#15803d;${qk.attView ? '' : 'color:#166534;'}">${attButton(qk.recordId)}</button><button type="button" data-qact="tip" class="${qk.tip ? 'on' : ''}" title="A tip about the paperwork" style="border-style:dashed">ⓘ Tip</button></div><div class="qsub"><span class="rednav none" data-rednav title="Go to the previous or the next thing on the form that is still red"><button type="button" data-qred="prev" aria-label="The previous red one">‹</button><span data-redcount>Red</span><button type="button" data-qred="next" aria-label="The next red one">›</button></span><span style="flex:1"></span>${quickCadHint()}<div class="qnow" data-qnow>${quickNow(qk.step)}</div></div></div>${qk.tip ? `<div class="qcol" data-qtip style="margin-top:8px"><div style="flex:1;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 14px;font-size:15px;color:#1e3a8a"><b>Tip:</b> ${esc(attachTip())}</div></div>` : ''}</div>
-      <div class="body"><div class="qcol">${content}</div></div>${modal}${quickMore()}`;
+      <div class="body"><div class="qcol">${content}</div></div>${modal}${quickMore()}${quickAskHtml()}`;
   }
   // the time of an entry: the stretch it belongs to, the time itself, and a few likely ones to tap
   // Prior to arrival: the day is a tap (the day of the call, or the day before; once tapped only it stays) and the time is
@@ -6723,7 +6760,7 @@
             : `<div class="npad">${'1234567890'.split('').map(x => `<button type="button" data-feedkey="${x}" data-fi="${i}">${x}</button>`).join('')}<button type="button" class="fn" data-feedkey="back" data-fi="${i}" title="Delete the last digit">←</button><button type="button" class="fn" data-feedkey="clear" data-fi="${i}" title="Clear">C</button></div>`}</div>`;
       const missHtml = needs.map(rel => `<button type="button" data-feedmiss="${esc(rel)}" data-fi="${i}" title="Still missing: tap to put it in here" style="border:2px solid #dc2626;background:${pad && pad.rel === rel ? '#fee2e2' : '#fef2f2'};color:#b91c1c;border-radius:10px;padding:5px 12px;font:inherit;font-weight:800;cursor:pointer">${esc(missName(rel))} ${pad && pad.rel === rel && !pm.l && pad.v ? esc(String(pad.v)) : '__'}</button>`).join('');
       return `<div class="feed ${it.kind}${lacks ? ' lacks' : ''}" data-feeditem="${i}"><div class="fhead"><span class="fkind ${it.kind}">${FEED_NAME[it.kind]}${it.kind === 'vital' ? ' ' + quickVitalNo(it) : ''}</span><b>${it.at ? esc(hhmm(it.at)) : '--:--'}</b>${title ? `<span style="font-weight:700">${esc(title)}</span>` : ''}<span class="muted" data-feedwhere>${esc(where(it))}</span>${it.sent ? `<span class="muted" style="font-weight:700" data-feedsent>${itemChanged(it) ? '· changed, goes with Send to ESO' : '· on the run'}</span>` : ''}<span style="flex:1"></span>
-        <button type="button" class="bub" data-copyitem="${i}" ${small} title="A new one like this, without its time or the numbers read off the patient">⧉ Copy</button><button type="button" class="bub" data-openitem="${i}" ${small}>Open</button></div>${padHtml}
+        <span style="display:flex;gap:10px;flex:none;margin-left:auto" data-feedbtns><button type="button" class="bub" data-copyitem="${i}" ${small} title="A new one like this, without its time or the numbers read off the patient">⧉ Copy</button><button type="button" class="bub" data-openitem="${i}" ${small}>Open</button><button type="button" class="bub" data-delitem="${i}" style="padding:8px 14px;min-height:40px;font-size:15px;color:#b91c1c;border-color:#fca5a5" title="Delete this one: you are asked first">Delete</button></span></div>${padHtml}
         <div class="fbody" style="align-items:center">${quickBreakdown(it).map(([n, v]) => `<span><span class="muted">${esc(n)}</span> <b>${esc(v)}</b></span>`).join('') || (missHtml ? '' : '<span class="muted">nothing entered</span>')}${missHtml}</div>${lacks ? '<div style="color:#b91c1c;font-weight:700;margin-top:6px" data-feedlacks>ESO expects more in this vital: tap a red one to put it in here.</div>' : ''}${lacks ? (() => { const from = ed.items.map((x, n) => ({ x, n })).filter(({ x }) => x.kind === 'vital' && !quickEmpty(x) && quickVitalGives(it, x).length);
           return from.length ? `<div data-usebox style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><b title="Take the rest from another vital: how each thing was taken and what was observed, never its numbers">Use:</b>${from.map(({ x, n }) => `<button type="button" class="bub" data-usevital="${n}" data-useto="${i}" ${small}>${esc(quickName(x))}${x.at ? ' · ' + esc(hhmm(x.at)) : ''}</button>`).join('')}</div>` : ''; })() : ''}</div>`; };
     return `<h2>Vitals, assessments and treatments</h2><div class="muted">Add one, then pick when it was done. They stack here in the order of their times. Copy starts a new one like it, without the time or the numbers.</div>
@@ -8266,6 +8303,10 @@
     W.querySelectorAll('[data-copyitem]').forEach(b => b.addEventListener('click', () => { const src = ed.items[Number(b.dataset.copyitem)]; if (src) quickNewItem(src.root, src); renderEditor(); }));
     W.querySelectorAll('[data-newitem]').forEach(b => b.addEventListener('click', () => { quickNewItem(qk.modal.choose); renderEditor(); }));
     W.querySelectorAll('[data-openitem]').forEach(b => b.addEventListener('click', () => { qk.modal = { item: Number(b.dataset.openitem) }; renderEditor(); }));
+    W.querySelectorAll('[data-delitem]').forEach(b => b.addEventListener('click', () => { qk.ask = { del: Number(b.dataset.delitem) }; renderEditor(); }));
+    W.querySelectorAll('[data-askno]').forEach(b => b.addEventListener('click', () => { qk.ask = null; renderEditor(); }));
+    W.querySelectorAll('[data-askyes]').forEach(b => b.addEventListener('click', () => { if (qk.ask && qk.ask.del != null) quickDeleteItem(qk.ask.del); renderEditor(); }));
+    quickHeldPaint();
     const veilEl = W.querySelector('[data-qmodal]');
     if (veilEl) veilEl.addEventListener('click', (e) => { if (e.target === veilEl) { quickCloseItem(); renderEditor(); } });
     W.querySelectorAll('[data-itemtime]').forEach(t => t.addEventListener('change', () => {

@@ -495,6 +495,22 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.19.8: what was not sent is said at the top; Delete on each entry of the feed, asked first**
+  (the owner, 2026-12-14: "they may think it is sent when it isn't").
+  - `quickHeld()`: with sending by itself on, an entry with no time yet (set as minutes after a
+    part of the call whose time is not on the run) cannot go; it no longer keeps the button yellow
+    (`quickPending` leaves it out), so the button reads "✓ Sent to ESO" once the rest has gone, and
+    a strip at the very top of the form, above every button (`[data-qheld]`, first in
+    `quickFrame`), says "Not sent to ESO:", each thing with why, and "Open it". What ESO would not
+    take (`refusedSay`) is listed there too; the red button and the review's list stay. Painted by
+    `quickHeldPaint` on every redraw and from `quickAutoSay`. Pressing Send by hand still opens an
+    entry that lacks its time, as before. Sending by hand only (the Management switch): no time
+    lines, since nothing goes until Send is pressed and that asks for the time.
+  - Feed: `[data-delitem]` on each vital, assessment and treatment. Delete asks first in the
+    form's own popup (`qk.ask`, `quickAskHtml`, `[data-askyes]` / `[data-askno]`): "Are you sure
+    you want to delete it? What is in it will be lost", and that it comes off the run in ESO too
+    when it is on it. Remove in an entry's own window asks the same way (Quick PCR only; the
+    template editor's Remove is as it was). `quickDeleteItem` does what Remove did.
 - **0.19.7: the Quick PCR page does not move on a send** (the owner, 2026-12-14: "it jumps just a
   little every time"). Measured: the form's scroll crept 4 px at every redraw (each tap, and about
   a second after each send by itself). Cause: `renderEditor` puts the page back where it was

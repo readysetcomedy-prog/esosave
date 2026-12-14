@@ -3184,7 +3184,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // a choice ESO's field list names no list for is found among ESO's lists; one that cannot be found is not offered
   assert.deepEqual(await shEval((s) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin .qcard ' + s + ' [data-pill]')).map(b => b.textContent), rowSel('4|patientResponse')), ['Improved', 'Unchanged', 'Worse']);
   assert.ok(!(await twHas('.qcard ' + rowSel('4|site'))), 'no box to type a choice into');
-  await twClick('.qcard [data-remove]');
+  await twClick('.qcard [data-remove]'); await twClick('[data-askyes]');
   await waitFor(async () => (await draft())?.items?.length === 4, { label: 'removed' });
   // a procedure: the form is what ESO's list says it shows, with the procedure's own site list and the general complications
   await twClick('[data-qadd="flowchartTreatments.treatments"]');
@@ -3230,7 +3230,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('.qcard [data-tflag="pertinentNegative"]');
   await waitFor(async () => { const f = (await draft())?.items?.[4]?.fields || {}; return f.pertinentNegative?.v === true && !f.site && !f.priorToArrival && !(await twHas('.qcard ' + rowSel('4|site'))) && !(await twHas('.qcard [data-tflag="priorToArrival"]')); }, { label: 'not performed: the form collapses' });
   assert.deepEqual(await inRow('pertinentNegativeReasons', '[data-pill]'), ['Contraindication Noted', 'Denied By Order', 'Refused', 'Unable to Complete', 'Order Criteria Not Met']);
-  await twClick('.qcard [data-remove]');
+  await twClick('.qcard [data-remove]'); await twClick('[data-askyes]');
   await waitFor(async () => (await draft())?.items?.length === 4, { label: 'removed' });
   // the counts go to the table, a row for each person: which choice, in what situation (the kind of call; for a route, the
   // medication), how many times, and once more for all situations together; nothing of the run
@@ -3585,7 +3585,7 @@ test('Quick PCR and the run say the same: an entry that went to ESO can still be
     await shut();
     await waitFor(async () => (await tags()).includes('· changed, goes with Send to ESO'), { label: 'the feed says it changed' });
     await openItem(j);
-    await twClick('.qcard [data-remove]');
+    await twClick('.qcard [data-remove]'); await twClick('[data-askyes]');
     await waitFor(async () => (await tags()).length === 1, { label: 'off the form' });
     assert.equal((await vitals()).length, 2, 'nothing leaves the run before the send'); }
   await send(/1 change to entries already on it[\s\S]*One entry is taken off the run \(Vital 2 14:25\)/);
@@ -3677,19 +3677,35 @@ test('Quick PCR sends by itself: what is entered goes onto the run a few seconds
     await twType(`.qcard ${rowSel(vi + '|pulse.pulseRate')} [data-in]`, '88');
     await sleep(6000);
     assert.equal((await vitals()).length, 0, 'an entry whose window is open, with no time yet, has not gone');
+    // its time set as minutes after arriving at the destination, a time the run does not have yet (0.19.8): it cannot go by
+    // itself. Everything else has, so the button is blue; the top of the form says what is not sent and why, above every button,
+    // and its line opens the entry
+    await twClick('.qcard [data-wrow="dest"] [data-wmin]');
+    await twClick('.qcard [data-qact=closeitem]'); await waitFor(async () => !(await twHas('.qmodal')), { label: 'window shut, no time' });
+    await waitFor(async () => /Not sent to ESO:\s*Vital 1: it needs a time first\. It is set \d+ min after arriving at the destination, and that time is not on the run yet\./.test((await tw('[data-qheld]')) || ''), { label: 'said at the top' });
+    assert.ok(await shEval(() => { const r = document.getElementById('esosave-host').shadowRoot, h = r.querySelector('.tplwin [data-qheld]'), th = r.querySelector('.tplwin .tophead'); return h.getBoundingClientRect().height > 20 && h.getBoundingClientRect().bottom <= th.getBoundingClientRect().top + 1; }), 'above the buttons, which it pushes down');
+    await waitFor(async () => (await btn())[0] === 'sent', { label: 'the rest is sent: the button says so' });
+    await sleep(5000); assert.equal((await vitals()).length, 0, 'and it has still not gone');
+    await twClick('[data-qheld] [data-heldopen]'); await waitFor(() => twHas(`.qmodal .qcard[data-item="${vi}"]`), { label: 'its line opens it' });
     await twType('.qcard [data-itemtime]', '1420'); await waitFor(async () => (await val('.qcard [data-itemtime]')) === '14:20', { label: 'its time' });
     await twClick('.qcard [data-qact=closeitem]'); await waitFor(async () => !(await twHas('.qmodal')), { label: 'window shut' });
     await waitFor(async () => { const v = await vitals(); return v.length === 1 && v[0].pulse?.pulseRate === '88'; }, { label: 'the vital, by itself', timeout: 20000 });
     const first = (await vitals())[0];
+    assert.equal(await shEval(() => getComputedStyle(document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-qheld]')).display), 'none', 'with its time it went: nothing is said at the top');
     await waitFor(async () => { const it = ((await draft()).items || []).find(x => x.kind === 'vital'); return it && it.sent && it.eso && !it.key; }, { label: 'the form knows it is on the run' });
     // a change to it goes as a change to that entry
     await twClick(`[data-openitem="${vi}"]`); await waitFor(() => twHas(`.qmodal .qcard[data-item="${vi}"]`), { label: 'its window' });
     await twType(`.qcard ${rowSel(vi + '|pulse.pulseRate')} [data-in]`, '90');
     await twClick('.qcard [data-qact=closeitem]'); await waitFor(async () => !(await twHas('.qmodal')), { label: 'window shut' });
     await waitFor(async () => { const v = await vitals(); return v.length === 1 && v[0].pulse?.pulseRate === '90' && v[0].itemId === first.itemId; }, { label: 'changed in place, by itself', timeout: 20000 });
-    // taken off the form: off the run
-    await twClick(`[data-openitem="${vi}"]`); await waitFor(() => twHas(`.qmodal .qcard[data-item="${vi}"]`), { label: 'its window' });
-    await twClick('.qcard [data-remove]');
+    // taken off the form: off the run. Delete is on each entry of the feed (0.19.8) and asks first; "Keep it" changes nothing
+    if (!(await twHas('[data-feedadd]'))) { await twClick('.qhead [data-qact=feed]'); await waitFor(() => twHas('[data-feedadd]'), { label: 'the feed' }); }
+    await twClick(`[data-feeditem="${vi}"] [data-delitem]`);
+    assert.match(await tw('[data-qask]'), /Delete Vital 1 · 14:20\?\s*Are you sure you want to delete it\? What is in it will be lost\. It is on the run in ESO and comes off there too\./);
+    await twClick('[data-askno]');
+    assert.ok(!(await twHas('[data-qask]')) && (await draft()).items.filter(x => x.kind === 'vital').length === 1, 'kept');
+    await sleep(5000); assert.equal((await vitals()).length, 1, 'and still on the run');
+    await twClick(`[data-feeditem="${vi}"] [data-delitem]`); await twClick('[data-askyes]');
     await waitFor(async () => (await vitals()).length === 0, { label: 'off the run, by itself', timeout: 20000 });
     await noAsk();
     // ---- what ESO would not take is said on the review and not asked again; changed, it goes
