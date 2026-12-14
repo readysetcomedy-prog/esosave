@@ -495,6 +495,30 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.19.6: an intercept is its own kind of call and its own ending; "Other" asks each disposition;
+  YOUR TRUCK** (the owner, 2026-12-14). "THIS CREW" became **YOUR TRUCK** ("I was the crew member
+  who got on the other truck so it is this crew"): `Transported ALS YOUR TRUCK` /
+  `Transported BLS YOUR TRUCK`, on the Incident tab and in Quick PCR. New:
+  - *Kind of call* (Quick PCR `type`): `intercept` → run type "Emergency Response (Intercept)",
+    unscheduled, urgency Immediate; the 911 path (what it was dispatched as is asked).
+  - *Ending* `intercept`, "Intercept, rode OTHER TRUCK" (Quick PCR `DISP.intercept`, the Incident
+    tab's `DISPO.intercept`): Patient Contact Made · Patient Evaluated and Care Provided ·
+    **Assumed Primary Care from Another EMS Crew** · **Transport by Another EMS Unit/Agency, with a
+    Member of this Crew** · level ALS (Quick PCR also the care level ALS - Paramedic). The crew
+    disposition and the level are this file's choice, said to the owner as such: change them if he
+    says otherwise. It counts as went (`qWent`): the ride's questions are asked.
+  - *Ending* `other` (Quick PCR only; the Incident tab already had Other…): writes nothing itself;
+    under it ESO's own fields are asked as bubbles (`DISPO_QS`: dUnit, dCrew always; dEval,
+    dTransport, dLevel, dCare while the unit's is Patient Contact Made). It starts from what the
+    ending before it had set (`quickAnswer`, not when read from the run). What follows is told
+    from the fields (`otherPatient`, `otherWent`).
+  - *Read back from the run* (`quickAnswerOf`, the `end` question's `strict` and `other`): an ending
+    is only read as a button's when each of the four dispositions agrees (and the level, where the
+    run holds one); a set no button gives reads as Other, each field as the run has it. Before
+    this the nearest button was taken and its set written over the run's. An ending answered
+    Other is never read back as anything else.
+  The names are ESO's, from the owner's own lists (capture of 2026-12-14). Not asked for and not
+  done: an Intercept button on the Incident tab's run type row.
 - **0.19.5: the two transported buttons say THIS CREW** (the owner, 2026-12-14: "people are clicking
   it even on intercepts"). The Incident tab's quick buttons and Quick PCR's "How did the call end?"
   read **Transported ALS THIS CREW** and **Transported BLS THIS CREW**, capitals as he asked. Only

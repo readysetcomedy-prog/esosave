@@ -1483,7 +1483,7 @@
     { k: 'quickFacilities', id: 'qfacilities', type: 'bool', label: 'Scene and Destination: chips for saved facilities above the two locations, and Nursing Home / Other under their types (Incident tab). Off, the scene and the destination are what the CAD import brought, or typed by hand', short: 'Scene and Destination chips' },
     { k: 'quickIncident', id: 'qincident', type: 'bool', label: 'Incident: Run Type, Mutual Aid, EMD Complaint and Requested By rows under their labels (only what ESO\'s own quick-picks lack), and the crew role chips', short: 'Incident rows and crew roles' },
     { k: 'quickMechanism', id: 'qmechanism', type: 'bool', label: 'Mechanism of injury: Blunt, Burn, Penetrating, Other chips (Narrative tab)', short: 'Mechanism chips' },
-    { k: 'quickDisposition', id: 'qdisposition', type: 'bool', label: 'Disposition: Transported ALS/BLS, Refusal, Canceled (Prior/Scene) buttons under Unit Disposition; Transport Mode and Reason for Refusal outlined in red until answered (Incident tab)', short: 'Disposition buttons' },
+    { k: 'quickDisposition', id: 'qdisposition', type: 'bool', label: 'Disposition: Transported ALS/BLS, Intercept, Refusal, Canceled (Prior/Scene) buttons under Unit Disposition; Transport Mode and Reason for Refusal outlined in red until answered (Incident tab)', short: 'Disposition buttons' },
     { k: 'autoResponse', id: 'qautoresp', type: 'bool', label: 'Auto-fill: choosing Emergent or Non-Emergent (response or transport mode) fills the lights/sirens, intersection, scheduled, speed and method fields that are still empty, and sets EMD Performed to No', short: 'Auto-fill on Emergent / Non-Emergent' },
     { k: 'quickTreatments', id: 'qtreat', type: 'bool', label: 'Flowchart: a copy button beside each saved treatment enters it again as a new one with the current time, every other value the same (Flowchart tab)', short: 'Treatment copy' },
     { k: 'quickAssess', id: 'qassess', type: 'bool', label: 'Assessment: Copy (enters an assessment again as a new one with the current time, every finding and comment the same); "Normal" (presses No Abnormalities on every category in ESO\'s Quick Ax) and "A&amp;Ox4" on each assessment (Assessments tab)', short: 'Assessment Copy, Normal, A&Ox4' },
@@ -2683,8 +2683,10 @@
     return true;
   }
   const DISPO = {
-    als: { text: 'Transported ALS THIS CREW', steps: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Care Provided'], ['CREWDISPOSITIONITEMID', 'Initiated and Continued Primary Care'], ['TRANSPORTDISPOSITIONITEMID', 'Transport by This EMS Unit (This Crew Only)'], ['LEVELOFSERVICEID', 'Advanced Life Support', 'ALS']], needs: ['TRANSPORTMODEID'] },
-    bls: { text: 'Transported BLS THIS CREW', steps: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Care Provided'], ['CREWDISPOSITIONITEMID', 'Initiated and Continued Primary Care'], ['TRANSPORTDISPOSITIONITEMID', 'Transport by This EMS Unit (This Crew Only)'], ['LEVELOFSERVICEID', 'Basic Life Support', 'BLS']], needs: ['TRANSPORTMODEID'] },
+    als: { text: 'Transported ALS YOUR TRUCK', steps: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Care Provided'], ['CREWDISPOSITIONITEMID', 'Initiated and Continued Primary Care'], ['TRANSPORTDISPOSITIONITEMID', 'Transport by This EMS Unit (This Crew Only)'], ['LEVELOFSERVICEID', 'Advanced Life Support', 'ALS']], needs: ['TRANSPORTMODEID'] },
+    bls: { text: 'Transported BLS YOUR TRUCK', steps: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Care Provided'], ['CREWDISPOSITIONITEMID', 'Initiated and Continued Primary Care'], ['TRANSPORTDISPOSITIONITEMID', 'Transport by This EMS Unit (This Crew Only)'], ['LEVELOFSERVICEID', 'Basic Life Support', 'BLS']], needs: ['TRANSPORTMODEID'] },
+    /* an intercept where this crew's member rode in on the other truck (the owner, 2026-12-14): the other unit transported */
+    intercept: { text: 'Intercept, rode OTHER TRUCK', steps: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Care Provided'], ['CREWDISPOSITIONITEMID', 'Assumed Primary Care from Another EMS Crew'], ['TRANSPORTDISPOSITIONITEMID', 'Transport by Another EMS Unit/Agency, with a Member of this Crew'], ['LEVELOFSERVICEID', 'Advanced Life Support', 'ALS']], needs: [] },
     refusal: { text: 'Refusal', steps: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Refused Care'], ['CREWDISPOSITIONITEMID', 'Back in Service, Care or Support Services Refused'], ['TRANSPORTDISPOSITIONITEMID', 'No Transport']], needs: ['REFUSALRELEASEITEMIDS'] },
     prior: { text: 'Canceled (Prior)', steps: [['UNITDISPOSITIONITEMID', 'Canceled Prior to Arrival at Scene'], ['CREWDISPOSITIONITEMID', 'Back in Service, No Care or Support Services Required']], needs: [] },
     scene: { text: 'Canceled (Scene)', steps: [['UNITDISPOSITIONITEMID', 'Canceled on Scene'], ['CREWDISPOSITIONITEMID', 'Back in Service, No Care or Support Services Required']], needs: [] },
@@ -4713,10 +4715,18 @@
   const NO_PATIENT = ['cancelWay', 'cancelScene', 'noFound', 'noContact']; // endings with no patient
   const qPatient = (a) => !a.noContact && !NO_PATIENT.includes(a.end);
   const qTransport = (a) => qPatient(a) && a.end !== 'refused';
-  const qWent = (a) => a.end === 'als' || a.end === 'bls';
+  // The ending "Other" asks ESO's own disposition fields one by one (`DISPO_QS`): what follows is told from what they hold.
+  const DISPO_QS = ['dUnit', 'dEval', 'dCrew', 'dTransport', 'dLevel', 'dCare'], DISPO_REFS = ['UNITDISPOSITIONITEMID', 'PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'CREWDISPOSITIONITEMID', 'TRANSPORTDISPOSITIONITEMID', 'LEVELOFSERVICEID', 'PROVIDEDCARELEVELID'];
+  const dispoName = (ref) => { const f = quickField(ref), cur = f && f.l && ed && ed.fields ? ed.fields[f.a] : null; return cur ? String(nameOf(f.l, cur.v) || '').trim() : ''; };
+  const qOther = (a) => a.end === 'other';
+  const otherPatient = () => /^Patient Contact Made$/i.test(dispoName('UNITDISPOSITIONITEMID'));
+  const otherWent = () => otherPatient() && /^Transport by/i.test(dispoName('TRANSPORTDISPOSITIONITEMID'));
+  // the patient went to a destination with this crew, or with one of it (an intercept ridden in on the other truck)
+  const qWent = (a) => a.end === 'als' || a.end === 'bls' || a.end === 'intercept' || (a.end === 'other' && otherWent());
   const DELAYS = [['Dispatch', /^incident\.additionalFactors\.dispatchDelays$/i], ['Response', /^incident\.additionalFactors\.responseDelays$/i], ['Scene', /^incident\.additionalFactors\.sceneDelays$/i], ['Transport', /^incident\.additionalFactors\.transportDelays$/i], ['Turn-around', /^incident\.additionalFactors\.turn\w*Delays$/i]];
   const DISP = {
     transported: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Care Provided'], ['CREWDISPOSITIONITEMID', 'Initiated and Continued Primary Care'], ['TRANSPORTDISPOSITIONITEMID', 'Transport by This EMS Unit (This Crew Only)']],
+    intercept: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Care Provided'], ['CREWDISPOSITIONITEMID', 'Assumed Primary Care from Another EMS Crew'], ['TRANSPORTDISPOSITIONITEMID', /^Transport by Another EMS Unit.*with a Member of this Crew$/i]],
     refused: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Refused Care'], ['CREWDISPOSITIONITEMID', 'Back in Service, Care or Support Services Refused'], ['TRANSPORTDISPOSITIONITEMID', 'No Transport']],
     cancelWay: [['UNITDISPOSITIONITEMID', 'Canceled Prior to Arrival at Scene'], ['CREWDISPOSITIONITEMID', 'Back in Service, No Care or Support Services Required']],
     cancelScene: [['UNITDISPOSITIONITEMID', 'Canceled on Scene'], ['CREWDISPOSITIONITEMID', 'Back in Service, No Care or Support Services Required']],
@@ -4892,12 +4902,12 @@
   const aiOn = (a) => !a.aiOff;
   const QPCR = [
     { n: 'Dispatched → On Scene', times: [['Dispatched', /^dispatchedTime$/], ['On scene', /^onSceneTime$/]], qs: [
-      { id: 'type', q: 'What kind of call is this?', opts: [['911', '911 call'], ['eift', 'Emergency transfer'], ['h2h', 'Hospital to hospital'], ['h2n', 'Hospital to nursing home or home'], ['n2h', 'Nursing home or home to hospital'], ['aid', 'Mutual aid']],
-        set: (v) => ({ 911: [['RUNTYPEID', /^(Emergency Response \(Primary Response Area\)|911 Response)/i], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)']], eift: [['RUNTYPEID', /^Emergency Interfacility/i]], h2h: [['RUNTYPEID', 'Hospital-to-Hospital Transfer']], h2n: [['RUNTYPEID', 'Hospital to Non-Hospital Facility Transfer']], n2h: [['RUNTYPEID', 'Non-Hospital Facility to Hospital Transfer']], aid: [['RUNTYPEID', 'Emergency Response (Mutual Aid)'], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)']] })[v]
-          .concat([['BILLINGRESPONSEURGENCYID', ['911', 'eift', 'aid'].includes(v) ? 'Immediate' : 'Non-Immediate']]) },
+      { id: 'type', q: 'What kind of call is this?', opts: [['911', '911 call'], ['eift', 'Emergency transfer'], ['h2h', 'Hospital to hospital'], ['h2n', 'Hospital to nursing home or home'], ['n2h', 'Nursing home or home to hospital'], ['aid', 'Mutual aid'], ['intercept', 'Intercept']],
+        set: (v) => ({ intercept: [['RUNTYPEID', /^Emergency Response \(Intercept\)/i], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)']], 911: [['RUNTYPEID', /^(Emergency Response \(Primary Response Area\)|911 Response)/i], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)']], eift: [['RUNTYPEID', /^Emergency Interfacility/i]], h2h: [['RUNTYPEID', 'Hospital-to-Hospital Transfer']], h2n: [['RUNTYPEID', 'Hospital to Non-Hospital Facility Transfer']], n2h: [['RUNTYPEID', 'Non-Hospital Facility to Hospital Transfer']], aid: [['RUNTYPEID', 'Emergency Response (Mutual Aid)'], ['RESPONSEMODESCHEDULED', 'No (Unscheduled)']] })[v]
+          .concat([['BILLINGRESPONSEURGENCYID', ['911', 'eift', 'aid', 'intercept'].includes(v) ? 'Immediate' : 'Non-Immediate']]) },
       { id: 'aidWay', q: 'Did you give the mutual aid, or receive it?', opts: [['given', 'Gave it'], ['received', 'Received it']], show: (a) => a.type === 'aid', set: (v) => [['MUTUALAIDID', v === 'given' ? 'Mutual Aid Given' : 'Mutual Aid Received']] },
       { id: 'sched', q: 'Was this transfer scheduled ahead of time?', opts: YN, show: qTransfer, set: (v) => [['RESPONSEMODESCHEDULED', v === 'yes' ? 'Yes (Scheduled)' : 'No (Unscheduled)']] },
-      { id: 'emd', q: 'What was it dispatched as?', field: 'EMDCOMPLAINTID', show: (a) => a.type === '911' || a.type === 'aid',
+      { id: 'emd', q: 'What was it dispatched as?', field: 'EMDCOMPLAINTID', show: (a) => a.type === '911' || a.type === 'aid' || a.type === 'intercept',
         top: ['Abdominal Pain/Problems', 'Altered Mental Status', 'Chest Pain (Non-Traumatic)', 'Falls', 'Diabetic Problem', 'Convulsions/Seizure', 'Stroke/CVA', 'Overdose/Poisoning/Ingestion', 'Cardiac Arrest/Death', 'Medical Alarm'] },
       { id: 'reqBy', q: 'Requested by', field: 'REQUESTEDBYITEMID', top: ['Patient', 'Family', 'Bystander', 'Law Enforcement', 'Physician', 'NH Staff'] },
       { id: 'lights', q: 'Lights and sirens on the way to the scene?', opts: [['yes', 'Yes'], ['no', 'No'], ['up', 'Started without, upgraded'], ['down', 'Started with, downgraded']],
@@ -4986,10 +4996,19 @@
       // how it ended is asked here, where the medic knows it (the form is filled as the call goes, a tab at a time), not at dispatch
       // The ending says the level too, as the quick buttons on ESO's own page do (the owner's design): transported ALS or BLS is
       // the level of service and the level of the care given, so neither is asked. A refusal or a cancel writes no level.
-      // Both say THIS CREW, in capitals (the owner, 2026-12-14): they were being pressed on intercepts, where another crew transports.
-      { id: 'end', q: 'How did the call end?', always: true, opts: [['als', 'Transported ALS THIS CREW'], ['bls', 'Transported BLS THIS CREW'], ['refused', 'Patient refused'], ['cancelWay', 'Canceled on the way'], ['cancelScene', 'Canceled on scene'], ['noFound', 'No patient found'], ['noContact', 'No patient contact']],
+      // Both say YOUR TRUCK, in capitals (the owner, 2026-12-14): they were being pressed on intercepts, where the other truck
+      // transports ("THIS CREW" would not do: the member who rode the other truck is this crew too). An intercept ridden in on
+      // the other truck is its own ending. "Other" writes nothing itself: ESO's disposition fields are asked under it, each as
+      // bubbles, so any ending can be finished here; it starts from what the ending before it had set.
+      { id: 'end', q: 'How did the call end?', always: true, strict: DISPO_REFS.slice(0, 4), other: 'other', opts: [['als', 'Transported ALS YOUR TRUCK'], ['bls', 'Transported BLS YOUR TRUCK'], ['intercept', 'Intercept, rode OTHER TRUCK'], ['refused', 'Patient refused'], ['cancelWay', 'Canceled on the way'], ['cancelScene', 'Canceled on scene'], ['other', 'Other'], ['noFound', 'No patient found'], ['noContact', 'No patient contact']],
         optShow: (val, a) => a.noContact ? NO_PATIENT.includes(val) : !['noFound', 'noContact'].includes(val) || a.end === val,
-        set: (v) => v === 'als' ? DISP.transported.concat([['LEVELOFSERVICEID', 'Advanced Life Support'], ['PROVIDEDCARELEVELID', 'ALS - Paramedic']]) : v === 'bls' ? DISP.transported.concat([['LEVELOFSERVICEID', 'Basic Life Support'], ['PROVIDEDCARELEVELID', 'BLS - All Levels']]) : DISP[v] },
+        set: (v) => v === 'als' ? DISP.transported.concat([['LEVELOFSERVICEID', 'Advanced Life Support'], ['PROVIDEDCARELEVELID', 'ALS - Paramedic']]) : v === 'bls' ? DISP.transported.concat([['LEVELOFSERVICEID', 'Basic Life Support'], ['PROVIDEDCARELEVELID', 'BLS - All Levels']]) : v === 'intercept' ? DISP.intercept.concat([['LEVELOFSERVICEID', 'Advanced Life Support'], ['PROVIDEDCARELEVELID', 'ALS - Paramedic']]) : v === 'other' ? [] : DISP[v] },
+      { id: 'dUnit', q: 'Unit Disposition', field: 'UNITDISPOSITIONITEMID', always: true, show: qOther },
+      { id: 'dEval', q: 'Patient Evaluation and/or Care Disposition', field: 'PATIENTEVALUATIONCAREDISPOSITIONITEMID', always: true, show: (a) => qOther(a) && otherPatient() },
+      { id: 'dCrew', q: 'Crew Disposition', field: 'CREWDISPOSITIONITEMID', always: true, show: qOther },
+      { id: 'dTransport', q: 'Transport Disposition', field: 'TRANSPORTDISPOSITIONITEMID', always: true, show: (a) => qOther(a) && otherPatient() },
+      { id: 'dLevel', q: 'Level Of Service', field: 'LEVELOFSERVICEID', always: true, show: (a) => qOther(a) && otherPatient() },
+      { id: 'dCare', q: 'Local Protocol Provided Care Level', field: 'PROVIDEDCARELEVELID', always: true, show: (a) => qOther(a) && otherPatient() },
       // moving the patient to the stretcher and into the ambulance: asked once the call ended in a transport
       { id: 'toStretcher', q: 'How did they get to the stretcher?', field: 'HOWPATIENTWASMOVEDTOSTRETCHERIDS', show: qWent },
       { id: 'toAmbulance', q: 'How did they get to the ambulance?', field: 'PATIENTMOVEDFROMSCENETOAMBULANCEMETHODIDS', show: qWent },
@@ -5188,7 +5207,7 @@
   // what is already known and so not asked: undefined when it has to be asked after all
   const quickAuto = (q) => { if (!q.auto) return undefined; try { return q.auto(ed.quick.ans, currentRun()); } catch (e) { return undefined; } };
   // an answer: what the last answer to this question set is taken back, the fields that follow from the new one are set
-  function quickAnswer(q, v) {
+  function quickAnswer(q, v, fromRun) {
     const qk = ed.quick;
     // a call marked canceled loses the patient's questions; a slip of the finger must not lose the answers: they are kept aside
     // and come back if the ending is changed to one with a patient
@@ -5197,6 +5216,8 @@
     // no patient contact: an ending with a patient no longer stands; back again, an ending without one does not either
     if (q.id === 'noContact' && (qk.ans.noContact ? !NO_PATIENT.includes(qk.ans.end) : ['noFound', 'noContact'].includes(qk.ans.end))) delete qk.ans.end;
     quickSettle();
+    // "Other" tapped: the dispositions the ending before it had set stay, to be changed one by one (read from the run, they are the run's)
+    if (q.id === 'end' && v === 'other' && !fromRun && before && before.ans.end !== 'other') { for (const ref of DISPO_REFS) { const f = quickField(ref); if (f && before.fields[f.a] && !ed.fields[f.a]) ed.fields[f.a] = before.fields[f.a]; } quickSettle(); }
     if (before) {
       if (!qPatient(qk.ans) && qPatient(before.ans)) qk.aside = before;
       else if (qPatient(qk.ans) && qk.aside) {
@@ -5454,13 +5475,14 @@
   const phaseOf = (id) => QPCR.findIndex(ph => ph.qs.some(q => q.id === id));
   function sceneStarted() {
     const a = ed.quick.ans, pi = phaseOf('atPatient');
-    return qPatient(a) && (['als', 'bls', 'refused'].includes(a.end) || quickOn(pi).some(q => q.id !== 'end' && !q.flag && !!quickAnswered(q)));
+    return qPatient(a) && (['als', 'bls', 'intercept', 'refused'].includes(a.end) || (a.end === 'other' && otherPatient()) || quickOn(pi).some(q => q.id !== 'end' && !DISPO_QS.includes(q.id) && !q.flag && !!quickAnswered(q)));
   }
   function quickMust(pi, q, started) {
     if (q.fac) { const f = facDef(q.fac[0], q.fac[1]), v = f && (ed.quick.val || {})[f.r]; return !!(v && v.err); } // asked for by ESO's own validation: red until answered
     if (q.entry || q.text || q.check || q.flag || q.optional || q.id === 'narrative' || q.id === 'complaint2') return false;
     if (q.id === 'reqBy' || q.id === 'firstUnit') return true;
     const a = ed.quick.ans;
+    if (DISPO_QS.includes(q.id)) return q.id === 'dLevel' || q.id === 'dCare' ? qWent(a) : true; /* "Other": its dispositions are the ending */
     if (q.zip && a['uto:addr'] != null) return false; // an address that could not be had: its zip is not a must
     if (pi === phaseOf('atPatient') || pi === phaseOf('pFirst')) return started;
     if (pi === phaseOf('lights2') || pi === phaseOf('xfer')) return qWent(a);
@@ -5633,15 +5655,20 @@
   // a tapped answer that sets ESO fields, read back from them: the choice whose first field holds what the run holds; of several, the
   // one more of whose fields agree. null when the run says none of them.
   function quickAnswerOf(q, F) {
-    let best = null;
+    if (q.other && ed.quick.ans[q.id] === q.other) return null; /* answered "Other": its own questions show what the run holds */
+    let best = null, lead = null;
     for (const [v] of q.opts) {
       let s; try { s = q.set(v, ed.quick.ans) || []; } catch (e) { continue; }
       const real = s.map(([spec, name]) => { const f = quickField(spec), val = f ? quickValue(f, name) : null; return f && val !== null ? { f, val } : null; }).filter(Boolean);
       const hit = (x) => !!F[x.f.a] && canon(F[x.f.a].v) === canon(x.val);
+      if (real.length && !lead) lead = real[0].f;
       if (!real.length || !hit(real[0])) continue;
+      // (the ending) a set the run does not hold as it stands is not that ending: each disposition has to agree, and a level the run holds too
+      if (q.strict && real.some(x => !hit(x) && (q.strict.includes(x.f.r) || !!F[x.f.a]))) continue;
       const score = real.filter(hit).length + (ed.quick.ans[q.id] === v ? 0.5 : 0);
       if (!best || score > best.score) best = { v, score };
     }
+    if (!best && q.other && lead && F[lead.a] && canon(F[lead.a].v)) return q.other; /* dispositions no one button gives: "Other", with each as the run has it */
     return best ? best.v : null;
   }
   const quickLead = (q) => { try { for (const [v] of q.opts) for (const [spec] of (q.set(v, ed.quick.ans) || [])) { const f = quickField(spec); if (f) return f; } } catch (e) { /* asked another way */ } return null; };
@@ -5686,7 +5713,7 @@
       if (!q.opts || !q.set || q.field || q.entry || q.multi || Array.isArray(qk.ans[q.id]) || !quickShown(ph, q)) continue;
       const lead = quickLead(q); if (!lead || !have(lead.a)) continue;
       const now = valOf(lead.a), moved = lead.a in known ? now !== known[lead.a] : false;
-      if (now && (moved || qk.ans[q.id] === undefined)) { const v = quickAnswerOf(q, F); if (v !== null && v !== qk.ans[q.id]) quickAnswer(q, v); }
+      if (now && (moved || qk.ans[q.id] === undefined)) { const v = quickAnswerOf(q, F); if (v !== null && v !== qk.ans[q.id]) quickAnswer(q, v, true); }
       known[lead.a] = now;
     }
     // a question that is one ESO field

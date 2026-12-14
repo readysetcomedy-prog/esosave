@@ -59,7 +59,7 @@ to bad signal or a hung page.
   rehab sets Rehabilitation Center, never Hospital by default; ESO's type tables are kept on the
   device from the last bundle seen, and Settings shows the type beside each chip. On the Assessments tab, "Normal" on each assessment opens ESO's own Quick Ax,
   presses No Abnormalities on every category still unset and presses OK; "A&Ox4" opens Mental Status
-  and presses Alert and Oriented x4. On the Incident tab, Transported ALS THIS CREW / Transported BLS THIS CREW, Refusal, Canceled
+  and presses Alert and Oriented x4. On the Incident tab, Transported ALS YOUR TRUCK / Transported BLS YOUR TRUCK, Intercept (rode OTHER TRUCK), Refusal, Canceled
   (Prior) and Canceled (Scene) set the whole disposition set through ESO's pickers (Closest
   Facility, Diversion, Family Choice, Patient's Choice and Protocol chips sit under Transport Due
   To), then outline
@@ -521,9 +521,12 @@ to bad signal or a hung page.
   this period". A list is picked right on the page. A time is 24-hour everywhere on the form, as
   ESO shows it, typed with or without the colon. The form is meant to be filled as the call
   goes, a tab at a time, so nothing is asked before it can be known: how the call ended is
-  asked at the foot of the scene tab (a cancel leaves only that question there, and a slip of
+  asked at the foot of the scene tab. **Intercept, rode OTHER TRUCK** is the ending when a member
+  of the crew rode in on the other unit's truck (ESO's "Transport by Another EMS Unit/Agency, with
+  a Member of this Crew"); **Other** asks each of ESO's dispositions as bubbles, for any ending
+  the buttons do not give. Intercept is also one of the kinds of call. (A cancel leaves only that question there, and a slip of
   the finger does not lose the answers). The ending says the level too, as the quick buttons on ESO's page do:
-  **Transported ALS THIS CREW** or **Transported BLS THIS CREW** fills ESO's Level Of Service and Local Protocol
+  **Transported ALS YOUR TRUCK** or **Transported BLS YOUR TRUCK** fills ESO's Level Of Service and Local Protocol
   Provided Care Level, so neither is asked (a refusal or a cancel writes no level). The final acuity is on the review,
   and under it how the patient is by then: a lower acuity at the end than at the start picks
   Improved, a higher one Worse (the medic can change it); the same acuity twice picks nothing,

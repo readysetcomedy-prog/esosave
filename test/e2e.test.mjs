@@ -944,20 +944,20 @@ test('assessment: "All normal" presses No Abnormalities on every category in ESO
   assert.equal(a1.abdomenSection.comments, 'Soft, non-tender', 'the comment too');
   assert.notEqual(a1.assessmentTime, a0.assessmentTime, 'a new time');
   await waitFor(async () => (await app(() => document.querySelectorAll('assessment-record').length)) === 2, { label: 'the tab was re-read and shows both', timeout: 15000 });
-  await waitFor(async () => (await btns()).length === 6, { label: 'buttons on both records' });
+  await waitFor(async () => (await btns()).length === 7, { label: 'buttons on both records' });
 });
 
 test('disposition buttons set the whole set through ESO\'s pickers and quick-picks; red outline until Transport Mode or the refusal reason is answered', async () => {
   const id = await freshRun();
   await app(() => window.app.openTab('Incident'));
   const btns = () => T.page.evaluate(() => Array.from(window.__qa('.quick [data-group^=dispo-]')).map(b => ({ g: b.dataset.group, text: b.textContent, cls: b.className, rect: b.getBoundingClientRect().toJSON() })));
-  await waitFor(async () => (await btns()).length === 6, { label: 'five disposition buttons and Other…' });
+  await waitFor(async () => (await btns()).length === 7, { label: 'six disposition buttons and Other…' });
   // Other… opens ESO's Unit Disposition list
   await T.page.evaluate(() => window.__q('.quick [data-group=dispo-other]').click());
   await waitFor(() => T.page.evaluate(() => !!document.querySelector('shelf-panel')), { label: 'unit disposition list opened' });
   assert.match(await app(() => document.querySelector('shelf-panel h1').textContent), /Unit Disposition/);
   await app(() => document.querySelector('shelf-panel header button').click());
-  await waitFor(async () => (await btns()).length === 6, { label: 'buttons back' });
+  await waitFor(async () => (await btns()).length === 7, { label: 'buttons back' });
   // no row of ours over Response Mode to Scene: ESO shows Emergent / Non-Emergent / Other itself
   assert.equal(await T.page.evaluate(() => window.__qa('.quick [data-group=sr-resp]').length), 0);
   // (the layout settles a moment after rows above reserve their room)
@@ -980,7 +980,7 @@ test('disposition buttons set the whole set through ESO\'s pickers and quick-pic
   // Refusal on a fresh run
   const id2 = await freshRun();
   await app(() => window.app.openTab('Incident'));
-  await waitFor(async () => (await btns()).length === 6, { label: 'buttons' });
+  await waitFor(async () => (await btns()).length === 7, { label: 'buttons' });
   await press('dispo-refusal');
   await waitFor(async () => ((await T.record(id2)).tree.incident?.disposition || {}).transportDispositionItemID === 14441, { label: 'refusal set', timeout: 20000 });
   const d2 = (await T.record(id2)).tree.incident.disposition;
@@ -993,12 +993,22 @@ test('disposition buttons set the whole set through ESO\'s pickers and quick-pic
   // Canceled prior: only unit and crew; patient evaluation stays not applicable
   const id3 = await freshRun();
   await app(() => window.app.openTab('Incident'));
-  await waitFor(async () => (await btns()).length === 6, { label: 'buttons' });
+  await waitFor(async () => (await btns()).length === 7, { label: 'buttons' });
   await press('dispo-prior');
   await waitFor(async () => ((await T.record(id3)).tree.incident?.disposition || {}).crewDispositionItemID === 14420, { label: 'canceled prior set', timeout: 20000 });
   const d3 = (await T.record(id3)).tree.incident.disposition;
   assert.equal(d3.unitDispositionItemID, 14404); assert.equal(d3.patientEvaluationCareDispositionItemID, undefined); assert.equal(d3.transportDispositionItemID, undefined);
   assert.deepEqual(await need(), []);
+  // an intercept ridden in on the other truck (0.19.6): the other unit transported, with a member of this crew
+  const id4 = await freshRun();
+  await app(() => window.app.openTab('Incident'));
+  await waitFor(async () => (await btns()).length === 7, { label: 'buttons' });
+  assert.deepEqual((await btns()).map(b => b.text), ['Transported ALS YOUR TRUCK', 'Transported BLS YOUR TRUCK', 'Intercept, rode OTHER TRUCK', 'Refusal', 'Canceled (Prior)', 'Canceled (Scene)', 'Other…']);
+  await press('dispo-intercept');
+  await waitFor(async () => ((await T.record(id4)).tree.incident?.disposition || {}).transportDispositionItemID === 14434, { label: 'intercept set', timeout: 20000 });
+  const d4 = (await T.record(id4)).tree.incident.disposition;
+  assert.equal(d4.unitDispositionItemID, 14402); assert.equal(d4.patientEvaluationCareDispositionItemID, 14410); assert.equal(d4.crewDispositionItemID, 14418);
+  assert.deepEqual(await need(), [], 'nothing is outlined for an intercept');
 });
 
 test('choosing a response mode fills the follow-on fields that are empty and sets EMD Performed to No', async () => {
@@ -2810,6 +2820,9 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // a transfer: its own question appears; a 911 call asks what it was dispatched as instead
   await bub('type', 'Emergency transfer');
   await waitFor(() => twHas('.qq[data-q="sched"]'), { label: 'the path follows the answer' });
+  // an intercept is a kind of call of its own (0.19.6): ESO's run type for it, on the 911 call's path
+  await bub('type', 'Intercept');
+  await waitFor(async () => (await draft())?.fields?.['incident.response.runTypeId']?.v === 324 && !(await twHas('.qq[data-q="sched"]')), { label: 'an intercept: its run type, and no transfer question' });
   await bub('type', '911 call');
   await waitFor(async () => !(await twHas('.qq[data-q="sched"]')), { label: 'and follows it back' });
   await waitFor(async () => (await draft())?.fields?.['incident.response.runTypeId']?.v === 326, { label: 'the answer filled the run type' });
@@ -2859,9 +2872,28 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // how the call ended is asked at the foot of this tab, where it is known; the level of care under it, already picked from the crew's licenses
   assert.deepEqual((await asked()).slice(-1), ['end']); assert.ok(!(await asked()).includes('level'), 'the level is not asked: the ending says it');
   assert.ok(await twHas('.qq[data-q="end"].need'), 'with a patient, how it ended must be answered');
-  assert.deepEqual(await bubs('end'), ['Transported ALS THIS CREW', 'Transported BLS THIS CREW', 'Patient refused', 'Canceled on the way', 'Canceled on scene']);
-  await bub('end', 'Transported ALS THIS CREW');
+  assert.deepEqual(await bubs('end'), ['Transported ALS YOUR TRUCK', 'Transported BLS YOUR TRUCK', 'Intercept, rode OTHER TRUCK', 'Patient refused', 'Canceled on the way', 'Canceled on scene', 'Other']);
+  const dsp = async () => { const f = (await draft())?.fields || {}, v = (k) => f['incident.disposition.' + k]?.v; return [v('unitDispositionItemID'), v('patientEvaluationCareDispositionItemID'), v('crewDispositionItemID'), v('transportDispositionItemID'), v('levelOfServiceId')]; };
+  // an intercept ridden in on the other truck (0.19.6): its own ending, the other unit's transport with a member of this crew
+  await bub('end', 'Intercept, rode OTHER TRUCK');
+  await waitFor(async () => (await dsp()).join() === '14402,14410,14418,14434,7811', { label: 'intercept: its dispositions' });
+  assert.ok((await asked()).includes('toStretcher') && !(await asked()).includes('dUnit'), 'the patient went: the ride is asked; the dispositions are not');
+  // Other: ESO's own dispositions are asked one by one as bubbles, starting from what the ending before it had set
+  await bub('end', 'Other');
+  await waitFor(async () => { const a = await asked(); return ['dUnit', 'dEval', 'dCrew', 'dTransport', 'dLevel', 'dCare'].every(x => a.includes(x)); }, { label: 'Other: each disposition is asked' });
+  { const a = await asked(); assert.deepEqual(a.slice(a.indexOf('end'), a.indexOf('end') + 7), ['end', 'dUnit', 'dEval', 'dCrew', 'dTransport', 'dLevel', 'dCare']); }
+  assert.equal((await dsp()).join(), '14402,14410,14418,14434,7811', 'what the intercept set is still there, to change');
+  assert.equal((await bubs('dTransport')).length, 6, 'every choice of ESO\'s list is a bubble');
+  await bub('dTransport', 'Transport by This EMS Unit, with a Member of Another Crew');
+  await waitFor(async () => (await dsp())[3] === 14436, { label: 'a disposition picked on its own' });
+  assert.ok((await asked()).includes('toStretcher'), 'a transport: the ride is asked');
+  await bub('dTransport', 'No Transport');
+  await waitFor(async () => (await dsp())[3] === 14441 && !(await asked()).includes('toStretcher'), { label: 'no transport: the ride is not asked' });
+  await bub('dUnit', 'Canceled on Scene');
+  await waitFor(async () => { const a = await asked(), d = await dsp(); return d[0] === 14403 && !a.includes('dEval') && !a.includes('dTransport') && a.includes('dCrew') && d[1] === undefined && d[3] === undefined; }, { label: 'canceled: only the unit\'s and the crew\'s dispositions are left' });
+  await bub('end', 'Transported ALS YOUR TRUCK');
   await waitFor(async () => (await draft())?.fields?.['incident.disposition.levelOfServiceId']?.v === 7811 && (await draft())?.fields?.['narrative.clinicalImpression.providedCareLevelId']?.v === 7821, { label: 'transported ALS: the level of service and of the care given' });
+  assert.equal((await dsp()).join(), '14402,14410,14415,14435,7811', 'and its whole set, whatever Other had held');
   // the minutes offered fit the scene (18 minutes here): none reaches the time the unit left
   assert.deepEqual(await bubs('atPatient'), ['1', '2', '3', '5', '7', '9', '12', '14', '17']);
   // canceled drops the later stretches and the patient's questions, a refusal the transport; a slip does not lose what was answered
@@ -2872,7 +2904,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => (await tabs()).length === 4 && (await asked()).includes('age') && !(await asked()).includes('toStretcher'), { label: 'no transport tabs on a refusal, and the patient\'s questions are back' });
   assert.equal((await draft()).ans.age, 'adult', 'the answers a cancel took off are back');
   assert.ok(!(await draft()).fields['incident.disposition.levelOfServiceId'], 'a refusal writes no level of service');
-  await bub('end', 'Transported BLS THIS CREW');
+  await bub('end', 'Transported BLS YOUR TRUCK');
   await waitFor(async () => (await draft())?.fields?.['incident.disposition.levelOfServiceId']?.v === 7812, { label: 'transported BLS' });
   await waitFor(async () => (await tabs()).length === 6, { label: 'tabs back' });
   // the stretcher and the ambulance are asked under the ending, once it was a transport
@@ -2889,7 +2921,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('[data-step="1"]');
   await twClick('[data-q="noContact"] [data-qflag]');
   await waitFor(async () => (await tabs()).length === 6 && (await asked()).includes('age') && (await draft())?.ans?.age === 'adult' && !(await draft()).ans.end, { label: 'taken back: the patient\'s answers are back, the ending is asked again' });
-  await bub('end', 'Transported BLS THIS CREW');
+  await bub('end', 'Transported BLS YOUR TRUCK');
   await waitFor(async () => (await draft())?.fields?.['incident.disposition.levelOfServiceId']?.v === 7812, { label: 'transported BLS again' });
   await pick('narrative.patientComplaint.initialPatientAcuityId', 'Emergent (Yellow)');
   await bub('age', 'Child');
@@ -3359,7 +3391,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => !(await twHas('.qq[data-q="ifReason"]')) && JSON.stringify((await draft())?.ans?.necessity?.p) === '["emerg","stretcher"]', { label: 'a 911 call again' });
   assert.ok(!(await asked()).some(x => /^nar:|^note$|^narrative$|^aiOff$/.test(x)), 'nothing of the AI and no narrative box on the form');
   const d1 = await waitFor(async () => { const d = await draft(); return d && JSON.stringify(d.ans?.necessity?.p) === '["emerg","stretcher"]' ? d : null; }, { label: 'draft kept' });
-  assert.ok(d1.facts.some(f => f.q === 'How did the call end?' && f.a === 'Transported BLS THIS CREW'));
+  assert.ok(d1.facts.some(f => f.q === 'How did the call end?' && f.a === 'Transported BLS YOUR TRUCK'));
   assert.ok(!d1.facts.some(f => /JANE|DOE|1952/.test(f.a)) && d1.facts.some(f => f.q === 'Weight' && f.a === '180 lb'), 'who the patient is stays out of the facts kept for the narrative');
   assert.ok(d1.facts.some(f => f.q === 'Who did what on this call?' && f.a === 'TEST, MEDIC: Lead Trans'));
   assert.ok(d1.facts.some(f => f.q === 'Ambulance necessity' && /^Emergency: a sudden illness .* moved by stretcher\.$/.test(f.a)), 'the sentences picked are kept in plain words');
@@ -3576,6 +3608,8 @@ test('Quick PCR and the run say the same: an entry that went to ESO can still be
     A.edit('vitals', `vitals.vitalSigns.['${k}'].pulse.pulseRate`, '66');
     A.edit('narrative', 'narrative.clinicalImpression.primaryImpressionId', 503, 'singleselect');
     A.edit('incident', 'incident.response.runTypeId', 326, 'singleselect');
+    /* dispositions no one button of the form gives (0.19.6): this unit transported, with a member of another crew */
+    for (const [k, v] of [['unitDispositionItemID', 14402], ['patientEvaluationCareDispositionItemID', 14410], ['crewDispositionItemID', 14415], ['transportDispositionItemID', 14436], ['levelOfServiceId', 7812]]) A.edit('incident', 'incident.disposition.' + k, v, 'singleselect');
     return A.flush(); }, [first.itemId, k2]);
   await waitFor(async () => (await vitals()).length === 2 && (await T.record(id)).tree.incident.response.runTypeId === 326, { label: 'saved in ESO' });
   await sleep(800);
@@ -3584,7 +3618,9 @@ test('Quick PCR and the run say the same: an entry that went to ESO can still be
     assert.deepEqual(vs.map(x => [x.fields['pulse.pulseRate'].v, x.sent, new Date(x.at).toTimeString().slice(0, 5)]), [['77', true, '14:22'], ['66', true, '14:27']], 'the change made in ESO and the vital added there are on the form');
     assert.deepEqual(await tags(), ['· on the run', '· on the run'], 'and nothing of them is waiting to be sent');
     assert.equal(d.fields['narrative.clinicalImpression.primaryImpressionId']?.v, 503, 'the main problem picked in ESO answers its question here');
-    assert.equal(d.ans.type, '911', 'the kind of call picked in ESO is the answer here'); }
+    assert.equal(d.ans.type, '911', 'the kind of call picked in ESO is the answer here');
+    assert.equal(d.ans.end, 'other', 'dispositions set in ESO that no one ending gives: the ending is Other');
+    assert.deepEqual(['unitDispositionItemID', 'patientEvaluationCareDispositionItemID', 'crewDispositionItemID', 'transportDispositionItemID', 'levelOfServiceId'].map(k => d.fields['incident.disposition.' + k]?.v), [14402, 14410, 14415, 14436, 7812], 'with each disposition as the run has it'); }
   // ---- taken off in ESO: off the form
   await twClick('.tophead [data-qact=close]');
   await app((k) => { window.app.dirty.push({ scope: 'vitals', op: { verb: 'DELETE', address: `vitals.vitalSigns.['${k}']`, fieldRef: 'VITALSIGN', value: null, dataType: 'collectionWithData' } }); return window.app.flush(); }, k2);
@@ -3592,6 +3628,7 @@ test('Quick PCR and the run say the same: an entry that went to ESO can still be
   await sleep(800);
   await openForm();
   assert.deepEqual((await draft()).items.filter(x => x.kind === 'vital').map(x => x.fields['pulse.pulseRate'].v), ['77'], 'the vital deleted in ESO is off the form');
+  assert.equal((await draft()).ans.end, 'other'); assert.equal((await T.record(id)).tree.incident.disposition.transportDispositionItemID, 14436, 'and the form did not write its own idea of the ending over the run\'s');
 });
 
 test('Quick PCR sends by itself: what is entered goes onto the run a few seconds later with the form still open and nothing pressed; an entry goes once its window is shut and it has its time, a change to it as a change, a removal as a removal; what ESO would not take is said and not asked again; closing sends what is left', async () => {

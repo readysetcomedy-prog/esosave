@@ -411,7 +411,7 @@ export function createMockEso() {
   };
   const V = (pairs, extra) => ({ values: pairs.map(([itemId, itemName], i) => ({ itemId, itemName, parentItemId: null, ...(extra ? extra(itemId, i) : {}) })) });
   const TPL_LISTS = {
-    'SL.RUNTYPE': V([[325, 'Emergency Interfacility Transfer'], [326, '911 Response (Scene)'], [328, 'Emergency Response (Mutual Aid)']]),
+    'SL.RUNTYPE': V([[325, 'Emergency Interfacility Transfer'], [326, '911 Response (Scene)'], [328, 'Emergency Response (Mutual Aid)'], [324, 'Emergency Response (Intercept)']]),
     'SL.MUTUALAID': V([[6480, 'Mutual Aid Given'], [6481, 'Mutual Aid Received']]),
     'SL.RESPONSEPRIORITY': V([[330, 'Emergent'], [331, 'Non-Emergent']]),
     'SL.EMDPERFORMED': V([[340, 'Yes'], [341, 'No']]),
@@ -461,8 +461,8 @@ export function createMockEso() {
     'SL.TRANSPORTRESPONSEMODE_LIGHTSSIRENSUSE': V([[14813, 'Lights and Sirens'], [14814, 'Lights and No Sirens'], [14815, 'No Lights or Sirens']]),
     'SL.UNITDISPOSITION': V([[14402, 'Patient Contact Made'], [14403, 'Canceled on Scene'], [14404, 'Canceled Prior to Arrival at Scene'], [14405, 'No Patient Contact'], [14406, 'No Patient Found']]),
     'SL.PATIENTEVALUATIONCAREDISPOSITION': V([[14410, 'Patient Evaluated and Care Provided'], [14411, 'Patient Evaluated and Refused Care'], [14412, 'Patient Evaluated, No Care Required'], [14413, 'Patient Refused Evaluation and Care']]),
-    'SL.CREWDISPOSITION': V([[14415, 'Initiated and Continued Primary Care'], [14417, 'Provided Care Supporting Primary EMS Crew'], [14420, 'Back in Service, No Care or Support Services Required'], [14421, 'Back in Service, Care or Support Services Refused']]),
-    'SL.TRANSPORTDISPOSITION': V([[14435, 'Transport by This EMS Unit (This Crew Only)'], [14436, 'Transport by This EMS Unit, with a Member of Another Crew'], [14439, 'Patient Refused Transport'], [14441, 'No Transport']]),
+    'SL.CREWDISPOSITION': V([[14415, 'Initiated and Continued Primary Care'], [14416, 'Initiated Primary Care and Transferred to Another EMS Crew'], [14417, 'Provided Care Supporting Primary EMS Crew'], [14418, 'Assumed Primary Care from Another EMS Crew'], [14420, 'Back in Service, No Care or Support Services Required'], [14421, 'Back in Service, Care or Support Services Refused']]),
+    'SL.TRANSPORTDISPOSITION': V([[14433, 'Transport by Another EMS Unit/Agency'], [14434, 'Transport by Another EMS Unit/Agency, with a Member of this Crew'], [14435, 'Transport by This EMS Unit (This Crew Only)'], [14436, 'Transport by This EMS Unit, with a Member of Another Crew'], [14439, 'Patient Refused Transport'], [14441, 'No Transport']]),
     'SL.PERTINENTNEGATIVEFORPATIENTDEMOGRAPHICS': V([[9851, 'Patient Refused'], [9852, 'Other Reason']]),
     'SL.PERTINENTNEGATIVEFORPATIENTDEMOGRAPHICSWITHUNRESPONSIVE': V([[9861, 'Patient Refused'], [9862, 'Patient Unresponsive'], [9863, 'Other Reason']]),
     'SL.PROTOCOLAGECATEGORY': V([[9821, 'Adult Only'], [9822, 'General'], [9823, 'Pediatric Only']]),
