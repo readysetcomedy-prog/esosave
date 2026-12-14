@@ -495,6 +495,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.19.7: the Quick PCR page does not move on a send** (the owner, 2026-12-14: "it jumps just a
+  little every time"). Measured: the form's scroll crept 4 px at every redraw (each tap, and about
+  a second after each send by itself). Cause: `renderEditor` puts the page back where it was
+  itself, and the browser's scroll anchoring then moved it again when something above settled its
+  height. `.tplwin .body` and `.qcard` are `overflow-anchor: none`. The Send button has one width
+  whatever it says (`SEND_BASE`), so nothing beside it shifts when its label changes. A question
+  that appears above the one tapped still pushes the rest down: that is the form changing, not this.
 - **0.19.6: an intercept is its own kind of call and its own ending; "Other" asks each disposition;
   YOUR TRUCK** (the owner, 2026-12-14). "THIS CREW" became **YOUR TRUCK** ("I was the crew member
   who got on the other truck so it is this crew"): `Transported ALS YOUR TRUCK` /

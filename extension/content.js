@@ -468,7 +468,8 @@
     .tplwin .tophead { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: #15803d; color: #fff; flex-wrap: wrap; }
     .tplwin .tophead h1 { font-size: 20px; margin: 0; flex: 1; }
     .tplwin .tophead input.name { font-size: 18px; padding: 8px 10px; border-radius: 8px; border: 0; min-width: 260px; }
-    .tplwin .body { flex: 1; overflow: auto; padding: 14px 16px 60px; }
+    /* overflow-anchor: a redraw puts the page back where it was itself; the browser's own anchoring on top of that moved it a few pixels at every redraw (each tap, each send) */
+    .tplwin .body { flex: 1; overflow: auto; overflow-anchor: none; padding: 14px 16px 60px; }
     .tplwin .tb { background: #fff; color: #111; border: 0; border-radius: 10px; padding: 12px 18px; font: inherit; font-weight: 700; cursor: pointer; min-height: 44px; }
     .tplwin .tb.pri { background: #1d4ed8; color: #fff; } .tplwin .tb.danger { background: #fee2e2; color: #991b1b; } .tplwin .tb.sec { background: #e2e8f0; }
     .tplwin h2 { font-size: 17px; margin: 18px 0 8px; color: #334155; }
@@ -522,7 +523,7 @@
     .tplwin .chip.need { border: 2px solid #dc2626; background: #fef2f2; color: #7f1d1d; }
     .tplwin .chip { border: 1px solid #86efac; background: #f0fdf4; color: #14532d; border-radius: 10px; padding: 8px 12px; font: inherit; font-weight: 600; cursor: pointer; text-align: left; } .tplwin .chip.sent { border-color: #cbd5e1; background: #f1f5f9; color: #475569; }
     .tplwin .qmodal { position: absolute; inset: 0; z-index: 10; background: rgba(15,23,42,.55); display: flex; align-items: flex-start; justify-content: center; padding: 20px 12px; }
-    .tplwin .qcard { background: #fff; border: 0; border-radius: 14px; width: 100%; max-width: 860px; max-height: 100%; overflow: auto; margin: 0; padding: 4px 16px 16px; box-sizing: border-box; }
+    .tplwin .qcard { background: #fff; border: 0; border-radius: 14px; width: 100%; max-width: 860px; max-height: 100%; overflow: auto; overflow-anchor: none; margin: 0; padding: 4px 16px 16px; box-sizing: border-box; }
     .tplwin .qcard .tf { display: flex !important; gap: 12px; align-items: center; } .tplwin .qcard .tf > [data-sel] { display: none; } /* no tick boxes here: a value entered is a value kept */
     .tplwin .qcard .tf > .fl { flex: 1; min-width: 130px; } .tplwin .qcard .tf > div:last-child { flex: 2; min-width: 0; }
     .tplwin .qcard .ih { display: flex; align-items: center; gap: 10px; font-weight: 700; position: sticky; top: 0; background: #fff; z-index: 2; padding: 10px 0; border-bottom: 1px solid #e2e8f0; flex-wrap: wrap; font-size: 18px; }
@@ -5856,6 +5857,7 @@
     return attOf(qk.recordId).some(d => !d.sent || d.off);
   }
   const SEND_LOOK = { send: 'background:#facc15;color:#111;border-color:#eab308', sending: 'background:#facc15;color:#111;border-color:#eab308', sent: 'background:#1d4ed8;color:#fff;border-color:#1d4ed8', refused: 'background:#dc2626;color:#fff;border-color:#dc2626' };
+  const SEND_BASE = 'font-weight:700;min-width:9.4em;text-align:center;'; /* one width whatever it says: the things beside it do not shift when it changes */
   function quickSendState() {
     const qk = ed.quick;
     if (qk.autoBusy) return ['sending', 'Sending…'];
@@ -5863,11 +5865,11 @@
     if ((qk.refusedSay || []).length) return ['refused', `ESO would not take ${qk.refusedSay.length}`];
     return qk.sentAt || Object.keys(qk.pushed || {}).length ? ['sent', '✓ Sent to ESO'] : ['send', 'Send to ESO'];
   }
-  const quickSendBtn = (extra, attrs) => { const [st, label] = quickSendState(); return `<button class="tb" data-qact="send" data-state="${st}" data-look="${esc(extra || '')}" style="${SEND_LOOK[st]};font-weight:700;${extra || ''}" ${attrs || ''}${st === 'refused' ? ' title="See the end of the form for what ESO would not take"' : ''}>${esc(label)}</button>`; };
+  const quickSendBtn = (extra, attrs) => { const [st, label] = quickSendState(); return `<button class="tb" data-qact="send" data-state="${st}" data-look="${esc(extra || '')}" style="${SEND_LOOK[st]};${SEND_BASE}${extra || ''}" ${attrs || ''}${st === 'refused' ? ' title="See the end of the form for what ESO would not take"' : ''}>${esc(label)}</button>`; };
   function quickAutoSay() {
     if (!ed || !ed.quick || !tplWin) return;
     const [st, label] = quickSendState();
-    tplWin.querySelectorAll('[data-qact=send]').forEach(b => { if (b.dataset.state === st && b.textContent === label) return; b.dataset.state = st; b.textContent = label; b.style.cssText = `${SEND_LOOK[st]};font-weight:700;${b.dataset.look || ''}`; });
+    tplWin.querySelectorAll('[data-qact=send]').forEach(b => { if (b.dataset.state === st && b.textContent === label) return; b.dataset.state = st; b.textContent = label; b.style.cssText = `${SEND_LOOK[st]};${SEND_BASE}${b.dataset.look || ''}`; });
   }
   function quickAutoKick() { if (!autoOn() || !ed || !ed.quick) return; clearTimeout(quickAutoTimer); quickAutoTimer = setTimeout(() => { quickAutoPush().catch(() => {}); }, 3500); }
   async function quickAutoPush() {
@@ -6904,7 +6906,7 @@
         ${quickOwnMiss().length ? `<div class="muted" data-ownmiss style="color:#b45309;margin-top:6px">Not sent yet: ${esc(quickOwnMiss().join('; '))}.</div>` : ''}
         ${miss.length ? `<div class="muted" style="color:#b45309;margin-top:6px">Not set, because this ESO has no such choice: ${esc(miss.join('; '))}. Set ${miss.length === 1 ? 'it' : 'them'} in ESO.</div>` : ''}
         <div class="muted" style="margin:6px 0 10px">What is already on the run for these fields is replaced. With no signal it is held and goes when signal is back. The form stays here afterwards, so you can add to it and send again.</div>
-        ${quickSendBtn('margin-top:8px;font-size:18px;padding:16px 28px')}${attWaiting(qk.recordId).length ? `<div class="muted" data-attgo style="margin-top:8px">${attWaiting(qk.recordId).length} attachment${attWaiting(qk.recordId).length === 1 ? ' goes' : 's go'} with it.</div>` : ''}`;
+        ${quickSendBtn('margin-top:8px;font-size:18px;padding:16px 28px;min-width:11em')}${attWaiting(qk.recordId).length ? `<div class="muted" data-attgo style="margin-top:8px">${attWaiting(qk.recordId).length} attachment${attWaiting(qk.recordId).length === 1 ? ' goes' : 's go'} with it.</div>` : ''}`;
     }
     all += `<section class="qsec" data-sec="${pi}"><div class="qsech" data-sech><h2>${esc(ph.n)}</h2>${quickTimes(pi, true)}</div>${html}</section>`;
     }

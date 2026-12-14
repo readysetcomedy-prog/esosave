@@ -3660,11 +3660,15 @@ test('Quick PCR sends by itself: what is entered goes onto the run a few seconds
     await noAsk(); assert.ok(await twHas('.qq[data-q="type"]'), 'the form is still open');
     await waitFor(async () => JSON.stringify(await btn()) === JSON.stringify(['sent', '✓ Sent to ESO', 'rgb(29, 78, 216)']), { label: 'the button: blue, with a tick, Sent to ESO' });
     assert.ok(Object.keys((await draft()).pushed || {}).includes('incident.response.runTypeId'), 'what went is remembered, so it does not go again');
-    // changed: the change goes
+    // changed: the change goes. The page stays where it is through the tap, the send and what is redrawn after (0.19.7): not a pixel
+    const place = () => shEval(() => { const r = document.getElementById('esosave-host').shadowRoot, b = r.querySelector('.tplwin .body'), s = r.querySelector('.tplwin .tophead [data-qact=send]'), q = r.querySelector('.tplwin .qq[data-q="type"]'); return [b.scrollTop, Math.round(q.getBoundingClientRect().top * 10), Math.round(s.getBoundingClientRect().width * 10), Math.round(s.getBoundingClientRect().left * 10)]; });
+    await shEval(() => { document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .body').scrollTop = 240; }); await sleep(400);
+    const place0 = await place(); assert.equal(place0[0], 240);
     await bub('type', 'Emergency transfer');
     await waitFor(async () => (await btn())[0] === 'send' && (await btn())[2] === 'rgb(250, 204, 21)', { label: 'something entered: yellow Send to ESO again' });
     await waitFor(async () => (await tree()).incident.response.runTypeId === 325, { label: 'the change, by itself', timeout: 20000 });
     await waitFor(async () => (await btn())[0] === 'sent', { label: 'and blue again once it has gone' });
+    await sleep(1800); assert.deepEqual(await place(), place0, 'the page did not move, and the button kept its width and its place');
     // ---- an entry: not while its window is open, not before it has its time; then by itself
     await twClick('.qhead [data-qact=feed]'); await waitFor(() => twHas('[data-feedadd]'), { label: 'the feed' });
     await twClick('[data-qadd="vitals.vitalSigns"]');
