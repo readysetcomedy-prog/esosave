@@ -59,7 +59,7 @@ to bad signal or a hung page.
   rehab sets Rehabilitation Center, never Hospital by default; ESO's type tables are kept on the
   device from the last bundle seen, and Settings shows the type beside each chip. On the Assessments tab, "Normal" on each assessment opens ESO's own Quick Ax,
   presses No Abnormalities on every category still unset and presses OK; "A&Ox4" opens Mental Status
-  and presses Alert and Oriented x4. On the Incident tab, Transported ALS / BLS, Refusal, Canceled
+  and presses Alert and Oriented x4. On the Incident tab, Transported ALS THIS CREW / Transported BLS THIS CREW, Refusal, Canceled
   (Prior) and Canceled (Scene) set the whole disposition set through ESO's pickers (Closest
   Facility, Diversion, Family Choice, Patient's Choice and Protocol chips sit under Transport Due
   To), then outline
@@ -523,7 +523,7 @@ to bad signal or a hung page.
   goes, a tab at a time, so nothing is asked before it can be known: how the call ended is
   asked at the foot of the scene tab (a cancel leaves only that question there, and a slip of
   the finger does not lose the answers). The ending says the level too, as the quick buttons on ESO's page do:
-  **Transported ALS** or **Transported BLS** fills ESO's Level Of Service and Local Protocol
+  **Transported ALS THIS CREW** or **Transported BLS THIS CREW** fills ESO's Level Of Service and Local Protocol
   Provided Care Level, so neither is asked (a refusal or a cancel writes no level). The final acuity is on the review,
   and under it how the patient is by then: a lower acuity at the end than at the start picks
   Improved, a higher one Worse (the medic can change it); the same acuity twice picks nothing,

@@ -495,6 +495,11 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.19.5: the two transported buttons say THIS CREW** (the owner, 2026-12-14: "people are clicking
+  it even on intercepts"). The Incident tab's quick buttons and Quick PCR's "How did the call end?"
+  read **Transported ALS THIS CREW** and **Transported BLS THIS CREW**, capitals as he asked. Only
+  the words changed: what each writes is as before (`DISPO.als/bls.text`, the `end` question's
+  `opts`). No intercept button was asked for; do not add one unless he does.
 - **0.19.4: the call log's scene and destination go on too** (the owner, 2026-12-11: "should be the
   same pull that we are doing for eso? otherwise things like the destination doesn't go in since
   eso doesn't reveal it without your disposition"). What the agency's CAD feed gives ESO is the

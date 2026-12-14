@@ -2683,8 +2683,8 @@
     return true;
   }
   const DISPO = {
-    als: { text: 'Transported ALS', steps: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Care Provided'], ['CREWDISPOSITIONITEMID', 'Initiated and Continued Primary Care'], ['TRANSPORTDISPOSITIONITEMID', 'Transport by This EMS Unit (This Crew Only)'], ['LEVELOFSERVICEID', 'Advanced Life Support', 'ALS']], needs: ['TRANSPORTMODEID'] },
-    bls: { text: 'Transported BLS', steps: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Care Provided'], ['CREWDISPOSITIONITEMID', 'Initiated and Continued Primary Care'], ['TRANSPORTDISPOSITIONITEMID', 'Transport by This EMS Unit (This Crew Only)'], ['LEVELOFSERVICEID', 'Basic Life Support', 'BLS']], needs: ['TRANSPORTMODEID'] },
+    als: { text: 'Transported ALS THIS CREW', steps: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Care Provided'], ['CREWDISPOSITIONITEMID', 'Initiated and Continued Primary Care'], ['TRANSPORTDISPOSITIONITEMID', 'Transport by This EMS Unit (This Crew Only)'], ['LEVELOFSERVICEID', 'Advanced Life Support', 'ALS']], needs: ['TRANSPORTMODEID'] },
+    bls: { text: 'Transported BLS THIS CREW', steps: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Care Provided'], ['CREWDISPOSITIONITEMID', 'Initiated and Continued Primary Care'], ['TRANSPORTDISPOSITIONITEMID', 'Transport by This EMS Unit (This Crew Only)'], ['LEVELOFSERVICEID', 'Basic Life Support', 'BLS']], needs: ['TRANSPORTMODEID'] },
     refusal: { text: 'Refusal', steps: [['UNITDISPOSITIONITEMID', 'Patient Contact Made'], ['PATIENTEVALUATIONCAREDISPOSITIONITEMID', 'Patient Evaluated and Refused Care'], ['CREWDISPOSITIONITEMID', 'Back in Service, Care or Support Services Refused'], ['TRANSPORTDISPOSITIONITEMID', 'No Transport']], needs: ['REFUSALRELEASEITEMIDS'] },
     prior: { text: 'Canceled (Prior)', steps: [['UNITDISPOSITIONITEMID', 'Canceled Prior to Arrival at Scene'], ['CREWDISPOSITIONITEMID', 'Back in Service, No Care or Support Services Required']], needs: [] },
     scene: { text: 'Canceled (Scene)', steps: [['UNITDISPOSITIONITEMID', 'Canceled on Scene'], ['CREWDISPOSITIONITEMID', 'Back in Service, No Care or Support Services Required']], needs: [] },
@@ -4986,7 +4986,8 @@
       // how it ended is asked here, where the medic knows it (the form is filled as the call goes, a tab at a time), not at dispatch
       // The ending says the level too, as the quick buttons on ESO's own page do (the owner's design): transported ALS or BLS is
       // the level of service and the level of the care given, so neither is asked. A refusal or a cancel writes no level.
-      { id: 'end', q: 'How did the call end?', always: true, opts: [['als', 'Transported ALS'], ['bls', 'Transported BLS'], ['refused', 'Patient refused'], ['cancelWay', 'Canceled on the way'], ['cancelScene', 'Canceled on scene'], ['noFound', 'No patient found'], ['noContact', 'No patient contact']],
+      // Both say THIS CREW, in capitals (the owner, 2026-12-14): they were being pressed on intercepts, where another crew transports.
+      { id: 'end', q: 'How did the call end?', always: true, opts: [['als', 'Transported ALS THIS CREW'], ['bls', 'Transported BLS THIS CREW'], ['refused', 'Patient refused'], ['cancelWay', 'Canceled on the way'], ['cancelScene', 'Canceled on scene'], ['noFound', 'No patient found'], ['noContact', 'No patient contact']],
         optShow: (val, a) => a.noContact ? NO_PATIENT.includes(val) : !['noFound', 'noContact'].includes(val) || a.end === val,
         set: (v) => v === 'als' ? DISP.transported.concat([['LEVELOFSERVICEID', 'Advanced Life Support'], ['PROVIDEDCARELEVELID', 'ALS - Paramedic']]) : v === 'bls' ? DISP.transported.concat([['LEVELOFSERVICEID', 'Basic Life Support'], ['PROVIDEDCARELEVELID', 'BLS - All Levels']]) : DISP[v] },
       // moving the patient to the stretcher and into the ambulance: asked once the call ended in a transport

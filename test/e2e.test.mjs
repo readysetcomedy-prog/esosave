@@ -2859,8 +2859,8 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   // how the call ended is asked at the foot of this tab, where it is known; the level of care under it, already picked from the crew's licenses
   assert.deepEqual((await asked()).slice(-1), ['end']); assert.ok(!(await asked()).includes('level'), 'the level is not asked: the ending says it');
   assert.ok(await twHas('.qq[data-q="end"].need'), 'with a patient, how it ended must be answered');
-  assert.deepEqual(await bubs('end'), ['Transported ALS', 'Transported BLS', 'Patient refused', 'Canceled on the way', 'Canceled on scene']);
-  await bub('end', 'Transported ALS');
+  assert.deepEqual(await bubs('end'), ['Transported ALS THIS CREW', 'Transported BLS THIS CREW', 'Patient refused', 'Canceled on the way', 'Canceled on scene']);
+  await bub('end', 'Transported ALS THIS CREW');
   await waitFor(async () => (await draft())?.fields?.['incident.disposition.levelOfServiceId']?.v === 7811 && (await draft())?.fields?.['narrative.clinicalImpression.providedCareLevelId']?.v === 7821, { label: 'transported ALS: the level of service and of the care given' });
   // the minutes offered fit the scene (18 minutes here): none reaches the time the unit left
   assert.deepEqual(await bubs('atPatient'), ['1', '2', '3', '5', '7', '9', '12', '14', '17']);
@@ -2872,7 +2872,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => (await tabs()).length === 4 && (await asked()).includes('age') && !(await asked()).includes('toStretcher'), { label: 'no transport tabs on a refusal, and the patient\'s questions are back' });
   assert.equal((await draft()).ans.age, 'adult', 'the answers a cancel took off are back');
   assert.ok(!(await draft()).fields['incident.disposition.levelOfServiceId'], 'a refusal writes no level of service');
-  await bub('end', 'Transported BLS');
+  await bub('end', 'Transported BLS THIS CREW');
   await waitFor(async () => (await draft())?.fields?.['incident.disposition.levelOfServiceId']?.v === 7812, { label: 'transported BLS' });
   await waitFor(async () => (await tabs()).length === 6, { label: 'tabs back' });
   // the stretcher and the ambulance are asked under the ending, once it was a transport
@@ -2889,7 +2889,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await twClick('[data-step="1"]');
   await twClick('[data-q="noContact"] [data-qflag]');
   await waitFor(async () => (await tabs()).length === 6 && (await asked()).includes('age') && (await draft())?.ans?.age === 'adult' && !(await draft()).ans.end, { label: 'taken back: the patient\'s answers are back, the ending is asked again' });
-  await bub('end', 'Transported BLS');
+  await bub('end', 'Transported BLS THIS CREW');
   await waitFor(async () => (await draft())?.fields?.['incident.disposition.levelOfServiceId']?.v === 7812, { label: 'transported BLS again' });
   await pick('narrative.patientComplaint.initialPatientAcuityId', 'Emergent (Yellow)');
   await bub('age', 'Child');
@@ -3359,7 +3359,7 @@ test('Quick PCR: an interview by stretch of the call; answers fill ESO\'s fields
   await waitFor(async () => !(await twHas('.qq[data-q="ifReason"]')) && JSON.stringify((await draft())?.ans?.necessity?.p) === '["emerg","stretcher"]', { label: 'a 911 call again' });
   assert.ok(!(await asked()).some(x => /^nar:|^note$|^narrative$|^aiOff$/.test(x)), 'nothing of the AI and no narrative box on the form');
   const d1 = await waitFor(async () => { const d = await draft(); return d && JSON.stringify(d.ans?.necessity?.p) === '["emerg","stretcher"]' ? d : null; }, { label: 'draft kept' });
-  assert.ok(d1.facts.some(f => f.q === 'How did the call end?' && f.a === 'Transported BLS'));
+  assert.ok(d1.facts.some(f => f.q === 'How did the call end?' && f.a === 'Transported BLS THIS CREW'));
   assert.ok(!d1.facts.some(f => /JANE|DOE|1952/.test(f.a)) && d1.facts.some(f => f.q === 'Weight' && f.a === '180 lb'), 'who the patient is stays out of the facts kept for the narrative');
   assert.ok(d1.facts.some(f => f.q === 'Who did what on this call?' && f.a === 'TEST, MEDIC: Lead Trans'));
   assert.ok(d1.facts.some(f => f.q === 'Ambulance necessity' && /^Emergency: a sudden illness .* moved by stretcher\.$/.test(f.a)), 'the sentences picked are kept in plain words');
