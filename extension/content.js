@@ -2067,8 +2067,9 @@
     tx.addEventListener('input', (e) => { e.stopPropagation(); if (listByNow() === 'provider') { listProv = null; listSuggest(true); } listDirty(); });
     tx.addEventListener('focus', () => { if (listByNow() === 'provider' && !listProv) listSuggest(true); });
     tx.addEventListener('blur', () => setTimeout(() => { if (!shadow.activeElement || !listS || !listS.contains(shadow.activeElement)) listSuggest(false); }, 150));
-    // ✕: the search is taken off at once (the dates and boxes stay as they are in force)
-    listA.querySelector('[data-lx]').addEventListener('click', () => { const t = listTextGet(), had = !!(t.text || t.id); tx.value = ''; listProv = null; listSuggest(false); if (had) { listText = { by: listByNow(), text: '', id: '' }; listBy = null; listGo(); } else listDirty(); });
+    // ✕ empties the box and no more (the owner, 2026-12-15): like anything else on the bar it waits for Search, which is lit, so
+    // another search can be typed without waiting for the list in between. Search with the box empty is a search for nothing.
+    listA.querySelector('[data-lx]').addEventListener('click', () => { tx.value = ''; listProv = null; listSuggest(false); listDirty(); tx.focus(); });
     listA.querySelector('[data-lgo]').addEventListener('click', () => listSearchNow());
     const mb = listA.querySelector('[data-lmore]'); if (mb) mb.addEventListener('click', () => { listMore = !listMore; listKey = ''; renderListBar(); });
     // the dates and the boxes wait for Search

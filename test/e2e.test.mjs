@@ -5341,10 +5341,15 @@ test('the records list has ESO Save\'s own search bar: it is the list\'s filter 
     const q = await asked(); assert.equal(q.length, n + 2); assert.equal(q[n].templateId, 4); assert.equal(q[n].filters.length, 1, 'on the way: ESO\'s own, which is quick'); assert.equal(await app(() => location.hash), '#/search'); }
   await type('LB-LOCK');
   await waitFor(async () => (await rows()).join() === 'LB-LOCK-03', { label: 'and a locked one' });
-  // ---- ✕: ESO's own list again, at once, at its template's address
+  // ---- ✕ empties the box and waits for Search like everything else (0.20.4): Search is lit, nothing is asked; searched empty,
+  // it is ESO's own list again, at its template's address
   await lb((r) => r.querySelector('[data-listbar] [data-lx]').click());
-  await waitFor(async () => (await rows()).join() === 'LB-NOW-05' && (await last()).filters.length === 1 && (await last()).templateId === 4, { label: 'cleared: ESO\'s own list' });
-  assert.equal(await lb((r) => r.querySelector('[data-listbar] [data-ltext]').value), ''); assert.equal(await app(() => location.hash), '#/search?template=4');
+  assert.equal(await lb((r) => r.querySelector('[data-listbar] [data-ltext]').value), ''); assert.equal(await dirty(), true);
+  await unasked(1500, 'emptying the box asks nothing by itself');
+  assert.deepEqual(await rows(), ['LB-LOCK-03'], 'the list is still the last search');
+  await search();
+  await waitFor(async () => (await rows()).join() === 'LB-NOW-05' && (await last()).filters.length === 1 && (await last()).templateId === 4, { label: 'searched empty: ESO\'s own list' });
+  assert.equal(await app(() => location.hash), '#/search?template=4'); assert.equal(await dirty(), false);
   // ---- a box ticked waits for Search (there may be another to tick): the button says something is waiting
   assert.equal(await dirty(), false);
   await box('locked'); await box('deleted');
@@ -5356,9 +5361,13 @@ test('the records list has ESO Save\'s own search bar: it is the list\'s filter 
   await waitFor(async () => (await rows()).join() === 'LB-LOCK-03', { label: 'locked runs only, on Search' });
   assert.deepEqual(filt(await last(), 'PCRSEARCHSTATUS').value, [2]); assert.equal(await dirty(), false);
   await waitFor(async () => { const p = await row(); return p && p.locked === true && !p.deleted; }, { label: 'what was searched is kept in the table', timeout: 20000 });
-  // ---- a refresh: ESO forgets its filter, the bar's is still in force (ESO's first question already goes with it)
+  // ---- a refresh: ESO forgets its filter, the bar's is still in force (ESO's first question already goes with it); what was
+  // typed in the box is not kept (0.20.4: the filters are, the box is not)
+  await type('LB-NOPE');
+  await waitFor(async () => (await rows()).join() === '' && !!filt(await last(), 'PCRSEARCHINCIDENTNUMBER'), { label: 'a number with the box ticked' });
   await T.page.reload(); await waitFor(ready, { label: 'the page again' });
   await waitFor(async () => (await has('[data-listbar2] [data-lbox=locked]')) && (await rows()).join() === 'LB-LOCK-03', { label: 'after a refresh: still locked runs only', timeout: 20000 });
+  assert.equal(await lb((r) => r.querySelector('[data-listbar] [data-ltext]').value), '', 'the box is empty after a refresh'); assert.ok(!filt(await last(), 'PCRSEARCHINCIDENTNUMBER'), 'and the number is not asked for');
   assert.ok(await lb((r) => r.querySelector('[data-listbar2] [data-lbox=locked]').checked && r.querySelector('[data-listbar2] [data-lreset]').classList.contains('on')), 'the box is ticked and Refresh Filters is lit: a filter is on');
   await box('draft'); await search();
   await waitFor(async () => (await rows()).join() === 'LB-AHEAD-02,LB-LOCK-03,LB-NOW-05,LB-OLD-011', { label: 'draft and locked, all records' });

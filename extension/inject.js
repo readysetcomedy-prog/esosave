@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.20.3';
+  const VERSION = '0.20.4';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -809,6 +809,9 @@
   const LIST_REF = { status: 'PCRSEARCHSTATUS', deleted: 'PCRSEARCHDELETED', provider: 'PCRSEARCHPROVIDER', last: 'PCRSEARCHPATIENTLASTNAME', incident: 'PCRSEARCHINCIDENTNUMBER', dob: 'PCRSEARCHPATIENTDOB' };
   const LIST_ARR = { status: true, provider: true, deleted: false, last: false, incident: false, dob: false };
   const listRead = (k, session) => { try { const t = (session ? sessionStorage : localStorage).getItem(k); return t ? JSON.parse(t) : null; } catch (e) { return null; } };
+  // What is typed in the bar's box does not outlive a refresh of the page (the owner, 2026-12-15: the filters are kept, not the
+  // box); it is kept only through the reload the bar itself makes to show a search (`listGo` leaves a note for that).
+  try { const keep = Number(listRead('esosave.listKeep', true) || 0); sessionStorage.removeItem('esosave.listKeep'); if (!(keep && Date.now() - keep < 60000)) sessionStorage.removeItem('esosave.listText'); } catch (e) { /* this page only */ }
   const listDefs = () => S.listDefs || (S.listDefs = listRead('esosave.listDefs') || {});
   const listKeep = () => { try { localStorage.setItem('esosave.listDefs', JSON.stringify(S.listDefs || {})); } catch (e) { /* kept for this page only */ } };
   const esoDay = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
@@ -895,6 +898,7 @@
       const was = listRead('esosave.listReloadAt', true), recent = (Array.isArray(was) ? was : []).filter(t => Date.now() - t < 30000);
       if (recent.length >= 3) { listNote('not reloaded again: three times in half a minute already'); S.listBad = { sig: null, at: Date.now(), why: 'stuck' }; emit(); return; }
       try { sessionStorage.setItem('esosave.listReloadAt', JSON.stringify(recent.concat([Date.now()]))); } catch (e) { /* this page only */ }
+      try { sessionStorage.setItem('esosave.listKeep', JSON.stringify(Date.now())); } catch (e) { /* this page only */ }
       listNote('reloading the page'); location.reload();
     } finally { S.listGoing = false; if (S.listGoAgain) { const again = S.listGoAgain; S.listGoAgain = null; setTimeout(() => listGo(again).catch(() => {}), 50); } }
   }

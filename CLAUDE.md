@@ -495,6 +495,14 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.4: the list's search box waits for Search when emptied, and is empty after a refresh** (the
+  owner, 2026-12-15). ✕ (and deleting the text) only empties the box: Search is lit and nothing is
+  asked until it is pressed, so another search can be typed without waiting for the list in
+  between; Search with the box empty is a search for nothing. What is typed (a number, a name, a
+  provider) does not outlive a refresh of the page: the page side drops `esosave.listText` at
+  load, except after the reload the bar itself makes to show a search (`esosave.listKeep`, a note
+  `listGo` leaves just before it). The dates and the boxes are kept, as before. Refresh Filters
+  still acts at once.
 - **0.20.3: the list's search row is centred over the dates and boxes under it** (the owner,
   2026-12-15, after 0.20.2 worked on real ESO: "PERFECT"). `renderListBar`: the top row's box is
   made symmetric about the centre of the row below and its content centred; with too little room
