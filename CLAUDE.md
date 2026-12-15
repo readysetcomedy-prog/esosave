@@ -495,6 +495,10 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.3: the list's search row is centred over the dates and boxes under it** (the owner,
+  2026-12-15, after 0.20.2 worked on real ESO: "PERFECT"). `renderListBar`: the top row's box is
+  made symmetric about the centre of the row below and its content centred; with too little room
+  for that, or the dates and boxes in their drop-down, it is centred in its own stretch.
 - **0.20.2: the list's search works for a number, a name and a provider; nothing is searched until
   Search; a provider is typed** (the owner on real ESO with 0.20.0, 2026-12-15, with captures).
   - *Why a number, a last name and a provider found nothing.* ESO's own question names its saved

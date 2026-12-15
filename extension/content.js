@@ -2046,7 +2046,11 @@
       if (focused) { const el = listA.querySelector('[data-ltext]'); if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* a date box */ } } }
       listDirty();
     }
-    listA.style.display = 'flex'; listA.style.left = Math.round(ra.left) + 'px'; listA.style.width = Math.round(wA) + 'px'; listA.style.top = Math.round(ra.top) + 'px'; listA.style.height = Math.round(ra.height) + 'px';
+    // the search row is centred over the row of dates and boxes under it (the owner, 2026-12-15); where that leaves it too little
+    // room (or the dates and boxes are in their drop-down), centred in its own stretch
+    let aLeft = ra.left, aW = wA;
+    if (!drop) { const cB = (lay.b.left + lay.b.right) / 2, half = Math.min(cB - ra.left, ra.right - cB); if (half * 2 >= 560) { aLeft = cB - half; aW = half * 2; } }
+    listA.style.display = 'flex'; listA.style.justifyContent = 'center'; listA.style.left = Math.round(aLeft) + 'px'; listA.style.width = Math.round(aW) + 'px'; listA.style.top = Math.round(ra.top) + 'px'; listA.style.height = Math.round(ra.height) + 'px';
     listB.classList.toggle('drop', drop);
     if (!drop) { listB.style.display = 'flex'; listB.style.left = Math.round(lay.b.left) + 'px'; listB.style.width = Math.round(wB) + 'px'; listB.style.top = Math.round(lay.b.top) + 'px'; listB.style.height = Math.round(lay.b.height) + 'px'; listB.style.justifyContent = 'center'; }
     else if (listMore) { listB.style.display = 'flex'; listB.style.left = Math.round(Math.max(8, Math.min(ra.left, innerWidth - 348))) + 'px'; listB.style.width = Math.round(Math.min(340, innerWidth - 16)) + 'px'; listB.style.top = Math.round(ra.top + ra.height + 4) + 'px'; listB.style.justifyContent = 'flex-start'; }
