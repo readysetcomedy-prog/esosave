@@ -495,6 +495,18 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.7: a search on the records list no longer loads the page** (the owner, 2026-12-15: "it does
+  refresh the whole page... ESO has a pretty bad habit of being very slow at loading a page"). On
+  real ESO neither changing the address nor leaving it and coming back made the list ask again, so
+  every search ended in `location.reload()`. ESO's list page is AngularJS with ui-router (the
+  captures: `<emr-app ng-strict-di>`, `ng-click`, `ui-sref`), so inject.js now reaches the app's
+  injector on that element (`listApp`) and calls `$state.reload(<this state>)` inside `$timeout`
+  (`listSoft`): the page's own code starts over, the list asks again (rewritten on its way out as
+  before) and nothing is loaded. Order in `listGo`: the address if it has to change (a short wait),
+  then this, then the old leave-and-come-back, then the reload as the last resort. `listLog` in a
+  capture says which one answered. The stand-in: `localStorage.mockListOk = 'state'`. NOT seen on
+  real ESO yet: that its injector is reachable and that the reload makes the list ask is read
+  from the markup, not tried.
 - **0.20.6: "How to use", the last tab of the card** (the owner, 2026-12-15: guides with pictures,
   so he does not have to write them or walk each person through). The tab lists the guides; one
   opens full screen (the card is too narrow for a picture) with numbered steps, a picture under a

@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.20.6';
+  const VERSION = '0.20.7';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -878,6 +878,24 @@
   // the two questions ESO then asks goes as ESO's own, which is quick). If ESO does not ask after that, the page is loaded
   // again: ESO's first question then goes with the bar's. Whether real ESO follows its address like this is NOT confirmed
   // (the log below says, in a capture); ESO's Filters panel is never opened or pressed (it did nothing, and it showed).
+  // ESO's records list is an AngularJS page with ui-router (seen in the captures of 2026-12-15: `<emr-app ng-strict-di>`,
+  // `ng-click`, `ui-sref`). Its injector is on the app's element, and `$state.reload()` makes the page's own code start
+  // over (so the list asks again) without the browser loading anything: what the owner asked for, ESO being slow to load.
+  // NOT seen working on real ESO yet; where it is not there or does nothing, `listGo` goes on as before.
+  function listApp() {
+    try { const A = window.angular; if (!A || typeof A.element !== 'function') return null;
+      for (const sel of ['emr-app', '[ng-strict-di]', '[ng-app]', 'body', 'html']) { const el = document.querySelector(sel), w = el && A.element(el), inj = w && typeof w.injector === 'function' ? w.injector() : null; if (inj && typeof inj.has === 'function' && inj.has('$state')) return inj; }
+    } catch (e) { /* not that kind of page */ }
+    return null;
+  }
+  function listSoft(inj) {
+    try { const st = inj.get('$state'); if (!st || typeof st.reload !== 'function') return false;
+      const run = () => { try { const p = st.reload(st.current && st.current.name ? st.current.name : undefined); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (e) { listNote('drawing the list again failed: ' + (e && e.message)); } };
+      const tm = inj.has('$timeout') ? inj.get('$timeout') : null; /* inside the app's own turn, so what it starts is carried through */
+      if (typeof tm === 'function') tm(run, 0); else run();
+      return true;
+    } catch (e) { listNote('ESO\'s app could not be told: ' + (e && e.message)); return false; }
+  }
   async function listGo(a) {
     if (!/#\/search/i.test(location.hash || '')) return;
     if (S.listGoing) { S.listGoAgain = a || {}; return; } // one at a time: a change meanwhile is asked once this one is done
@@ -889,8 +907,12 @@
       if (m) { try { sessionStorage.setItem('esosave.listTpl', JSON.stringify(m[1])); } catch (e) { /* this page only */ } }
       const tpl = (m && m[1]) || listRead('esosave.listTpl', true) || '4', bare = '#/search', named = `#/search?template=${tpl}`, target = want ? bare : named, other = want ? named : bare;
       listNote(`go${a && a.auto ? ' (by itself)' : ''}: ${want ? 'a search' : 'cleared'}, address ${m ? 'with a template' : 'bare'}`);
-      if (h !== target) { location.hash = target; if (await asked(2500)) { listNote('address changed: ESO asked again'); return; } listNote('address changed: ESO did not ask'); }
-      else { S.listPass = Date.now(); location.hash = other; const y1 = await asked(1500); S.listPass = 0; location.hash = target; const y2 = y1 ? await asked(2500) : false;
+      const inj = listApp();
+      if (h !== target) { location.hash = target; if (await asked(inj ? 700 : 2500)) { listNote('address changed: ESO asked again'); return; } listNote('address changed: ESO did not ask'); }
+      // ESO's own app is told to draw this page again (0.20.7): the list asks again and the page is not loaded
+      if (inj && listSoft(inj)) { if (await asked(3000)) { listNote('ESO\'s app drew the list again: it asked, the page was not loaded'); return; } listNote('ESO\'s app was told to draw the list again: it did not ask'); }
+      else if (!inj) listNote('ESO\'s app could not be reached from the page');
+      if (h === target) { S.listPass = Date.now(); location.hash = other; const y1 = await asked(1500); S.listPass = 0; location.hash = target; const y2 = y1 ? await asked(2500) : false;
         listNote(`address left and come back to: ESO ${y1 ? (y2 ? 'asked both times' : 'asked on the way only') : 'did not ask'}`); if (y2) return; }
       // the page is loaded again. Only for something the person pressed, and no more than three times in half a minute: a page
       // that reloads itself over and over is worse than a list one search behind.

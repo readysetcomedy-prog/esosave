@@ -5439,6 +5439,17 @@ test('the records list has ESO Save\'s own search bar: it is the list\'s filter 
   await waitFor(() => has('[data-listbar2] [data-lbox=locked]'), { label: 'the bar', timeout: 15000 });
   await app(() => { window.__same = 2; });
   { const n = (await asked()).length; await sleep(7000); assert.equal(await app(() => window.__same), 2, 'the page did not load itself again'); assert.equal((await asked()).length, n, 'and ESO was not asked again'); }
+  // ---- 0.20.7: an ESO whose own app can be told to draw the list again (real ESO: AngularJS with ui-router): the list asks
+  // again and the page is not loaded, whether or not the address had to change
+  await app(() => { localStorage.setItem('mockListOk', 'state'); window.__same = 4; window.app.list.softs = 0; });
+  { const n = (await asked()).length; await type('LB-LOCK');
+    await waitFor(async () => (await rows()).join() === 'LB-LOCK-03', { label: 'found without loading the page', timeout: 15000 });
+    assert.equal(await app(() => window.__same), 4, 'the page was not loaded again');
+    assert.deepEqual(await app(() => [window.app.list.softs, window.app.list.softName]), [1, 'search'], 'ESO\'s app was told once, for this page');
+    assert.equal((await asked()).length, n + 1, 'one question, the bar\'s'); assert.ok((await last()).filters.some(f => f.fieldRef === 'PCRSEARCHINCIDENTNUMBER'));
+    await lb((r) => r.querySelector('[data-listbar] [data-lx]').click()); await search();
+    await waitFor(async () => (await app(() => window.app.list.softs)) === 2 && !(await last()).filters.some(f => f.fieldRef === 'PCRSEARCHINCIDENTNUMBER'), { label: 'and again, emptied', timeout: 15000 });
+    assert.equal(await app(() => window.__same), 4, 'still the same page'); }
   await app(() => { localStorage.removeItem('mockListOk'); });
   await lb((r) => r.querySelector('[data-listbar2] [data-lreset]').click());
   await waitFor(async () => (await rows()).join() === 'LB-NOW-05' && (await last()).filters.length === 1, { label: 'cleared' });

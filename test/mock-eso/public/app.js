@@ -23,7 +23,9 @@
   window.__q = (sel) => { for (const h of hosts()) { const r = h.shadowRoot.querySelector(sel); if (r) return r; } return null; };
   window.__qa = (sel) => hosts().flatMap(h => Array.from(h.shadowRoot.querySelectorAll(sel)));
   // ESO's app hangs a model controller on each field whose view model knows the field's config; the extension reads the field's ref through it
-  window.angular = { element: (el) => ({ controller: (name) => { const ref = name === 'ngModel' && el && el.dataset ? el.dataset.fieldRef : null; const d = ref && (SS[ref] || NUM[ref]); return d ? { $viewModel: { fieldConfig: () => ({ fieldRef: ref, address: d.addr }) } } : null; } }) };
+  /* `localStorage.mockListOk === 'state'`: an ESO whose app can be reached the way real ESO's (AngularJS, ui-router) is: `$state.reload()` makes the list ask again */
+  const ngInjector = () => { let m = ''; try { m = localStorage.getItem('mockListOk') || ''; } catch (e) { /* none */ } return m !== 'state' ? undefined : { has: (n) => n === '$state' || n === '$timeout', get: (n) => n === '$timeout' ? (f) => setTimeout(f, 0) : { current: { name: 'search' }, reload: (n) => { window.app.list.softs = (window.app.list.softs || 0) + 1; window.app.list.softName = n; return window.app.listSearch(); } } }; };
+  window.angular = { element: (el) => ({ injector: ngInjector, controller: (name) => { const ref = name === 'ngModel' && el && el.dataset ? el.dataset.fieldRef : null; const d = ref && (SS[ref] || NUM[ref]); return d ? { $viewModel: { fieldConfig: () => ({ fieldRef: ref, address: d.addr }) } } : null; } }) };
   const app = window.app = {
     recordId: null, keyMap: {}, dirty: [], responses: [], views: {}, autosaveMs: 300, flushing: false, errors: [],
     async start() {
@@ -753,10 +755,10 @@
     };
     app.openList = async () => { if (!/^#\/search/.test(location.hash)) { app.list.quiet = true; location.hash = '#/search?template=4'; } LP.style.display = 'block'; fetch('/__whoami').then(r => r.json()).then(j => { document.querySelector('#listwho .name').textContent = j.name || ''; }).catch(() => {}); return app.listSearch(); };
     /* How this ESO can be made to ask again (`localStorage.mockListOk`, so it holds through a reload; the real ESO's way is not confirmed):
-       unset = the list follows its address (asks again when the address changes); 'dead' = it does not: only loading the page again. OK of the Filters panel only shuts it. */
+       unset = the list follows its address (asks again when the address changes); 'dead' = it does not: only loading the page again; 'state' = it does not either, but its app can be told to draw the page again. OK of the Filters panel only shuts it. */
     const mode = () => { try { return localStorage.getItem('mockListOk') || ''; } catch (e) { return ''; } };
     LP.querySelector('incident-search-filters button').addEventListener('click', () => { LP.querySelector('incident-search-filters').style.display = 'none'; });
-    addEventListener('hashchange', () => { if (app.list.quiet) { app.list.quiet = false; return; } if (mode() !== 'dead' && LP.style.display !== 'none' && /^#\/search/.test(location.hash)) app.listSearch(); });
+    addEventListener('hashchange', () => { if (app.list.quiet) { app.list.quiet = false; return; } if (mode() !== 'dead' && mode() !== 'state' && LP.style.display !== 'none' && /^#\/search/.test(location.hash)) app.listSearch(); });
     LP.querySelector('#filtersbtn').addEventListener('click', () => { LP.querySelector('incident-search-filters').style.display = 'block'; app.list.opened++; });
     if (/^#\/search/.test(location.hash)) app.openList(); }
   function render() {
