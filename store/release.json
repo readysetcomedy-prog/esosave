@@ -1,0 +1,20 @@
+{
+  "key": "eso-save",
+  "version": "0.20.5",
+  "files": [
+    "assess-catalog.js",
+    "background.js",
+    "content.js",
+    "facesheet.js",
+    "icons/icon128.png",
+    "icons/icon16.png",
+    "icons/icon256.png",
+    "icons/icon32.png",
+    "icons/icon48.png",
+    "icons/logo.png",
+    "inject.js",
+    "popup.html",
+    "popup.js",
+    "manifest.json"
+  ]
+}

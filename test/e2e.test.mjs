@@ -5473,3 +5473,21 @@ test('the records list has ESO Save\'s own search bar: it is the list\'s filter 
   await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: 'TEST, MEDIC', person_id: 'person-1', settings: {} }) });
   await app(() => { try { localStorage.removeItem('esosave.listPref'); localStorage.removeItem('mockListOk'); sessionStorage.removeItem('esosave.listText'); sessionStorage.removeItem('esosave.listTpl'); } catch (e) { /* gone */ } location.hash = ''; });
 });
+
+test('a copy installed from the website says when a newer version is out, with the way to the page; hidden with its X', async () => {
+  const seed = (rows) => fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table: 'extensions', rows }) });
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+  await seed([{ key: 'eso-save', version: '99.1.0', notes: 'A new search bar.' }]);
+  await freshRun();
+  const upd = () => T.page.evaluate(() => { const e = document.getElementById('esosave-host').shadowRoot.querySelector('[data-upd]'); return e ? [e.dataset.kind, e.querySelector('[data-updsay]').textContent, !!e.querySelector('[data-updget]')] : null; });
+  await waitFor(async () => !!(await upd()), { label: 'the notice', timeout: 60000 });
+  const [kind, say, get] = await upd();
+  assert.equal(kind, 'behind'); assert.match(say, /^ESO Save 99\.1\.0 is out \(you have \d+\.\d+\.\d+\)\. A new search bar\.$/); assert.ok(get, 'with a button to the website\'s Extensions page');
+  await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-upd] [data-updx]').click());
+  assert.equal(await upd(), null, 'hidden for now');
+  // the version that is out is the one running, or older: nothing is said
+  await seed([{ key: 'eso-save', version: '0.0.1', notes: '' }]);
+  await freshRun(); await sleep(12000);
+  assert.equal(await upd(), null);
+  await seed([]);
+});

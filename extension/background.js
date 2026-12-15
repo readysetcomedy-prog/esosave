@@ -18,6 +18,32 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   } catch (e) { done({ native: false, error: String(e && e.message || e) }); }
   return true;
 });
+// ---- Installed from the agency's website (an unpacked folder its Extensions page writes): the files in the folder can be
+// newer than what is running. The page side of an ESO tab asks which is which, and says when it is a good moment; ESO Save
+// then starts itself again on the new files, and loads its ESO tabs again so the new one is on them.
+api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || (msg.type !== 'selfVersion' && msg.type !== 'selfReload')) return;
+  const matches = Array.from(new Set((api.runtime.getManifest().content_scripts || []).flatMap(c => c.matches || [])));
+  if (msg.type === 'selfReload') {
+    (async () => {
+      // its ESO tabs: the one that asked, and any other on ESO's pages
+      const ids = new Set(sender && sender.tab && sender.tab.id != null ? [sender.tab.id] : []);
+      try { const tabs = await new Promise(res => api.tabs.query({ url: matches }, (t) => { void api.runtime.lastError; res(t || []); })); for (const t of tabs) ids.add(t.id); } catch (e) { /* the one that asked is enough */ }
+      try { await new Promise(res => api.storage.local.set({ selfReloadTabs: [...ids] }, res)); } catch (e) { /* the tabs are loaded again by hand */ }
+      api.runtime.reload();
+    })();
+    return;
+  }
+  (async () => {
+    let disk = null, unpacked = false;
+    try { const r = await fetch(api.runtime.getURL('manifest.json') + '?t=' + Date.now(), { cache: 'no-store' }); disk = (await r.json()).version || null; } catch (e) { /* not readable: nothing newer is claimed */ }
+    try { if (api.management && api.management.getSelf) { const me = await new Promise(res => api.management.getSelf((x) => { void api.runtime.lastError; res(x); })); unpacked = !!me && me.installType === 'development'; } } catch (e) { /* not a browser that says */ }
+    try { sendResponse({ running: api.runtime.getManifest().version, disk, unpacked }); } catch (e) { /* gone */ }
+  })();
+  return true;
+});
+// started again on new files: its ESO tabs are loaded again
+try { api.storage.local.get('selfReloadTabs', (got) => { void api.runtime.lastError; const ids = got && got.selfReloadTabs; if (!Array.isArray(ids) || !ids.length) return; api.storage.local.remove('selfReloadTabs', () => { for (const id of ids) { try { api.tabs.reload(id, () => { void api.runtime.lastError; }); } catch (e) { /* closed since */ } } }); }); } catch (e) { /* nothing to load again */ }
 // Support capture (Capture in the toolbar popup): everything needed to see what happened on the
 // open ESO tab, in one file saved on this computer. Signature images, the cached copies of each
 // tab and the session's token stay out; what is on the screen, patient details included, is in.

@@ -495,17 +495,33 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
-- **The Chrome Web Store package** (2026-12-15). The owner is giving ESO Save to the billers through
-  a PRIVATE Chrome Web Store listing on his own personal developer account (sole owner, no
-  members, declared non-trader; billers are added as "trusted tester" email addresses, which only
-  lets them install). Google reviews the first submission and every update, private or not.
-  `node scripts/store.mjs` makes `store/eso-save-chrome-<version>.zip` (the Chrome build, manifest
-  at the top, without the `nativeMessaging` permission, which is the iPad app's) and removes the
-  zip before it. Make one only when he asks for a package for the store, not for every version:
-  each upload is a review. The store's copy has its own extension id, so it must not be installed
-  in a Chrome profile that also loads the unpacked one (two ESO Saves on one page). The disclosure
-  to Google: nothing that names a patient is stored outside the browser; chart content goes to
-  the AI function without identifiers; paperwork photos go to it as whole pages (read, not kept).
+- **0.20.5: the billers get ESO Save from the website, and it says when it is behind** (the owner,
+  2026-12-15). He dropped the Chrome Web Store (a review on every update, private or not) and the
+  zip-by-hand idea. How it goes now:
+  - *The website's Extensions page* (rmedwebsite, `/extensions`, website only, off for everyone
+    until granted) writes the files into a folder on the person's computer ("ESO Save" inside
+    Documents) with Chrome's own folder permission: no zip, no unzip. The first time they then
+    turn it on in Chrome (Developer mode, Load unpacked). A person sees an extension there only if
+    someone with the feature "Extension Access" added them to it (`extension_access`).
+  - *Publishing a version to them* (only when he says so; his own copy from the repo is never held
+    to it): `node scripts/publish.mjs` writes `store/chrome/` (the Chrome build without the
+    `nativeMessaging` permission, which is the iPad app's) and `store/release.json`; commit and
+    push; then `node scripts/publish.mjs --sql "what changed"` prints the SQL for the website's
+    `extensions` row (version, the list of files, and `base_url` = this repo's raw files AT THAT
+    COMMIT, so an install is never a mix of two versions); run it through the Management API.
+    The website writes `manifest.json` last.
+  - *In ESO Save* (content.js `updAsk` / `updRender`, background.js `selfVersion` / `selfReload`;
+    Chrome only, and only a copy loaded from a folder): the `extensions` row is read now and then,
+    and a copy behind it shows "ESO Save X is out (you have Y)" with a button to the page. Every
+    half minute the background reads the folder's own manifest; when the folder is newer than
+    what is running, ESO Save starts itself again on it and loads its ESO tabs again, but never in
+    a run: only on the records list (or no run open) with nothing held. Until then it says the
+    update is downloaded and waiting.
+  - *Tried here* (a real Chromium, a throwaway copy of the extension): with Developer mode on in
+    the profile it restarts on the new files and reloads the tab in about 4 s. With Developer mode
+    OFF, `chrome.runtime.reload()` leaves the extension disabled: Chrome's rule for a folder-loaded
+    extension, and the same thing that happens to it if a person turns Developer mode off. NOT
+    tried: the website writing the files (Chrome's folder picker cannot be driven from a test).
 - **0.20.4: the list's search box waits for Search when emptied, and is empty after a refresh** (the
   owner, 2026-12-15). ✕ (and deleting the text) only empties the box: Search is lit and nothing is
   asked until it is pressed, so another search can be typed without waiting for the list in

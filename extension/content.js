@@ -391,6 +391,8 @@
     .lbar .go.dirty { background: #f59e0b; border-color: #d97706; color: #111; box-shadow: 0 0 0 3px rgba(245,158,11,.35); }
     .lsugg { position: fixed; z-index: 2147483639; background: #fff; border: 1px solid #94a3b8; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.25); max-height: 320px; overflow: auto; font: 14px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
     .lsugg button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #e2e8f0; background: #fff; color: #111; padding: 9px 12px; font: inherit; cursor: pointer; } .lsugg button:hover { background: #eff6ff; } .lsugg .none { padding: 9px 12px; color: #64748b; }
+    .upd { position: fixed; z-index: 2147483640; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: #1e3a8a; color: #fff; border-radius: 12px; padding: 10px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.3); font: 14px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; max-width: min(92vw, 640px); }
+    .upd button { font: inherit; font-weight: 700; border: 0; border-radius: 8px; padding: 7px 12px; cursor: pointer; background: #facc15; color: #111; white-space: nowrap; } .upd button.x { background: transparent; color: #fff; padding: 4px 8px; }
     .times { position: fixed; z-index: 2147483639; display: flex; gap: 4px; align-items: stretch; pointer-events: none; font: 12px/1.15 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; white-space: nowrap; overflow: hidden; }
     .times .t { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 46px; padding: 3px 6px; border-radius: 7px; background: rgba(255,255,255,.10); color: #fff; }
     .times .t .l { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; opacity: .75; }
@@ -1906,6 +1908,37 @@
   addEventListener('hashchange', () => setTimeout(renderTimes, 50));
   addEventListener('popstate', () => setTimeout(renderTimes, 50));
   setInterval(renderTimes, 700);
+  // ---- Updates for a copy installed from the agency's website (0.20.5; the owner, 2026-12-15: the billers get ESO Save from
+  // the website's Extensions page, which writes the files into a folder on their computer; Chrome only). Two things:
+  //  - the website's `extensions` row says which version is out: a copy behind it says so, with the way to the page;
+  //  - once the page has written newer files into the folder, ESO Save starts itself again on them (the background asks the
+  //    folder), but not in the middle of a run: on the records list, or with no run open and nothing held.
+  const EXT_PAGE = 'https://rmedems.com/extensions';
+  const verNewer = (a, b) => { const x = String(a || '').split('.').map(Number), y = String(b || '').split('.').map(Number); for (let i = 0; i < 4; i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0; } return false; };
+  let updEl = null, updSelf = null, updOut = null, updHide = null, updAsked = 0;
+  const updSafe = () => !inRunPage() && !tplWin && !(lastStatus && (lastStatus.held || lastStatus.pushing));
+  function updAsk() {
+    if (off() || !/Chrome\//.test(navigator.userAgent)) return;
+    try { api.runtime.sendMessage({ type: 'selfVersion' }, (r) => { void api.runtime.lastError; if (!r) return; updSelf = r;
+      if (r.unpacked && r.disk && verNewer(r.disk, r.running) && updSafe()) { try { api.runtime.sendMessage({ type: 'selfReload' }, () => { void api.runtime.lastError; }); } catch (e) { /* next time */ } }
+      updRender(); }); } catch (e) { /* this copy was replaced: the page is loaded again by it */ }
+    // which version is out: asked now and then, not at every look at the folder
+    if (Date.now() - updAsked > 20 * 60 * 1000) { updAsked = Date.now(); agencyGet('extensions?key=eq.eso-save&select=version,notes').then(rows => { updOut = rows && rows[0] && rows[0].version ? rows[0] : null; updRender(); }).catch(() => { updAsked = Date.now() - 15 * 60 * 1000; /* asked again in five minutes */ }); }
+  }
+  function updRender() {
+    if (!shadow) return;
+    const s = updSelf, ready = !!(s && s.unpacked && s.disk && verNewer(s.disk, s.running)), behind = !!(s && s.unpacked && updOut && verNewer(updOut.version, (ready && s.disk) || s.running));
+    const say = off() ? '' : ready ? `ESO Save ${s.disk} is downloaded. It installs by itself once you are back on the records list with nothing unsaved.` : behind ? `ESO Save ${updOut.version} is out (you have ${s.running}).${updOut.notes ? ' ' + String(updOut.notes).slice(0, 140) : ''}` : '';
+    const key = say + '|' + (ready ? 'r' : behind ? 'b' : '');
+    if (!say || updHide === key) { if (updEl) { updEl.remove(); updEl = null; } return; }
+    if (!updEl) { updEl = document.createElement('div'); updEl.className = 'upd'; updEl.dataset.upd = '1'; shadow.appendChild(updEl); }
+    if (updEl.dataset.key === key) return;
+    updEl.dataset.key = key; updEl.dataset.kind = ready ? 'ready' : 'behind';
+    updEl.innerHTML = `<span data-updsay>${esc(say)}</span>${behind && !ready ? '<button type="button" data-updget>Get the update</button>' : ''}<button type="button" class="x" data-updx title="Hide this for now" aria-label="Hide">✕</button>`;
+    const g = updEl.querySelector('[data-updget]'); if (g) g.addEventListener('click', () => { window.open(EXT_PAGE, '_blank', 'noopener'); });
+    updEl.querySelector('[data-updx]').addEventListener('click', () => { updHide = key; updRender(); });
+  }
+  setTimeout(updAsk, 8000); setInterval(updAsk, 30000);
   // ---- The records list's own search bar (0.20.0; the owner, 2026-12-15: "I can't find that run, it's nowhere" was always
   // ESO's filter: 90 days by default, reset at every refresh). On ESO's list page, in the empty stretch of its two top rows:
   // what is searched by (Incident #, the default; Provider; Last Name; DOB) and its box with ✕, then a date range (blank: every
