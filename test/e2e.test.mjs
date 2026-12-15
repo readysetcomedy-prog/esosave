@@ -5284,3 +5284,132 @@ test('the paperwork reader has a switch of its own: with it off (and the AI chec
   await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: agency.settings }) });
 });
 
+
+test('the records list has ESO Save\'s own search bar: it is the list\'s filter (ESO\'s own request goes with the bar\'s dates and filters, so the runs show in ESO\'s own list); with nothing set the list is ESO\'s; a search with no dates goes from the agency\'s first day to five days ahead, in every status; the dates and boxes are the person\'s own, kept in the table and still there after a refresh; Refresh Filters clears them; what ESO will not take leaves ESO\'s own list and says so; off under Management', async () => {
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', searchReject: null });
+  const old = await freshRun(), ahead = await freshRun(), locked = await freshRun(), gone = await freshRun(), now = await freshRun();
+  await signedIn('TEST, MEDIC');
+  const day = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`, iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const plus = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
+  await T.shape(old, { incidentDateTime: plus(-200).toISOString(), incidentNumber: 'LB-OLD-011' }); // older than ESO's 90 days
+  await T.shape(ahead, { incidentDateTime: plus(3).toISOString(), incidentNumber: 'LB-AHEAD-02' }); // dated ahead by a slip
+  await T.shape(locked, { locked: true, incidentNumber: 'LB-LOCK-03' });
+  await T.shape(gone, { deleted: true, incidentNumber: 'LB-GONE-04' });
+  await T.shape(now, { incidentNumber: 'LB-NOW-05' });
+  const asked = () => fetch(T.base + '/__searches').then(r => r.json()), last = async () => { const s = await asked(); return s[s.length - 1]; };
+  const rows = () => app(() => window.app.list.rows.map(x => x.incidentNumber).filter(n => /^LB-/.test(n)).sort());
+  const lb = (fn, arg) => T.page.evaluate(([f, a]) => (0, eval)('(' + f + ')')(document.getElementById('esosave-host').shadowRoot, a), [fn.toString(), arg]);
+  const has = (sel) => lb((r, s) => !!r.querySelector(s), sel);
+  const type = (v) => lb((r, x) => { const i = r.querySelector('[data-listbar] [data-ltext]'); i.value = x; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }, v);
+  const filt = (q, ref) => (q.filters || []).find(f => f.fieldRef === ref);
+  const pref = async () => ((await T.storage()).settings || {}).listPref || null;
+  const row = async () => ((await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === 'TEST, MEDIC') || { settings: {} }).settings.listPref;
+  await waitFor(async () => !!(await T.storage()).facilityTypes, { label: 'ESO\'s lists seen' });
+  await app(() => window.app.openList());
+  await waitFor(() => has('[data-listbar] [data-ltext]'), { label: 'the bar on the list page', timeout: 15000 });
+  // ---- nothing set: the list is ESO's own, asked as ESO asks it (90 days, Draft and Mobile)
+  assert.deepEqual(await rows(), ['LB-NOW-05']);
+  { const q = await last(); assert.equal(q.startDate, day(plus(-90))); assert.deepEqual(filt(q, 'PCRSEARCHSTATUS').value, [0, 1]); assert.equal(q.filters.length, 1); }
+  assert.deepEqual(await lb((r) => Array.from(r.querySelectorAll('[data-listbar] [data-lbyk]')).map(b => [b.textContent, b.classList.contains('on')])), [['Incident #', true], ['Provider', false], ['Last Name', false], ['DOB', false]], 'Incident number is the one searched by, by default');
+  assert.match(await lb((r) => r.querySelector('[data-listbar2] .hint').textContent), /Leave blank to search all records/);
+  assert.ok(await lb((r) => { const a = r.querySelector('[data-listbar]').getBoundingClientRect(), b = r.querySelector('[data-listbar2]').getBoundingClientRect(), f = document.getElementById('filtersbtn').getBoundingClientRect(), t = document.getElementById('listtitle').getBoundingClientRect(); return a.top < 10 && b.top >= a.bottom - 2 && b.right <= f.left && b.left >= t.right; }), 'in the empty stretch of ESO\'s two top rows, clear of ESO\'s own title and Filters button');
+  // ---- an incident number: every record since the agency's first day, to five days ahead, in every status; it shows in ESO's own list
+  await type('LB-OLD');
+  await waitFor(async () => (await rows()).join() === 'LB-OLD-011', { label: 'the old run, in ESO\'s list' });
+  { const q = await last(); assert.equal(q.startDate, '12/15/2025'); assert.equal(q.endDate, day(plus(5)));
+    assert.deepEqual(filt(q, 'PCRSEARCHSTATUS'), { fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [0, 1, 2] }, 'every status, so a status does not hide it');
+    assert.deepEqual(filt(q, 'PCRSEARCHINCIDENTNUMBER'), { fieldRef: 'PCRSEARCHINCIDENTNUMBER', itemId: 9, value: 'LB-OLD' }, 'under the id ESO\'s own filter list gives it');
+    assert.equal(q.templateId, 4, 'the rest of ESO\'s question is ESO\'s'); assert.equal(q.count, 100); }
+  assert.equal(await app(() => window.app.list.opened), 0, 'ESO was made to ask again without its panel being opened');
+  await waitFor(async () => (await app(() => document.getElementById('listline').textContent)) === `1 records found from 12/15/2025 - ${day(plus(5))}`, { label: 'ESO\'s own line says the dates that were asked' });
+  assert.equal(JSON.stringify(await pref()).includes('LB-OLD'), false, 'what is typed is not a saved preference'); assert.equal(JSON.stringify((await row()) || {}).includes('LB-OLD'), false, 'and is not in the table');
+  await type('LB-AHEAD');
+  await waitFor(async () => (await rows()).join() === 'LB-AHEAD-02', { label: 'a run dated ahead is found too' });
+  await type('LB-LOCK');
+  await waitFor(async () => (await rows()).join() === 'LB-LOCK-03', { label: 'and a locked one' });
+  // ---- ✕: ESO's own list again
+  await lb((r) => r.querySelector('[data-listbar] [data-lx]').click());
+  await waitFor(async () => (await rows()).join() === 'LB-NOW-05' && (await last()).filters.length === 1, { label: 'cleared: ESO\'s own list' });
+  assert.equal(await lb((r) => r.querySelector('[data-listbar] [data-ltext]').value), '');
+  // ---- Locked ticked: kept as the person's own, in the table; all records, since no dates
+  await lb((r) => r.querySelector('[data-listbar2] [data-lbox=locked]').click());
+  await waitFor(async () => (await rows()).join() === 'LB-LOCK-03', { label: 'locked runs only' });
+  assert.deepEqual(filt(await last(), 'PCRSEARCHSTATUS').value, [2]);
+  await waitFor(async () => { const p = await row(); return p && p.locked === true; }, { label: 'kept in the table', timeout: 20000 });
+  // ---- a refresh: ESO forgets its filter, the bar's is still in force (ESO's first question already goes with it)
+  await T.page.reload(); await waitFor(() => T.page.evaluate(() => !!window.__esosave), { label: 'the page again' });
+  await waitFor(async () => (await has('[data-listbar2] [data-lbox=locked]')) && (await rows()).join() === 'LB-LOCK-03', { label: 'after a refresh: still locked runs only', timeout: 20000 });
+  assert.ok(await lb((r) => r.querySelector('[data-listbar2] [data-lbox=locked]').checked && r.querySelector('[data-listbar2] [data-lreset]').classList.contains('on')), 'the box is ticked and Refresh Filters is lit: a filter is on');
+  // Draft with it: every status that is not Locked, and Locked
+  await lb((r) => r.querySelector('[data-listbar2] [data-lbox=draft]').click());
+  await waitFor(async () => (await rows()).join() === 'LB-AHEAD-02,LB-LOCK-03,LB-NOW-05,LB-OLD-011', { label: 'draft and locked, all records' });
+  // Deleted: ESO's own Deleted filter, Yes
+  await lb((r) => r.querySelector('[data-listbar2] [data-lbox=deleted]').click());
+  await waitFor(async () => (await rows()).join() === 'LB-GONE-04', { label: 'the deleted run' });
+  assert.deepEqual(filt(await last(), 'PCRSEARCHDELETED'), { fieldRef: 'PCRSEARCHDELETED', itemId: 7, value: 1 });
+  // ---- Refresh Filters: everything cleared, here and in the table; ESO's own list
+  await lb((r) => r.querySelector('[data-listbar2] [data-lreset]').click());
+  await waitFor(async () => (await rows()).join() === 'LB-NOW-05' && (await last()).filters.length === 1, { label: 'Refresh Filters: ESO\'s own list' });
+  await waitFor(async () => { const p = await row(); return p && !p.locked && !p.draft && !p.deleted; }, { label: 'cleared in the table', timeout: 20000 });
+  assert.ok(await lb((r) => !r.querySelector('[data-listbar2] [data-lbox=locked]').checked && !r.querySelector('[data-listbar2] [data-lreset]').classList.contains('on')));
+  // ---- a date range: those days; one end left blank is the agency's first day, or five days ahead
+  await lb((r, v) => { const i = r.querySelector('[data-listbar2] [data-lfrom]'); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); }, iso(plus(-250)));
+  await waitFor(async () => (await last()).startDate === day(plus(-250)) && (await last()).endDate === day(plus(5)), { label: 'from a day' });
+  assert.deepEqual(await rows(), ['LB-AHEAD-02', 'LB-LOCK-03', 'LB-NOW-05', 'LB-OLD-011']);
+  await lb((r, v) => { const i = r.querySelector('[data-listbar2] [data-lto]'); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); }, iso(plus(-100)));
+  await waitFor(async () => (await rows()).join() === 'LB-OLD-011' && (await last()).endDate === day(plus(-100)), { label: 'to a day' });
+  await lb((r) => r.querySelector('[data-listbar2] [data-lreset]').click());
+  await waitFor(async () => (await rows()).join() === 'LB-NOW-05', { label: 'cleared again' });
+  // ---- by provider: a pick from ESO's own people, sent as ESO's Provider filter (a list of ids); by last name: text
+  await lb((r) => r.querySelector('[data-listbar] [data-lbyk=provider]').click());
+  await waitFor(() => has('[data-listbar] [data-lprov]'), { label: 'a list of people' });
+  await lb((r) => { const s = r.querySelector('[data-listbar] [data-lprov]'); s.value = 'person-1'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+  await waitFor(async () => !!filt(await last(), 'PCRSEARCHPROVIDER'), { label: 'asked by provider' });
+  assert.deepEqual(filt(await last(), 'PCRSEARCHPROVIDER'), { fieldRef: 'PCRSEARCHPROVIDER', itemId: 15, value: ['person-1'] });
+  await lb((r) => r.querySelector('[data-listbar] [data-lbyk=last]').click());
+  await waitFor(async () => (await has('[data-listbar] [data-ltext]')) && (await last()).filters.length === 1, { label: 'another thing to search by: the search before it is cleared' });
+  await type('Test');
+  await waitFor(async () => !!filt(await last(), 'PCRSEARCHPATIENTLASTNAME'), { label: 'asked by last name' });
+  assert.deepEqual(filt(await last(), 'PCRSEARCHPATIENTLASTNAME'), { fieldRef: 'PCRSEARCHPATIENTLASTNAME', itemId: 12, value: 'Test' });
+  assert.equal(JSON.stringify(await row()).includes('Test'), false, 'a name that is typed never goes to the table');
+  await lb((r) => r.querySelector('[data-listbar] [data-lbyk=dob]').click());
+  await waitFor(async () => (await lb((r) => (r.querySelector('[data-listbar] [data-ltext]') || {}).type)) === 'date', { label: 'a date of birth is picked from a calendar' });
+  await lb((r) => r.querySelector('[data-listbar] [data-lbyk=incident]').click());
+  await waitFor(async () => (await lb((r) => (r.querySelector('[data-listbar] [data-ltext]') || {}).type)) === 'text', { label: 'back to the incident number' });
+  // ---- ESO's OK only asks again with its panel open: the panel is opened and OK pressed
+  await app(() => { window.app.listOk = 'open'; });
+  await type('LB-OLD');
+  await waitFor(async () => (await rows()).join() === 'LB-OLD-011', { label: 'still found', timeout: 15000 });
+  assert.ok((await app(() => window.app.list.opened)) >= 1);
+  await app(() => { window.app.listOk = null; });
+  // ---- ESO will not take a search: ESO's own list is shown, the bar says so, and it is not asked the same thing again
+  await T.control({ searchReject: 'PCRSEARCHINCIDENTNUMBER' });
+  await type('LB-AHEAD');
+  await waitFor(async () => /ESO would not take that search \(HTTP 500\)\. The list below is ESO's own\./.test((await lb((r) => (r.querySelector('[data-listbar] [data-lmsg]') || {}).textContent)) || ''), { label: 'said on the bar', timeout: 15000 });
+  assert.deepEqual(await rows(), ['LB-NOW-05'], 'ESO\'s own list, not a broken one');
+  { const n = (await asked()).length; await app(() => window.app.listSearch()); const s = await asked(); assert.equal(s.length, n + 1, 'asked once more by ESO: its own question, not the refused one again'); assert.equal(s[s.length - 1].filters.length, 1); }
+  await T.control({ searchReject: null });
+  await type('LB-LOCK');
+  await waitFor(async () => (await rows()).join() === 'LB-LOCK-03' && !(await has('[data-listbar] [data-lmsg]')), { label: 'changed: asked again, and the message is gone' });
+  await lb((r) => r.querySelector('[data-listbar2] [data-lreset]').click());
+  await waitFor(async () => (await rows()).join() === 'LB-NOW-05', { label: 'cleared' });
+  // ---- ESO's own chips on that row: the dates and the boxes go into a drop-down under the bar
+  await app(() => { document.getElementById('listchips').innerHTML = Array.from({ length: 5 }, (x, i) => `<span style="display:inline-block;border:1px solid #999;border-radius:16px;padding:8px 14px;margin-right:8px">Patient Last Name: Somebody ${i}</span>`).join(''); });
+  await waitFor(() => has('[data-listbar] [data-lmore]'), { label: 'no room beside ESO\'s chips: a drop-down', timeout: 10000 });
+  assert.equal(await lb((r) => getComputedStyle(r.querySelector('[data-listbar2]')).display), 'none');
+  await lb((r) => r.querySelector('[data-listbar] [data-lmore]').click());
+  await waitFor(async () => (await lb((r) => getComputedStyle(r.querySelector('[data-listbar2]')).display)) === 'flex', { label: 'opened' });
+  await app(() => { document.getElementById('listchips').innerHTML = ''; });
+  // ---- off under Management: no bar, and ESO's list is ESO's whatever was saved
+  await lb((r) => r.querySelector('[data-listbar2] [data-lbox=locked]').click());
+  await waitFor(async () => (await rows()).join() === 'LB-LOCK-03', { label: 'a filter on' });
+  const agency = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...agency.settings, listSearch: false } }) });
+  await T.page.reload(); await waitFor(() => T.page.evaluate(() => !!window.__esosave), { label: 'the page again' });
+  await waitFor(async () => ((await T.storage()).settings || {}).listSearch === false, { label: 'the agency turned it off', timeout: 20000 });
+  await app(() => window.app.listSearch());
+  await waitFor(async () => (await rows()).join() === 'LB-NOW-05' && !(await has('[data-listbar]')), { label: 'no bar, ESO\'s own list' });
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: agency.settings }) });
+  await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: 'TEST, MEDIC', person_id: 'person-1', settings: {} }) });
+  await app(() => { try { localStorage.removeItem('esosave.listPref'); sessionStorage.removeItem('esosave.listText'); } catch (e) { /* gone */ } location.hash = ''; });
+});

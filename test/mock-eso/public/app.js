@@ -736,6 +736,25 @@
       document.getElementById(which === 'initial' ? 'ia' : 'fa').textContent = ACUITY[which].find(a => a[0] === id)[1];
     } });
   }));
+  // ---- the records list: ESO asks for the last 90 days of Draft and Mobile runs; OK in its Filters panel asks again
+  { const LP = document.getElementById('listpage'), day = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
+    app.list = { rows: [], asked: 0, opened: 0 };
+    app.listSearch = async () => {
+      const to = new Date(), from = new Date(); from.setDate(from.getDate() - 90);
+      const body = { startDate: day(from), endDate: day(to), index: 0, count: 100, templateId: 4, filters: [{ fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [0, 1] }] };
+      app.list.asked++;
+      const r = await xhr('POST', '/ehr/api/PatientCareRecords/Search', JSON.stringify(body));
+      let j = null; try { j = JSON.parse(r.text); } catch (e) { /* refused */ }
+      app.list.rows = (j && j.data) || []; app.list.status = r.status;
+      LP.querySelector('incident-grid').innerHTML = app.list.rows.map(x => `<grid-row data-pcr="${x.pcrId}" style="display:block;padding:6px 16px;border-bottom:1px solid #ddd"><grid-cell>${x.incidentNumber}</grid-cell> <grid-cell>${x.status}</grid-cell></grid-row>`).join('');
+      LP.querySelector('#listline').textContent = `${app.list.rows.length} records found from ${body.startDate} - ${body.endDate}`;
+      return r.status;
+    };
+    app.openList = async () => { location.hash = '#/search?template=4'; LP.style.display = 'block'; fetch('/__whoami').then(r => r.json()).then(j => { document.querySelector('#listwho .name').textContent = j.name || ''; }).catch(() => {}); return app.listSearch(); };
+    /* `listOk`: 'open' = OK only asks again while the panel is open; 'dead' = it never does (the real ESO's own way is not known) */
+    LP.querySelector('incident-search-filters button').addEventListener('click', () => { const P = LP.querySelector('incident-search-filters'), open = P.style.display !== 'none'; P.style.display = 'none'; if (app.listOk === 'dead' || (app.listOk === 'open' && !open)) return; app.listSearch(); });
+    LP.querySelector('#filtersbtn').addEventListener('click', () => { LP.querySelector('incident-search-filters').style.display = 'block'; app.list.opened++; });
+    if (/^#\/search/.test(location.hash)) app.openList(); }
   function render() {
     const el = document.getElementById('status');
     if (el) el.textContent = `record ${app.recordId}\nresponses ${app.responses.length} errors ${app.errors.length}\nkeyMap ${JSON.stringify(app.keyMap)}`;

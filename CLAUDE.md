@@ -495,6 +495,55 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.0: ESO Save's own search bar on ESO's records list** (the owner, 2026-12-15: "I can't find
+  that run, it's nowhere" was always ESO's filter, 90 days by default and reset at every refresh).
+  - *What it is.* On ESO's list page (`#/search`), in the empty stretch of ESO's two top rows
+    (`renderListBar`, `listLayout`, `listFree`: measured, so ESO's own filter chips on the second
+    row push the dates and boxes into a drop-down; on a narrow screen the search goes on whichever
+    row has room). Searched by Incident # (default), Provider (a pick from ESO's people), Last
+    Name, DOB (a date picker); ✕ or emptying the box clears it; a date range with "Leave blank to
+    search all records"; Draft, Locked, Deleted; Refresh Filters.
+  - *It is the list's filter.* The page side sends ESO's OWN list request with the bar's dates and
+    filters in place of ESO's (inject.js `listRewrite`, in the `Search` branch of `pipeline`), so
+    the runs show in ESO's own list, with everything that can be done to them there (the owner's
+    ruling: not a separate result row). Nothing set on the bar: ESO's request goes untouched. No
+    dates: 12/15/2025 (`LIST_FROM`, the agency's first day on ESO) to five days ahead. No status
+    box: every status. Draft = every status that is not Locked (Draft 0 and Mobile 1; the agency
+    does not use Mobile), Locked = 2. ESO's line "N records found from A - B" is rewritten to the
+    dates asked (`listLine`).
+  - *Asking again.* `listGo` (action from the bar): ESO's Filters panel is always in the page;
+    its OK is clicked; if no list request follows in 1.8 s the panel is opened with ESO's Filters
+    button and OK clicked; failing that the page is reloaded. Which of these the real ESO needs
+    is NOT known (stand-in only).
+  - *Safety.* If ESO answers a rewritten request with anything but success, ESO's own request is
+    sent instead, the bar says "ESO would not take that search", and the same thing is not asked
+    again until the bar changes (`S.listBad`). Off for everyone under Management (`listSearch`,
+    agency-only, on unless false).
+  - *Kept.* `settings.listPref` = { by, from, to, draft, locked, deleted }: the person's own, in
+    their row of the agency's table, and in `localStorage['esosave.listPref']` so the page side has
+    it the moment ESO first asks (a refresh keeps the filter: ESO's first request already goes
+    with it). What is typed is `sessionStorage['esosave.listText']`: this tab only, NEVER the
+    table (it can be a patient's name or date of birth). A login's filters are never the last
+    login's (`syncUser`); on a list that was just refreshed no view has said who is signed in, so
+    the name is read from ESO's header (`listWhoEl`, `nav.user .name`) and `syncUser` runs on it;
+    a change made before that is kept (`listPending`).
+  - *How ESO names the filters.* `LIST_REF` / `LIST_ARR`. Read off ESO's Filters panel (captures
+    of 2026-12-15): Status `PCRSEARCHSTATUS` (list of ids), Deleted `PCRSEARCHDELETED` (one id,
+    "Yes"), Provider `PCRSEARCHPROVIDER` (list of person ids), Patient Last Name
+    `PCRSEARCHPATIENTLASTNAME` (text). **Not seen, written by ESO's pattern:** Incident Number
+    `PCRSEARCHINCIDENTNUMBER`, Patient Date of Birth `PCRSEARCHPATIENTDATEOFBIRTH`; whether Deleted
+    and Provider really go as one id / a list is from the kind of control, not from a request.
+    The id each filter goes under comes from ESO's bundle (`UDL.PCRSEARCHFILTER` by name,
+    `listLearnBundle`), and whatever ESO itself sends when its own Filters panel is used is learnt
+    and wins (`listLearn`, kept in `localStorage['esosave.listDefs']`). A capture now carries
+    `bundleShape.searchLists` and `pageSide.listDefs`: one taken after ESO's own panel was used
+    with Incident Number and Patient Date of Birth settles the two unknowns.
+  - Also: ESO's saved facility has no property with "code" in its name (capture of 2026-12-15:
+    its keys are in `bundleShape.locationKeys`); the call log's `eso_code` is now matched against
+    its `facilityId` as well (`learnBundle`, `codes`), then by name as before. Not confirmed that
+    `facilityId` is where the code lives.
+  - Seen and left alone: the list's `Search` request is filed as a run called "Search" on the page
+    side (`handleRecord` → `getRun('Search')`), which logs "Run  is locked…".
 - **0.19.8: what was not sent is said at the top; Delete on each entry of the feed, asked first**
   (the owner, 2026-12-14: "they may think it is sent when it isn't").
   - `quickHeld()`: with sending by itself on, an entry with no time yet (set as minutes after a

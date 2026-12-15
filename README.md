@@ -57,6 +57,11 @@ to bad signal or a hung page.
   and picks the name. Each chip keeps the kind of place ESO says it is, on the Scene side (location
   type) and on the Destination side (destination type), so a nursing home sets Nursing Home and a
   rehab sets Rehabilitation Center, never Hospital by default; ESO's type tables are kept on the
+  **Records list search bar.** At the top of ESO's records list, ESO Save has its own bar: search by
+  incident number, provider, patient last name or date of birth, a date range (blank searches
+  every record), and Draft / Locked / Deleted. It is the list's own filter (the runs show in
+  ESO's list), it is kept for each person through a refresh and across devices, and **Refresh
+  Filters** clears it. Off under Management if it ever gets in the way.
   device from the last bundle seen, and Settings shows the type beside each chip. On the Assessments tab, "Normal" on each assessment opens ESO's own Quick Ax,
   presses No Abnormalities on every category still unset and presses OK; "A&Ox4" opens Mental Status
   and presses Alert and Oriented x4. On the Incident tab, Transported ALS YOUR TRUCK / Transported BLS YOUR TRUCK, Intercept (rode OTHER TRUCK), Refusal, Canceled

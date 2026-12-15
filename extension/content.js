@@ -75,10 +75,10 @@
   // every tablet) is itself the agency's choice, made on the Management tab; today's agency block
   // starts locked, the rest open. A person's row carries the open ones; the agency row the locked
   // ones, the lock list, the template locks and the managers.
-  const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'wasteForm', 'quickVitals', 'vitalCopySkip', 'facilitySending', 'facilityDestination', 'signature', 'myBubbles', 'myBubblesOff'];
+  const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'wasteForm', 'quickVitals', 'vitalCopySkip', 'facilitySending', 'facilityDestination', 'signature', 'myBubbles', 'myBubblesOff', 'listPref'];
   const DEFAULT_LOCKS = ['purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff'];
-  const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features', 'pcsChecks', 'org', 'quickAuto']; // always the agency's: never a person's, never a Settings switch
-  const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k) && k !== 'signature' && k !== 'myBubbles' && k !== 'myBubblesOff') : DEFAULT_LOCKS.slice();
+  const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features', 'pcsChecks', 'org', 'quickAuto', 'listSearch']; // always the agency's: never a person's, never a Settings switch
+  const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k) && k !== 'signature' && k !== 'myBubbles' && k !== 'myBubblesOff' && k !== 'listPref') : DEFAULT_LOCKS.slice();
   const isLocked = (k) => locksIn(settings).includes(k);
   // The open settings follow the ESO login: one row per login in the agency's table, written when
   // the login is first seen and whenever they change something. Only these settings go there
@@ -379,6 +379,15 @@
     .quick .allnone.done { background: #dcfce7; border-color: #86efac; color: #166534; cursor: default; }
     .quick .need { position: fixed; pointer-events: none; border: 2px solid #dc2626; border-radius: 6px; box-shadow: 0 0 0 3px rgba(220,38,38,.15); }
     .quick .need::after { content: attr(data-msg); position: absolute; right: 6px; top: -11px; background: #dc2626; color: #fff; font: 700 11px/16px system-ui, sans-serif; padding: 1px 7px; border-radius: 8px; }
+    .lbar { position: fixed; z-index: 2147483638; display: none; align-items: center; gap: 8px; box-sizing: border-box; font: 13px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; white-space: nowrap; }
+    .lbar button, .lbar input, .lbar select { font: inherit; box-sizing: border-box; height: 32px; border-radius: 8px; border: 1px solid #94a3b8; background: #fff; color: #111; padding: 0 10px; margin: 0; }
+    .lbar button { cursor: pointer; font-weight: 700; } .lbar .seg { display: flex; } .lbar .seg button { border-radius: 0; margin-left: -1px; } .lbar .seg button:first-child { border-radius: 8px 0 0 8px; margin-left: 0; } .lbar .seg button:last-child { border-radius: 0 8px 8px 0; }
+    .lbar .seg button.on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; position: relative; } .lbar .box { display: flex; flex: 1; min-width: 90px; max-width: 320px; } .lbar .box input, .lbar .box select { flex: 1; min-width: 0; border-radius: 8px 0 0 8px; } .lbar .box button { border-radius: 0 8px 8px 0; margin-left: -1px; padding: 0 9px; }
+    .lbar .go { background: #16a34a; border-color: #16a34a; color: #fff; } .lbar .msg { color: #fff; background: #dc2626; border-radius: 8px; padding: 4px 8px; font-weight: 700; white-space: normal; max-width: 260px; font-size: 12px; }
+    .lbar.b { color: #1e293b; } .lbar.b.drop { background: #fff; border: 1px solid #94a3b8; border-radius: 10px; padding: 8px 10px; box-shadow: 0 8px 24px rgba(0,0,0,.25); flex-wrap: wrap; height: auto !important; white-space: normal; }
+    .lbar .dates { display: flex; flex-direction: column; gap: 1px; } .lbar .dates .hint { font-size: 10px; color: #475569; line-height: 1.1; } .lbar .dates span.r { display: flex; align-items: center; gap: 4px; } .lbar .dates input { height: 28px; padding: 0 6px; width: 132px; }
+    .lbar label { display: flex; align-items: center; gap: 4px; font-weight: 700; cursor: pointer; } .lbar label input { height: 18px; width: 18px; padding: 0; }
+    .lbar .reset.on { background: #fef3c7; border-color: #f59e0b; color: #78350f; }
     .times { position: fixed; z-index: 2147483639; display: flex; gap: 4px; align-items: stretch; pointer-events: none; font: 12px/1.15 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; white-space: nowrap; overflow: hidden; }
     .times .t { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 46px; padding: 3px 6px; border-radius: 7px; background: rgba(255,255,255,.10); color: #fff; }
     .times .t .l { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; opacity: .75; }
@@ -779,7 +788,7 @@
     wireTl();
     const tlIn = panel.querySelector('.mgmt [data-tlq]');
     if (tlIn) tlIn.addEventListener('input', () => { tlq = tlIn.value; const box = panel.querySelector('.mgmt .tlbody'); if (box) { box.innerHTML = templateLocksBody(); wireTl(); } });
-    panel.querySelectorAll('.mgmt [data-act], .mgmt [data-slock], .mgmt [data-featall], .mgmt [data-orgset], .mgmt [data-autoset]').forEach(el => el.addEventListener('click', onManagement));
+    panel.querySelectorAll('.mgmt [data-act], .mgmt [data-slock], .mgmt [data-featall], .mgmt [data-orgset], .mgmt [data-autoset], .mgmt [data-listset]').forEach(el => el.addEventListener('click', onManagement));
     panel.querySelectorAll('.mgmt [data-perm], .mgmt [data-pcscheck], .mgmt [data-featp]').forEach(el => el.addEventListener('change', onManagement));
     panel.querySelectorAll('[data-act]').forEach(el => { if (!el.closest('.mgmt')) el.addEventListener('click', onPanelAction); });
   }
@@ -1196,6 +1205,8 @@
       // last person on this tablet chose
       Object.assign(settings, openSettings(row && row.settings && typeof row.settings === 'object' ? row.settings : DEFAULT_SETTINGS));
       if (settings.signature && settings.signature.pid !== pid) settings.signature = null;
+      if (!(row && row.settings && typeof row.settings === 'object' && row.settings.listPref && typeof row.settings.listPref === 'object')) settings.listPref = {}; /* the list's filters are this person's: never the last person's on this tablet */
+      if (listPending) { settings.listPref = listPending; listPending = null; } /* changed on the list page before ESO had said who is signed in: that is the later word */
       await sset({ settings }); toPage('settings', settings); layoutQuick();
       await dbPut(personRow(who, pid, { settings: openSettings(settings) }));
       syncedUser = who; syncDirty = false;
@@ -1224,6 +1235,7 @@
       Object.assign(settings, lockedSettings(src));
       if (!('org' in src)) delete settings.org; // the requirement is whatever the row says
       if (!('quickAuto' in src)) delete settings.quickAuto; // by itself, unless the row says otherwise
+      if (!('listSearch' in src)) delete settings.listSearch; // the list's search bar is on, unless the row says otherwise
       await sset({ settings }); toPage('settings', settings); orgSync(); renderTimes(); layoutQuick();
       if (panelOpen) { if (can('approveTemplates') || can('deleteTemplates')) mgmtLoad(); renderPanel(); }
     } catch (e) { /* no signal: the tablet's copy stands */ }
@@ -1234,7 +1246,7 @@
   let agencyQueue = Promise.resolve();
   function pushAgency(keys) { const run = () => pushAgencyNow(keys); agencyQueue = agencyQueue.then(run, run); return agencyQueue; }
   async function pushAgencyNow(keys) {
-    const allowed = (k) => isAdmin() || (k === 'managers' || k === 'features' || k === 'pcsChecks' || k === 'org' || k === 'quickAuto' ? false : k === 'tplLocks' ? can('lockTemplates') : can('lockSettings'));
+    const allowed = (k) => isAdmin() || (k === 'managers' || k === 'features' || k === 'pcsChecks' || k === 'org' || k === 'quickAuto' || k === 'listSearch' ? false : k === 'tplLocks' ? can('lockTemplates') : can('lockSettings'));
     const want = (keys || AGENCY_ONLY.concat(locksIn(settings))).filter(allowed);
     if (!want.length) return;
     try {
@@ -1325,6 +1337,9 @@
       { const on = autoOn();
         parts.push(`<div class="msec" data-autosec><div class="mh">Quick PCR: sending to ESO</div><div class="muted">By itself: what is entered on the Quick PCR goes onto the run in ESO a few seconds later, in the background, and the paperwork goes when its page is left. Only with Send to ESO: nothing goes until Send to ESO is pressed. The button with the tick is how it stands now, for everyone.</div>
           ${seg('data-autoset', on, 'Only with Send to ESO', 'By itself')}</div>`); }
+      { const on = settings.listSearch !== false;
+        parts.push(`<div class="msec" data-listsec><div class="mh">Search bar on ESO's records list</div><div class="muted">On: ESO Save's own bar is at the top of ESO's records list (a search by incident number, provider, patient last name or date of birth; a date range; Draft, Locked, Deleted), and the list is asked for that way. Off: the bar is gone and ESO's list is as ESO asks for it. The button with the tick is how it stands now, for everyone.</div>
+          ${seg('data-listset', on, 'Off', 'On')}</div>`); }
       { const o = settings.org && typeof settings.org === 'object' ? settings.org : {}, on = o.on === true && !!o.id, tail = (x) => (x ? '…' + String(x).slice(-6) : 'not seen yet'), differs = !!(o.id && orgSeen && String(o.id).toLowerCase() !== orgSeen);
         parts.push(`<div class="msec" data-orgsec><div class="mh">Only for this organization</div><div class="muted">Required, ESO Save works only where ESO is signed in to your organization: anyone else gets "ESO Save cannot be used with your organization" and nothing more. The button with the tick is how it stands now. Your organization is told apart by an id ESO itself uses for it; choosing Required saves the id this device sees. You are never shut out, so if people of your own are being shut out, choose Not required.</div>
           ${seg('data-orgset', on, 'Not required', 'Required', !on && !orgSeen ? 'disabled title="Open a run once so ESO\'s id for the organization is seen"' : '')}
@@ -1398,6 +1413,11 @@
         if (!isAdmin()) return;
         settings.pcsChecks = { ...(settings.pcsChecks && typeof settings.pcsChecks === 'object' ? settings.pcsChecks : {}), [el.dataset.pcscheck]: !!el.checked };
         await saveAgency(['pcsChecks']);
+      } else if (el.dataset.listset) {
+        if (!isAdmin()) return;
+        const want = el.dataset.listset === 'on'; if (want === (settings.listSearch !== false)) return;
+        settings.listSearch = want;
+        await saveAgency(['listSearch']);
       } else if (el.dataset.autoset) {
         if (!isAdmin()) return;
         const want = el.dataset.autoset === 'on'; if (want === autoOn()) return;
@@ -1883,6 +1903,128 @@
   addEventListener('hashchange', () => setTimeout(renderTimes, 50));
   addEventListener('popstate', () => setTimeout(renderTimes, 50));
   setInterval(renderTimes, 700);
+  // ---- The records list's own search bar (0.20.0; the owner, 2026-12-15: "I can't find that run, it's nowhere" was always
+  // ESO's filter: 90 days by default, reset at every refresh). On ESO's list page, in the empty stretch of its two top rows:
+  // what is searched by (Incident #, the default; Provider; Last Name; DOB) and its box with ✕, then a date range (blank: every
+  // record, from the agency's first day on ESO to five days ahead), Draft / Locked / Deleted, and Refresh Filters. It IS the
+  // list's filter: the page side sends ESO's own request with the bar's dates and filters (inject.js, `listRewrite`), so the
+  // runs show in ESO's own list. The dates, the boxes and the button chosen are the person's own (`settings.listPref`, kept in
+  // the agency's table with their other settings, so they are the same after a refresh and on another device); what is typed
+  // is kept for this tab only (it can be a patient's name). Refresh Filters clears all of it. Off under Management.
+  const LIST_BY = [['incident', 'Incident #', 'Incident number'], ['provider', 'Provider', ''], ['last', 'Last Name', 'Patient last name'], ['dob', 'DOB', '']];
+  let listA = null, listB = null, listKey = '', listText = null, listMore = false, listLay = null, listLayAt = 0, listSent = null, listPending = null, listWho = null, listGone = 0;
+  const onListPage = () => /^#\/search/i.test(location.hash || '');
+  const listPref = () => (settings.listPref && typeof settings.listPref === 'object' ? settings.listPref : {});
+  const listOn = () => !off() && settings.listSearch !== false;
+  function listTextGet() {
+    if (!listText) { try { listText = JSON.parse(sessionStorage.getItem('esosave.listText') || 'null') || {}; } catch (e) { listText = {}; } }
+    if (!LIST_BY.some(x => x[0] === listText.by)) listText.by = LIST_BY.some(x => x[0] === listPref().by) ? listPref().by : 'incident';
+    return listText;
+  }
+  // where the page side reads them the moment ESO asks for its list
+  function listStore() {
+    try { const p = listPref(); if (Object.keys(p).length) localStorage.setItem('esosave.listPref', JSON.stringify(p)); else localStorage.removeItem('esosave.listPref');
+      const t = listTextGet(); if (t.text || t.id) sessionStorage.setItem('esosave.listText', JSON.stringify(t)); else sessionStorage.removeItem('esosave.listText'); } catch (e) { /* this page only */ }
+    listSent = JSON.stringify(listPref());
+  }
+  const listActive = () => { const p = listPref(), t = listTextGet(); return !!(p.from || p.to || p.draft || p.locked || p.deleted || t.text || t.id); };
+  async function listSave(pref) { settings.listPref = pref || {}; if (!user) listPending = settings.listPref; await sset({ settings }); toPage('settings', settings); pushUser(); }
+  // Who is signed in, on the list page: ESO's views say it, but a list that was just refreshed has shown no view yet; ESO's own
+  // header has the name ("LAST, FIRST", as the views give it). Without it the person's filters could be neither fetched nor kept.
+  const listWhoEl = () => { const el = document.querySelector('nav.user .name, nav.user h2'), t = el ? norm(el.textContent) : ''; return /^[^,]{1,60},\s*\S/.test(t) && t.length < 90 ? t : ''; };
+  function listGo() { listStore(); listKey = ''; renderListBar(); if (onListPage()) toPage('action', { name: 'listGo' }); }
+  // the widest stretch along a line across the page where ESO shows nothing (no text, button or box): [left, right]
+  function listFree(y, from, to) {
+    let best = null, start = null;
+    const busy = (x) => document.elementsFromPoint(x, y).some(el => { if (host && (el === host || host.contains(el))) return false;
+      if (/^(INPUT|BUTTON|SELECT|IMG|SVG|A)$/i.test(el.tagName) || el.closest('button, a')) return true;
+      return Array.from(el.childNodes).some(n => n.nodeType === 3 && n.textContent.trim()); });
+    for (let x = from; x <= to; x += 12) { const b = x >= to - 11 ? true : busy(x); if (!b && start === null) start = x; if (b && start !== null) { if (!best || x - start > best[1] - best[0]) best = [start, x - 12]; start = null; } }
+    return best;
+  }
+  function listLayout() {
+    if (listLay && Date.now() - listLayAt < 2500 && listLay.w === innerWidth) return listLay;
+    const bar = topBarRect(), out = { w: innerWidth, a: null, b: null };
+    if (bar) { const g = listFree(Math.round(bar.rect.top + bar.rect.height / 2), 8, innerWidth - 8); if (g && g[1] - g[0] > 240) out.a = { left: g[0] + 14, right: g[1] - 14, top: bar.rect.top, height: bar.rect.height }; }
+    // ESO's row under it: the one with its green Filters button
+    const fb = Array.from(document.querySelectorAll('button')).find(b => /^Filters$/i.test((b.textContent || '').trim()) && !b.closest('shelf-panel') && !(host && host.contains(b)) && b.getBoundingClientRect().width > 0);
+    if (fb && bar) { const r = fb.getBoundingClientRect(), g = r.top >= bar.rect.bottom - 4 && r.top < bar.rect.bottom + 160 ? listFree(Math.round(r.top + r.height / 2), 8, Math.round(r.left) - 4) : null;
+      if (g && g[1] - g[0] > 200) out.b = { left: g[0] + 14, right: Math.min(g[1], r.left) - 10, top: r.top - 6, height: r.height + 12 }; }
+    listLay = out; listLayAt = Date.now(); return out;
+  }
+  // ESO's own panel (its Filters, a picker) is over the bar's place: the bar steps aside
+  const listCovered = (x, y) => { const el = document.elementsFromPoint(x, y).find(e => !(host && (e === host || host.contains(e)))); return !!(el && el.closest('shelf-panel, eso-shelf, incident-search-filters')); };
+  // ESO's own line "N records found from A - B" says ESO's dates; the list was asked with the bar's: the line says those
+  let listLineNode = null, listLineTick = 0;
+  function listLine() {
+    const lf = lastStatus && lastStatus.listFilter, re = /(records? found from )(\d\d\/\d\d\/\d{4})( - )(\d\d\/\d\d\/\d{4})/; if (!lf || !lf.from || !lf.to) return;
+    if (!listLineNode || !listLineNode.isConnected || !re.test(listLineNode.nodeValue || '')) { listLineNode = null; if (listLineTick++ % 3) return; const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (re.test(n.nodeValue || '') && !(host && host.contains(n.parentNode))) { listLineNode = n; break; } } }
+    if (!listLineNode) return;
+    const m = re.exec(listLineNode.nodeValue); if (m[2] !== lf.from || m[4] !== lf.to) listLineNode.nodeValue = listLineNode.nodeValue.replace(re, `$1${lf.from}$3${lf.to}`);
+  }
+  function renderListBar() {
+    if (!shadow) return;
+    if (listOn() && onListPage() && listActive()) { try { listLine(); } catch (e) { /* ESO's line stays as ESO wrote it */ } }
+    if (listOn() && onListPage() && !user) { const w = listWhoEl(); if (w) { user = w; sset({ user }); syncUser(); } }
+    if (user && listWho !== user) { if (listWho) { listText = { by: 'incident' }; try { sessionStorage.removeItem('esosave.listText'); } catch (e) { /* this page only */ } listKey = ''; } listWho = user; } /* another login: what the last one typed is not theirs */
+    const lay = listOn() && onListPage() ? listLayout() : null;
+    if (!lay || !lay.a || listCovered(Math.round((lay.a.left + lay.a.right) / 2), Math.round(lay.a.top + lay.a.height / 2)) || (lay.b && listCovered(Math.round((lay.b.left + lay.b.right) / 2), Math.round(lay.b.top + lay.b.height / 2)))) {
+      // off the list page, or turned off: gone. Its place not found for a moment, or ESO's panel over it: out of sight, but what is in it is kept (a half-typed number, the cursor) unless that lasts
+      if (lay && listA && ++listGone < 4) { listA.style.display = 'none'; listB.style.display = 'none'; listLay = null; return; }
+      if (listA) { listA.remove(); listA = null; } if (listB) { listB.remove(); listB = null; } listKey = ''; listGone = 0; if (!lay) { listLay = null; } return; }
+    listGone = 0;
+    // a preference that came from the table after ESO had already asked for its list (another device's, another login's): asked again with it
+    if (listSent !== null && listSent !== JSON.stringify(listPref())) { listStore(); toPage('action', { name: 'listGo' }); }
+    if (listSent === null) listStore();
+    const p = listPref(), t = listTextGet(), bad = (lastStatus && lastStatus.listBad) || null, crew = ((facilityTypes && facilityTypes.crew) || []).slice().sort((x, y) => String(x.name).localeCompare(String(y.name)));
+    // where the search itself goes: ESO's dark top row; where that is too tight (a narrow screen, a long name in it) and ESO's second row has more room, there
+    const wB = lay.b ? lay.b.right - lay.b.left : 0, low = !!lay.b && lay.a.right - lay.a.left < 470 && wB > lay.a.right - lay.a.left, ra = low ? lay.b : lay.a;
+    const wA = ra.right - ra.left, narrowA = wA < 560, drop = low || !lay.b || wB < 600;
+    const key = JSON.stringify([p, t.by, t.text || '', t.id || '', bad, crew.length, narrowA, drop, listMore, listActive()]);
+    if (!listA) { listA = document.createElement('div'); listA.className = 'lbar a'; listA.dataset.listbar = '1'; shadow.appendChild(listA); listB = document.createElement('div'); listB.className = 'lbar b'; listB.dataset.listbar2 = '1'; shadow.appendChild(listB); listKey = ''; }
+    if (key !== listKey) {
+      listKey = key;
+      const was = listA.querySelector('[data-ltext]'), typed = was && was.dataset.by === t.by && was.dataset.applied === (t.text || '') && was.value !== (t.text || '') ? was.value : null, focused = !!(was && shadow.activeElement === was); /* half-typed text outlives a redraw */
+      const by = LIST_BY.find(x => x[0] === t.by) || LIST_BY[0];
+      const bySel = narrowA ? `<select data-lbysel title="What to search by" style="max-width:120px">${LIST_BY.map(([k, n]) => `<option value="${k}" ${k === t.by ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`
+        : `<div class="seg" data-lby>${LIST_BY.map(([k, n]) => `<button type="button" data-lbyk="${k}" class="${k === t.by ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>`;
+      const box = t.by === 'provider' ? `<select data-lprov><option value="">Choose a provider…</option>${crew.map(x => `<option value="${esc(x.id)}" ${String(x.id) === String(t.id || '') ? 'selected' : ''}>${esc(titleName(x.name))}</option>`).join('')}</select>`
+        : `<input data-ltext type="${t.by === 'dob' ? 'date' : 'text'}" ${t.by === 'incident' ? 'inputmode="text" autocapitalize="characters"' : ''} placeholder="${esc(by[2])}" value="${esc(typed !== null ? typed : t.text || '')}" data-by="${t.by}" data-applied="${esc(t.text || '')}" aria-label="${esc(by[1])}">`;
+      const msg = !bad ? '' : bad.why === 'refused' ? `ESO would not take that search${bad.status ? ` (HTTP ${bad.status})` : ''}. The list below is ESO's own.` : `ESO Save does not know how ESO asks for ${(bad.miss || []).map(k => ({ incident: 'an incident number', provider: 'a provider', last: 'a last name', dob: 'a date of birth', deleted: 'deleted runs', status: 'a status' }[k] || k)).join(', ')} yet. The list below is ESO's own.`;
+      listA.innerHTML = `${bySel}<span class="box">${box}<button type="button" data-lx title="Clear the search" aria-label="Clear the search">✕</button></span><button type="button" class="go" data-lgo title="Search">${narrowA ? 'Go' : 'Search'}</button>${drop ? `<button type="button" data-lmore title="The dates, Draft, Locked, Deleted and Refresh Filters" class="${listActive() && !listMore ? 'reset on' : ''}">${narrowA ? 'More' : 'Dates &amp; status'} ${listMore ? '▴' : '▾'}</button>` : ''}${msg ? `<span class="msg" data-lmsg>${esc(msg)}</span>` : ''}`;
+      listB.innerHTML = `<span class="dates"><span class="hint">Leave blank to search all records</span><span class="r"><input type="date" data-lfrom value="${esc(p.from || '')}" aria-label="From"> – <input type="date" data-lto value="${esc(p.to || '')}" aria-label="To"></span></span>
+        <label title="Runs that are not locked"><input type="checkbox" data-lbox="draft" ${p.draft ? 'checked' : ''}> Draft</label><label title="Locked runs"><input type="checkbox" data-lbox="locked" ${p.locked ? 'checked' : ''}> Locked</label><label title="Deleted runs"><input type="checkbox" data-lbox="deleted" ${p.deleted ? 'checked' : ''}> Deleted</label>
+        <button type="button" class="reset ${listActive() ? 'on' : ''}" data-lreset title="Clear the search, the dates and the boxes, and what was saved of them: ESO's list as ESO shows it">Refresh Filters</button>`;
+      listWire();
+      if (focused) { const el = listA.querySelector('[data-ltext]'); if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* a date box */ } } }
+    }
+    listA.style.display = 'flex'; listA.style.left = Math.round(ra.left) + 'px'; listA.style.width = Math.round(wA) + 'px'; listA.style.top = Math.round(ra.top) + 'px'; listA.style.height = Math.round(ra.height) + 'px';
+    listB.classList.toggle('drop', drop);
+    if (!drop) { listB.style.display = 'flex'; listB.style.left = Math.round(lay.b.left) + 'px'; listB.style.width = Math.round(wB) + 'px'; listB.style.top = Math.round(lay.b.top) + 'px'; listB.style.height = Math.round(lay.b.height) + 'px'; listB.style.justifyContent = 'center'; }
+    else if (listMore) { listB.style.display = 'flex'; listB.style.left = Math.round(Math.max(8, Math.min(ra.left, innerWidth - 348))) + 'px'; listB.style.width = Math.round(Math.min(340, innerWidth - 16)) + 'px'; listB.style.top = Math.round(ra.top + ra.height + 4) + 'px'; listB.style.justifyContent = 'flex-start'; }
+    else listB.style.display = 'none';
+  }
+  function listWire() {
+    const t = listTextGet(), setBy = async (k) => { if (!LIST_BY.some(x => x[0] === k) || k === t.by) return; const had = !!(t.text || t.id); t.by = k; t.text = ''; t.id = ''; await listSave({ ...listPref(), by: k }); if (had) listGo(); else { listStore(); listKey = ''; renderListBar(); } const el = listA && listA.querySelector('[data-ltext], [data-lprov]'); if (el) el.focus(); };
+    const search = () => { const el = listA.querySelector('[data-ltext]'); if (el) { const v = String(el.value || '').trim(); if (v === (t.text || '') && !v) return; t.text = v; } listGo(); };
+    listA.querySelectorAll('[data-lbyk]').forEach(b => b.addEventListener('click', () => setBy(b.dataset.lbyk)));
+    const bs = listA.querySelector('[data-lbysel]'); if (bs) bs.addEventListener('change', () => setBy(bs.value));
+    const tx = listA.querySelector('[data-ltext]');
+    if (tx) { tx.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); search(); } });
+      for (const ev of ['keyup', 'keypress', 'input']) tx.addEventListener(ev, (e) => e.stopPropagation());
+      tx.addEventListener('change', () => { const v = String(tx.value || '').trim(); if (tx.type === 'date' || (!v && t.text)) search(); }); } // a date picked, or the box emptied: at once
+    const pv = listA.querySelector('[data-lprov]'); if (pv) pv.addEventListener('change', () => { const c = ((facilityTypes && facilityTypes.crew) || []).find(x => String(x.id) === pv.value); t.id = c ? String(c.id) : ''; t.text = c ? titleName(c.name) : ''; listGo(); });
+    listA.querySelector('[data-lx]').addEventListener('click', () => { const had = !!(t.text || t.id); t.text = ''; t.id = ''; if (had) listGo(); else { const el = listA.querySelector('[data-ltext]'); if (el) el.value = ''; } });
+    listA.querySelector('[data-lgo]').addEventListener('click', search);
+    const mb = listA.querySelector('[data-lmore]'); if (mb) mb.addEventListener('click', () => { listMore = !listMore; listKey = ''; renderListBar(); });
+    for (const [sel, k] of [['[data-lfrom]', 'from'], ['[data-lto]', 'to']]) { const el = listB.querySelector(sel); el.addEventListener('change', async () => { const p = { ...listPref() }; if (el.value) p[k] = el.value; else delete p[k]; await listSave(p); listGo(); }); for (const ev of ['keydown', 'keyup', 'keypress']) el.addEventListener(ev, (e) => e.stopPropagation()); }
+    listB.querySelectorAll('[data-lbox]').forEach(el => el.addEventListener('change', async () => { const p = { ...listPref() }; if (el.checked) p[el.dataset.lbox] = true; else delete p[el.dataset.lbox]; await listSave(p); listGo(); }));
+    listB.querySelector('[data-lreset]').addEventListener('click', async () => { t.text = ''; t.id = ''; t.by = 'incident'; listMore = false; await listSave({}); listGo(); });
+  }
+  addEventListener('resize', () => { listLay = null; setTimeout(renderListBar, 60); });
+  addEventListener('hashchange', () => { listLay = null; setTimeout(renderListBar, 60); });
+  addEventListener('scroll', () => { if (listA) { listLay = null; renderListBar(); } }, true);
+  setInterval(renderListBar, 700);
 
   // ---------------------------------------------------------------- quick buttons
   // One-tap chips that do what a finger would do in ESO's own pickers: open the list, tick the

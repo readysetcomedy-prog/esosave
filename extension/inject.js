@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.19.8';
+  const VERSION = '0.20.0';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -794,6 +794,83 @@
     }
     return { type: 'other', path };
   }
+  // ------------------------------------------------------------------ the records list, asked from ESO Save's own bar (0.20.0)
+  // The bar on ESO's list page (content.js, `listBar`) keeps what it asks for where this side can read it the moment ESO asks
+  // for its list: `esosave.listPref` (the dates, the statuses, Deleted: the person's own, also kept in the agency's table) and
+  // `esosave.listText` (what is searched for: this tab only, never the table: it can be a patient's name). ESO's own request
+  // then goes with the bar's dates and filters in place of ESO's, so the runs show in ESO's own list, with everything that can
+  // be done to them there. With nothing set on the bar, ESO's request goes as ESO made it.
+  const LIST_FROM = '12/15/2025'; // the agency's first day on ESO: with no dates, a search goes from here to five days ahead
+  const LIST_NAMES = { status: /^Status$/i, deleted: /^Deleted$/i, incident: /^Incident Number$/i, provider: /^Provider$/i, last: /^Patient Last Name$/i, dob: /^Patient Date of Birth$/i };
+  // How ESO names each filter in its own request. Status, Deleted, Provider and Patient Last Name were read off ESO's Filters
+  // panel (captures of 2026-12-15: Status and Provider are lists of ids, Deleted one id, a name is text). Incident Number and
+  // Patient Date of Birth were not in those captures: theirs follow ESO's pattern and are NOT confirmed. What ESO's bundle
+  // says, and what ESO itself is seen to send (`listLearn`), come before this table.
+  const LIST_REF = { status: 'PCRSEARCHSTATUS', deleted: 'PCRSEARCHDELETED', provider: 'PCRSEARCHPROVIDER', last: 'PCRSEARCHPATIENTLASTNAME', incident: 'PCRSEARCHINCIDENTNUMBER', dob: 'PCRSEARCHPATIENTDATEOFBIRTH' };
+  const LIST_ARR = { status: true, provider: true, deleted: false, last: false, incident: false, dob: false };
+  const listRead = (k, session) => { try { const t = (session ? sessionStorage : localStorage).getItem(k); return t ? JSON.parse(t) : null; } catch (e) { return null; } };
+  const listDefs = () => S.listDefs || (S.listDefs = listRead('esosave.listDefs') || {});
+  const listKeep = () => { try { localStorage.setItem('esosave.listDefs', JSON.stringify(S.listDefs || {})); } catch (e) { /* kept for this page only */ } };
+  const esoDay = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
+  const isoToEso = (t) => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(t || '')); return m ? `${m[2]}/${m[3]}/${m[1]}` : ''; };
+  // ESO's own filters by the names ESO shows for them, with the id each goes under; the statuses and the Deleted choices
+  function listLearnBundle(vals) {
+    const F = vals('UDL.PCRSEARCHFILTER'); if (!F.length) return;
+    const D = { ...listDefs(), at: Date.now() }, name = (x) => String((x && x.itemName) || '').trim();
+    for (const [k, re] of Object.entries(LIST_NAMES)) { const it = F.find(x => x && re.test(name(x))); if (!it) { delete D[k]; continue; }
+      const refs = Object.entries(it).filter(([p, v]) => typeof v === 'string' && /^PCRSEARCH[A-Z0-9_]+$/.test(v)).sort((a, b) => (/fieldref/i.test(b[0]) ? 1 : 0) - (/fieldref/i.test(a[0]) ? 1 : 0));
+      D[k] = { itemId: it.itemId, ...(refs.length ? { fieldRef: refs[0][1] } : {}) }; }
+    D.statuses = vals('UDL.PCRSEARCHSTATUS').filter(x => x && x.itemId != null).map(x => ({ id: x.itemId, n: name(x) }));
+    D.deletedList = vals('UDL.PCRSEARCHDELETED').filter(x => x && x.itemId != null).map(x => ({ id: x.itemId, n: name(x) }));
+    S.listDefs = D; listKeep();
+  }
+  // how ESO itself sends one of those filters (seen whenever ESO's own Filters panel is used with it): its reference and whether the value is a list
+  function listLearn(b) {
+    const D = listDefs(); let changed = false;
+    for (const f of (Array.isArray(b.filters) ? b.filters : [])) { if (!f || f.itemId == null || typeof f.fieldRef !== 'string') continue;
+      const k = Object.keys(LIST_NAMES).find(x => D[x] && D[x].itemId === f.itemId) || (f.fieldRef === 'PCRSEARCHSTATUS' ? 'status' : null); if (!k) continue;
+      const v = Array.isArray(f.value) ? f.value[0] : f.value, sh = { fieldRef: f.fieldRef, arr: Array.isArray(f.value), t: typeof v }, was = (D.shapes || {})[k];
+      if (!was || was.fieldRef !== sh.fieldRef || was.arr !== sh.arr || (v !== undefined && was.t !== sh.t)) { D.shapes = { ...(D.shapes || {}), [k]: sh }; if (!D[k]) D[k] = { itemId: f.itemId }; changed = true; } }
+    if (changed) { S.listDefs = D; listKeep(); }
+  }
+  // what the bar asks for; null when it asks for nothing (or the bar is turned off)
+  function listWant() {
+    if (off() || (S.settings && S.settings.listSearch === false)) return null;
+    const p = listRead('esosave.listPref') || {}, t = listRead('esosave.listText', true) || {};
+    const by = ['incident', 'provider', 'last', 'dob'].includes(t.by) ? t.by : 'incident', val = by === 'provider' ? String(t.id || '') : by === 'dob' ? isoToEso(t.text) : String(t.text || '').trim();
+    const w = { from: isoToEso(p.from), to: isoToEso(p.to), draft: p.draft === true, locked: p.locked === true, deleted: p.deleted === true, by, val };
+    return w.from || w.to || w.draft || w.locked || w.deleted || w.val ? w : null;
+  }
+  // ESO's own question with the bar's in its place; null when the bar asks for nothing, or for something this ESO's filters are not known for
+  function listRewrite(b) {
+    const w = listWant(); if (!w) { if (S.listBad) { S.listBad = null; emit(); } return null; }
+    const sig = JSON.stringify(w); if (S.listBad && S.listBad.sig === sig) return null; // ESO would not take this one: not asked again until the bar is changed
+    const D = listDefs(), shapes = D.shapes || {}, fs = (Array.isArray(b.filters) ? b.filters : []).slice(), miss = [];
+    const put = (key, one) => { const d = D[key], sh = shapes[key] || {}, ref = sh.fieldRef || (d && d.fieldRef) || LIST_REF[key] || null, id = d && d.itemId != null ? d.itemId : key === 'status' ? 6 : null;
+      if (!ref || id == null) { miss.push(key); return; }
+      const arr = 'arr' in sh ? sh.arr : LIST_ARR[key] === true, vals = Array.isArray(one) ? one : [one];
+      const f = { fieldRef: ref, itemId: id, value: arr ? vals : vals[0] }, i = fs.findIndex(x => x && (x.itemId === id || x.fieldRef === ref)); if (i >= 0) fs[i] = f; else fs.push(f); };
+    // Draft is every status that is not Locked (the agency does not use Mobile); none ticked is every status, so a status never hides a run that is searched for
+    const sts = D.statuses || [], lk = sts.filter(s => /lock/i.test(s.n)).map(s => s.id), op = sts.filter(s => !/lock/i.test(s.n)).map(s => s.id), L = lk.length ? lk : [2], O = op.length ? op : [0, 1];
+    put('status', (w.draft || w.locked ? [].concat(w.draft ? O : [], w.locked ? L : []) : O.concat(L)).slice().sort((x, y) => x - y));
+    if (w.deleted) { const dl = D.deletedList || [], yes = dl.find(x => /^(yes|deleted|true|only)/i.test(x.n)) || dl.find(x => !/^(no|not|false|active)/i.test(x.n)); if (yes) put('deleted', [yes.id]); else miss.push('deleted'); }
+    if (w.val) put(w.by, w.val);
+    if (miss.length) { S.listBad = { sig, at: Date.now(), why: 'unknown', miss }; emit(); return null; }
+    const to = new Date(); to.setDate(to.getDate() + 5);
+    return { ...b, startDate: w.from || LIST_FROM, endDate: w.to || esoDay(to), filters: fs };
+  }
+  // The bar was changed: ESO is made to ask for its list again (the question is changed on its way out, above). ESO's own OK of
+  // its Filters panel does that; where it does not, the panel is opened and OK pressed; failing that the page is loaded again.
+  async function listGo() {
+    if (!/#\/search/i.test(location.hash || '')) return;
+    if (S.listBad) { S.listBad = null; emit(); }
+    const n0 = S.listN || 0, asked = (ms) => new Promise(res => { const t0 = Date.now(), iv = setInterval(() => { const yes = (S.listN || 0) !== n0; if (yes || Date.now() - t0 > ms) { clearInterval(iv); res(yes); } }, 50); });
+    const txt = (el) => String(el.textContent || '').trim(), okBtn = () => Array.from(document.querySelectorAll('incident-search-filters shelf-panel header button')).find(x => /^OK$/i.test(txt(x)));
+    const b1 = okBtn(); if (b1) { b1.click(); if (await asked(1800)) return; }
+    const fb = Array.from(document.querySelectorAll('button')).find(x => /^Filters$/i.test(txt(x)) && !x.closest('shelf-panel') && x.getBoundingClientRect().width > 0);
+    if (fb) { fb.click(); await new Promise(r => setTimeout(r, 500)); const b2 = okBtn(); if (b2) { b2.click(); if (await asked(2500)) return; } }
+    location.reload();
+  }
   function rewriteUrl(url) {
     // A run created offline has a temporary id; once ESO assigns the real one, swap it in the URL.
     for (const run of Object.values(S.runs)) {
@@ -827,15 +904,20 @@
     }
     if (kind.type !== 'view' && kind.type !== 'autosave' && kind.type !== 'create') maybeLearnCompanion(req);
     if (kind.type === 'record' && /^Search$/i.test(kind.recordId || '') && typeof req.body === 'string') { // ESO's records list, as it was just filtered
-      const b = tryJSON(req.body);
+      let b = tryJSON(req.body), own = null;
       if (b && typeof b.startDate === 'string' && typeof b.endDate === 'string') { // the whole question, without its page: the Billing tab asks ESO the same thing again, every page of it
+        // ESO Save's own bar on the list page: its dates and filters go in place of ESO's, so the runs show in ESO's own list
+        try { listLearn(b); const nb = listRewrite(b); if (nb) { own = req; req = { ...req, body: JSON.stringify(nb) }; b = nb; } } catch (e) { own = null; }
+        S.listN = (S.listN || 0) + 1;
         const { index, count, ...q } = b; const fs = Array.isArray(q.filters) ? q.filters : [], st = fs.find(f => f && f.fieldRef === 'PCRSEARCHSTATUS');
         const next = { from: b.startDate, to: b.endDate, more: fs.filter(f => f && f.fieldRef !== 'PCRSEARCHSTATUS').length, statuses: st && Array.isArray(st.value) ? st.value : null };
         const same = S.listQuery && JSON.stringify(S.listQuery) === JSON.stringify(q);
         S.listQuery = q; if (!same) { S.listFilter = { ...next, at: Date.now() }; emit(); }
       }
       // what it was filtered by and which statuses came back (counts only: no run, no patient), for a support capture
-      const res = await handleRecord(kind, req);
+      let res = await handleRecord(kind, req);
+      // ESO would not take the list as the bar asked for it: ESO's own question goes instead, so the list is never left broken, the bar says so, and the same thing is not asked again
+      if (own) { const o = outcome(res); if (o !== 'ok' && o !== 'net') { S.listBad = { sig: JSON.stringify(listWant()), at: Date.now(), why: 'refused', status: res.status }; emit(); req = own; b = tryJSON(own.body); res = await handleRecord(kind, req); } else if (o === 'ok' && S.listBad) { S.listBad = null; emit(); } }
       try { const j = res && typeof res.text === 'string' ? tryJSON(res.text) : null;
         if (b && j && Array.isArray(j.data)) { const st = {}; for (const r of j.data) { const k = String(r && r.status); st[k] = (st[k] || 0) + 1; } S.listSeen = { filters: b.filters || null, index: b.index, count: b.count, rows: j.data.length, statuses: st, keys: j.data[0] ? Object.keys(j.data[0]) : [], at: Date.now() }; } } catch (e) { /* not a list */ }
       return res;
@@ -891,11 +973,13 @@
         registryNames: reg.filter(x => x && !x.isMedication).map(x => x.itemName),
         locationKeys: Object.keys(vals('UDL.LOCATIONS')[0] || {}), // which properties a saved facility has (names only), to see where its code is kept
         listKeys: Object.keys(lists).map(k => `${k} (${vals(k).length})`),
+        searchLists: Object.fromEntries(['UDL.PCRSEARCHFILTER', 'UDL.PCRSEARCHSTATUS', 'UDL.PCRSEARCHDELETED', 'UDL.PCRSEARCHDATERANGEINTERVAL', 'UDL.PCRSEARCHTEMPLATE'].map(k => [k, vals(k).map(cut)])), // the records list's own filters, as ESO defines them (no run, no patient)
       };
     } catch (e) { /* only for a capture */ }
+    try { listLearnBundle(vals); } catch (e) { /* the list's search bar says it does not know ESO's filters yet */ }
     S.facilities = {
       at: Date.now(),
-      items: vals('UDL.LOCATIONS').filter(x => x && x.itemId && x.itemName).map(x => { const codes = Object.entries(x).filter(([k, v]) => /code/i.test(k) && (typeof v === 'string' || typeof v === 'number') && String(v).trim()).map(([, v]) => String(v).trim()); return { id: x.itemId, name: x.itemName, typeId: x.locationTypeId || null, city: x.city || null, ...(codes.length ? { codes } : {}) }; }),
+      items: vals('UDL.LOCATIONS').filter(x => x && x.itemId && x.itemName).map(x => { const codes = Object.entries(x).filter(([k, v]) => (/code/i.test(k) || k === 'facilityId') && (typeof v === 'string' || typeof v === 'number') && String(v).trim()) /* ESO's saved facility has no "code": its Facility ID is the one the agency's CAD feed sends (capture of 2026-12-15) */.map(([, v]) => String(v).trim()); return { id: x.itemId, name: x.itemName, typeId: x.locationTypeId || null, city: x.city || null, ...(codes.length ? { codes } : {}) }; }),
       locationTypes: vals('SL.LOCATIONTYPE').map(x => ({ id: x.itemId, name: x.itemName })),
       destinationTypes: vals('SL.DESTINATIONTYPE').map(x => ({ id: x.itemId, name: x.itemName, locationTypeId: x.parentItemId || null })),
       // A hospital's designation and department (the Incident tab's own, under the scene and the destination; the owner, 2026-12-11):
@@ -2276,7 +2360,7 @@
     return {
       version: VERSION, online: S.online, loggedOut: S.loggedOut, pushing: S.pushing, ready: S.ready, hasToken: !!S.xsrf,
       currentRecordId: S.currentRecordId, lastView: S.lastView, lastEvent: S.lastEvent, user: S.user, userId: S.userId,
-      settings: S.settings, listFilter: S.listFilter || null, listSeen: S.listSeen || null, learnedTabs: Object.keys(S.tabRequests || {}),
+      settings: S.settings, listFilter: S.listFilter || null, listSeen: S.listSeen || null, listDefs: S.listDefs || null, listBad: S.listBad || null, learnedTabs: Object.keys(S.tabRequests || {}),
       trail: S.trail, net: S.net, errors: S.errors, bundleShape: S.bundleShape || null,
     };
   }
@@ -2286,7 +2370,7 @@
     const runs = Object.values(S.runs).map(summary).sort((a, b) => b.lastSeenAt - a.lastSeenAt);
     return {
       version: VERSION, online: S.online, loggedOut: S.loggedOut, pushing: S.pushing, ready: S.ready, hasToken: !!S.xsrf,
-      currentRecordId: S.currentRecordId, runs, lastEvent: S.lastEvent, lastView: S.lastView, user: S.user, userId: S.userId, org: S.org || null, listFilter: S.listFilter || null,
+      currentRecordId: S.currentRecordId, runs, lastEvent: S.lastEvent, lastView: S.lastView, user: S.user, userId: S.userId, org: S.org || null, listFilter: S.listFilter || null, listBad: S.listBad ? { why: S.listBad.why, status: S.listBad.status || null, miss: S.listBad.miss || null } : null, listKnown: Object.keys(LIST_NAMES).filter(k => !!listDefs()[k]),
       held: runs.reduce((n, r) => n + r.counts.held + (r.pendingCreate ? 1 : 0) + r.sends.filter(x => x.status === 'held').length, 0),
       unsent: S.unsent || null,
       rejected: runs.reduce((n, r) => n + (r.locked ? 0 : r.counts.rejected), 0), // a locked run can take no change
@@ -2362,6 +2446,7 @@
 
         else if (a.name === 'attachUpload') { uploadScan(a); }
         else if (a.name === 'cadInUse') { cadInUse(a); }
+        else if (a.name === 'listGo') { listGo().catch(() => {}); }
         else if (a.name === 'runModels') { runModels(a); }
         else if (a.name === 'knownModels') { knownModels(a); }
         else if (a.name === 'attachRemove') { removeAttachments(a).catch(e => post('event', { name: 'attachRemoved', id: a.id, ok: false, error: String(e && e.message || e), gone: [] })); }

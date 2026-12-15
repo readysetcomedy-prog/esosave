@@ -78,7 +78,8 @@ export function applyToTree(tree, op) {
 }
 
 export function createMockEso() {
-  const records = new Map();
+  const searches = []; // every question the records list was asked (POST /PatientCareRecords/Search)
+const records = new Map();
   const control = { loggedOut: false, rejectValue: null, failAutosaves: 0, refuseAutosaves: 0, failAttachments: 0, faxStatus: 'SUCCESS', userName: 'TEST, MEDIC', userId: 'person-1', dbDown: false, scanner: false, log: [] };
   // a stand-in for the extension's settings table (Supabase's REST shape): one row per ESO login
   const dbUsers = new Map();
@@ -411,6 +412,10 @@ export function createMockEso() {
   };
   const V = (pairs, extra) => ({ values: pairs.map(([itemId, itemName], i) => ({ itemId, itemName, parentItemId: null, ...(extra ? extra(itemId, i) : {}) })) });
   const TPL_LISTS = {
+    // the records list's own filters, as ESO names them (0.20.0)
+    'UDL.PCRSEARCHFILTER': V([[2, 'Disposition'], [6, 'Status'], [7, 'Deleted'], [9, 'Incident Number'], [10, 'Patient Date of Birth'], [12, 'Patient Last Name'], [15, 'Provider']]),
+    'UDL.PCRSEARCHSTATUS': V([[0, 'Draft'], [1, 'Mobile'], [2, 'Locked']]),
+    'UDL.PCRSEARCHDELETED': V([[1, 'Yes'], [0, 'No']]),
     'SL.RUNTYPE': V([[325, 'Emergency Interfacility Transfer'], [326, '911 Response (Scene)'], [328, 'Emergency Response (Mutual Aid)'], [324, 'Emergency Response (Intercept)']]),
     'SL.MUTUALAID': V([[6480, 'Mutual Aid Given'], [6481, 'Mutual Aid Received']]),
     'SL.RESPONSEPRIORITY': V([[330, 'Emergent'], [331, 'Non-Emergent']]),
@@ -521,6 +526,8 @@ export function createMockEso() {
         return r ? send(200, { id: r.id, incidentNumber: r.incidentNumber, state: r.state, tree: r.tree, ops: r.ops, mappings: r.mappings, crew: r.crew, autosaves: r.autosaves, attachments: (r.attachments || []).map(a => ({ itemId: a.itemId, name: a.name, description: a.description, bytes: a.bytes, contentType: a.contentType })) }) : send(404, { error: 'no such record' });
       }
       if (path === '/__log') return send(200, control.log);
+      if (path === '/__searches') return send(200, searches);
+      if (path === '/__whoami') return send(200, { name: control.userName || '' }); // for the page's own header, as ESO's shows the login
       // shape a record the way an admin would: destination, lock state, incident date
       if (path.startsWith('/__shape/') && req.method === 'POST') {
         const r = records.get(path.split('/')[2]); if (!r) return send(404, { error: 'no such record' });
@@ -529,6 +536,7 @@ export function createMockEso() {
         if ('locked' in b) { r.locked = !!b.locked; r.state = r.locked ? 'locked' : 'draft'; }
         if (b.incidentDateTime) r.incidentDateTime = new Date(b.incidentDateTime);
         if (b.incidentNumber) r.incidentNumber = b.incidentNumber; // as a CAD import sets it on the real record
+        if ('deleted' in b) r.deleted = !!b.deleted;
         if (Array.isArray(b.crew)) { r.crew = b.crew.map(c => ({ itemId: randomUUID(), firstName: null, lastName: null, rank: 0, ...c })); for (const c of r.crew) r.knownKeys.add(c.itemId); }
         return send(200, { ok: true });
       }
@@ -770,14 +778,18 @@ export function createMockEso() {
       // the records feed: POST /PatientCareRecords/Search {startDate,endDate,index,count,filters:[{fieldRef:'PCRSEARCHSTATUS',itemId:6,value:[2]}]}
       if (rest === 'PatientCareRecords/Search' && req.method === 'POST') {
         const q = JSON.parse(body || '{}');
+        searches.push(q); if (searches.length > 60) searches.shift(); // what the list was asked, for the tests
+        if (control.searchReject && (q.filters || []).some(f => f.fieldRef === control.searchReject)) return send(500, { errorCode: 'OTHER', correlationId: randomUUID().replace(/-/g, '') });
         const from = parseEso(q.startDate), to = parseEso(q.endDate); if (to) to.setHours(23, 59, 59, 999);
         const st = (q.filters || []).find(f => f.fieldRef === 'PCRSEARCHSTATUS');
+        const fOf = (ref) => (q.filters || []).find(f => f.fieldRef === ref), inc = fOf('PCRSEARCHINCIDENTNUMBER'), del = fOf('PCRSEARCHDELETED'), last = fOf('PCRSEARCHPATIENTLASTNAME'), prov = fOf('PCRSEARCHPROVIDER');
+        const more = (r) => (!inc || String(r.incidentNumber).toLowerCase().includes(String(inc.value).toLowerCase())) && (del && del.value === 1 ? !!r.deleted : !r.deleted) && (!last || 'test'.includes(String(last.value).toLowerCase())) && (!prov || (Array.isArray(prov.value) && prov.value.includes(r.provider || 'person-1')));
         // ESO's statuses are Draft, Mobile and Locked (2 is Locked): a run is listed if its status is one of those asked for
         const vals = st && Array.isArray(st.value) ? st.value : null, wantLocked = !vals || vals.includes(2), wantOpen = !vals || vals.some(v => v !== 2);
         const only = (q.filters || []).find(f => f.fieldRef === 'MOCKONLYRUNS'); // a stand-in for ESO's other filters (a provider, a unit...): only these run numbers
-        const rows = [...records.values()].filter(r => (!from || r.incidentDateTime >= from) && (!to || r.incidentDateTime <= to) && (r.locked ? wantLocked : wantOpen) && (!only || only.value.includes(r.incidentNumber)))
+        const rows = [...records.values()].filter(r => (!from || r.incidentDateTime >= from) && (!to || r.incidentDateTime <= to) && (r.locked ? wantLocked : wantOpen) && (!only || only.value.includes(r.incidentNumber)) && more(r))
           .sort((a, b) => b.incidentDateTime - a.incidentDateTime)
-          .map(r => ({ status: r.locked ? 'REPORT_LOCKED' : 'REPORT_UNLOCKED', incidentDateTime: r.incidentDateTime.toISOString(), incidentNumber: r.incidentNumber, unitId: null, sceneLocation: null, patientName: 'TEST, PATIENT', leadProviderNonCrewName: null, leadProviderAgencyPersonId: null, cardiacAttachmentCount: 0, otherAttachmentCount: 0, pcrId: r.id, incidentUnitId: null, destinationName: r.destination ? r.destination.name : null, fax: null, deleted: false, callNature: null }));
+          .map(r => ({ status: r.locked ? 'REPORT_LOCKED' : 'REPORT_UNLOCKED', incidentDateTime: r.incidentDateTime.toISOString(), incidentNumber: r.incidentNumber, unitId: null, sceneLocation: null, patientName: 'TEST, PATIENT', leadProviderNonCrewName: null, leadProviderAgencyPersonId: null, cardiacAttachmentCount: 0, otherAttachmentCount: 0, pcrId: r.id, incidentUnitId: null, destinationName: r.destination ? r.destination.name : null, fax: null, deleted: !!r.deleted, callNature: null }));
         const index = Number(q.index) || 0, count = Number(q.count) || 100;
         return send(200, { callNatureIsActive: false, data: rows.slice(index, index + count), meta: null, responseStatus: null });
       }
