@@ -495,6 +495,23 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.1: the list's search bar no longer reloads the page over and over** (the owner on real
+  ESO, 2026-12-15: "opening the filter, doing nothing then closing it and then spinning";
+  "sometimes it gives results but it's just the regular ones").
+  - *The loop.* The saved filters read back from the table come with their keys in the table's
+    own order; the bar compared them as text, took that for a change, and asked ESO again; on
+    real ESO that fell through to a reload, and after the reload it happened again. Now compared
+    in one fixed order (`listSig`), and a re-ask the bar makes by itself (`auto`) never reloads.
+  - *Asking again* (`listGo`), in order: the OK of ESO's Filters panel pressed where it is; the
+    list's address left and put back (without `template=`, then with it); the page loaded again
+    (only for something the person pressed; at most three times in half a minute, then the bar
+    says to refresh). ESO's Filters panel is never opened to try (it showed, and did nothing).
+    Which step real ESO answers to is still NOT known.
+  - *For a capture.* `pageSide.listLog` (kept through a reload): each time ESO asked for its list,
+    what went in its place (dates, each filter's name, id and kind of value: no values), ESO's
+    status and, when it was not a success, the start of its answer; each step of `listGo`.
+    "The regular ones" means ESO refused the search as worded and ESO's own went instead; the
+    log says with what status. Not yet seen.
 - **0.20.0: ESO Save's own search bar on ESO's records list** (the owner, 2026-12-15: "I can't find
   that run, it's nowhere" was always ESO's filter, 90 days by default and reset at every refresh).
   - *What it is.* On ESO's list page (`#/search`), in the empty stretch of ESO's two top rows

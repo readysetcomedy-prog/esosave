@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.20.0';
+  const VERSION = '0.20.1';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -861,15 +861,32 @@
   }
   // The bar was changed: ESO is made to ask for its list again (the question is changed on its way out, above). ESO's own OK of
   // its Filters panel does that; where it does not, the panel is opened and OK pressed; failing that the page is loaded again.
-  async function listGo() {
+  // what happened on the list, for a support capture: each time ESO asked, what went in its place and how ESO answered; each
+  // try at making ESO ask again. Kept through a reload of the page (this tab only). No run and no patient: sizes, names, codes.
+  function listNote(m) { try { const L = listRead('esosave.listLog', true) || []; L.push({ t: Date.now(), m: String(m).slice(0, 300) }); sessionStorage.setItem('esosave.listLog', JSON.stringify(L.slice(-60))); } catch (e) { /* only for a capture */ } }
+  async function listGo(a) {
     if (!/#\/search/i.test(location.hash || '')) return;
-    if (S.listBad) { S.listBad = null; emit(); }
-    const n0 = S.listN || 0, asked = (ms) => new Promise(res => { const t0 = Date.now(), iv = setInterval(() => { const yes = (S.listN || 0) !== n0; if (yes || Date.now() - t0 > ms) { clearInterval(iv); res(yes); } }, 50); });
-    const txt = (el) => String(el.textContent || '').trim(), okBtn = () => Array.from(document.querySelectorAll('incident-search-filters shelf-panel header button')).find(x => /^OK$/i.test(txt(x)));
-    const b1 = okBtn(); if (b1) { b1.click(); if (await asked(1800)) return; }
-    const fb = Array.from(document.querySelectorAll('button')).find(x => /^Filters$/i.test(txt(x)) && !x.closest('shelf-panel') && x.getBoundingClientRect().width > 0);
-    if (fb) { fb.click(); await new Promise(r => setTimeout(r, 500)); const b2 = okBtn(); if (b2) { b2.click(); if (await asked(2500)) return; } }
-    location.reload();
+    if (S.listGoing) { S.listGoAgain = a || {}; return; } // one at a time: a change meanwhile is asked once this one is done
+    S.listGoing = true;
+    try {
+      if (S.listBad) { S.listBad = null; emit(); }
+      const n0 = S.listN || 0, asked = (ms) => new Promise(res => { const t0 = Date.now(), iv = setInterval(() => { const yes = (S.listN || 0) !== n0; if (yes || Date.now() - t0 > ms) { clearInterval(iv); res(yes); } }, 50); });
+      const txt = (el) => String(el.textContent || '').trim(), okBtn = () => Array.from(document.querySelectorAll('incident-search-filters shelf-panel header button')).find(x => /^OK$/i.test(txt(x)));
+      listNote(`go${a && a.auto ? ' (by itself)' : ''}: want ${JSON.stringify(listWant())}`);
+      // 1. the OK of ESO's Filters panel, which is always in the page, pressed where it is (the panel is not opened: nothing is seen)
+      const b1 = okBtn(); if (b1) { b1.click(); if (await asked(1500)) { listNote('ESO asked again after OK'); return; } listNote('OK pressed: ESO did not ask'); } else listNote('no OK button found');
+      // 2. the list's own address, left and come back to (without its template, then with it again): ESO draws the list afresh
+      { const h = location.hash, alt = /[?&]template=/i.test(h) ? h.replace(/[?&]template=[^&]*/i, '').replace(/^(#\/search)&/i, '$1?') : h + (h.includes('?') ? '&' : '?') + 'template=4';
+        location.hash = alt; const y1 = await asked(1200); if (location.hash !== h) { await new Promise(r => setTimeout(r, 60)); location.hash = h; }
+        const y2 = y1 || await asked(1500); listNote(`address changed and put back: ESO ${y2 ? 'asked again' : 'did not ask'}`); if (y2) return; }
+      // 3. the page is loaded again: ESO's first question then goes with the bar's. Only for something the person pressed, and no
+      // more than three times in half a minute: a page that reloads itself over and over is worse than a list one search behind.
+      if (a && a.auto) { listNote('by itself: the page is not reloaded'); return; }
+      const was = listRead('esosave.listReloadAt', true), recent = (Array.isArray(was) ? was : []).filter(t => Date.now() - t < 30000);
+      if (recent.length >= 3) { listNote('not reloaded again: three times in half a minute already'); S.listBad = { sig: null, at: Date.now(), why: 'stuck' }; emit(); return; }
+      try { sessionStorage.setItem('esosave.listReloadAt', JSON.stringify(recent.concat([Date.now()]))); } catch (e) { /* this page only */ }
+      listNote('reloading the page'); location.reload();
+    } finally { S.listGoing = false; if (S.listGoAgain) { const again = S.listGoAgain; S.listGoAgain = null; setTimeout(() => listGo(again).catch(() => {}), 50); } }
   }
   function rewriteUrl(url) {
     // A run created offline has a temporary id; once ESO assigns the real one, swap it in the URL.
@@ -907,7 +924,7 @@
       let b = tryJSON(req.body), own = null;
       if (b && typeof b.startDate === 'string' && typeof b.endDate === 'string') { // the whole question, without its page: the Billing tab asks ESO the same thing again, every page of it
         // ESO Save's own bar on the list page: its dates and filters go in place of ESO's, so the runs show in ESO's own list
-        try { listLearn(b); const nb = listRewrite(b); if (nb) { own = req; req = { ...req, body: JSON.stringify(nb) }; b = nb; } } catch (e) { own = null; }
+        try { listLearn(b); const nb = listRewrite(b); if (nb) { own = req; req = { ...req, body: JSON.stringify(nb) }; b = nb; listNote(`ESO asked for its list; sent in its place: ${nb.startDate} to ${nb.endDate}, ${JSON.stringify((nb.filters || []).map(f => [f.fieldRef, f.itemId, Array.isArray(f.value) ? `list(${f.value.length})` : typeof f.value]))}, other keys ${Object.keys(nb).filter(k => !['startDate', 'endDate', 'filters'].includes(k)).join(',')}`); } else listNote(`ESO asked for its list; sent as ESO made it${S.listBad ? ` (${S.listBad.why})` : ''}`); } catch (e) { own = null; listNote('could not word the search: ' + (e && e.message)); }
         S.listN = (S.listN || 0) + 1;
         const { index, count, ...q } = b; const fs = Array.isArray(q.filters) ? q.filters : [], st = fs.find(f => f && f.fieldRef === 'PCRSEARCHSTATUS');
         const next = { from: b.startDate, to: b.endDate, more: fs.filter(f => f && f.fieldRef !== 'PCRSEARCHSTATUS').length, statuses: st && Array.isArray(st.value) ? st.value : null };
@@ -917,7 +934,7 @@
       // what it was filtered by and which statuses came back (counts only: no run, no patient), for a support capture
       let res = await handleRecord(kind, req);
       // ESO would not take the list as the bar asked for it: ESO's own question goes instead, so the list is never left broken, the bar says so, and the same thing is not asked again
-      if (own) { const o = outcome(res); if (o !== 'ok' && o !== 'net') { S.listBad = { sig: JSON.stringify(listWant()), at: Date.now(), why: 'refused', status: res.status }; emit(); req = own; b = tryJSON(own.body); res = await handleRecord(kind, req); } else if (o === 'ok' && S.listBad) { S.listBad = null; emit(); } }
+      if (own) { const o = outcome(res); listNote(`ESO answered ${res.status} (${o}), ${String(res.text || '').length} bytes${o !== 'ok' ? ': ' + String(res.text || '').replace(/\s+/g, ' ').slice(0, 160) : ''}`); if (o !== 'ok' && o !== 'net') { S.listBad = { sig: JSON.stringify(listWant()), at: Date.now(), why: 'refused', status: res.status }; emit(); req = own; b = tryJSON(own.body); res = await handleRecord(kind, req); } else if (o === 'ok' && S.listBad) { S.listBad = null; emit(); } }
       try { const j = res && typeof res.text === 'string' ? tryJSON(res.text) : null;
         if (b && j && Array.isArray(j.data)) { const st = {}; for (const r of j.data) { const k = String(r && r.status); st[k] = (st[k] || 0) + 1; } S.listSeen = { filters: b.filters || null, index: b.index, count: b.count, rows: j.data.length, statuses: st, keys: j.data[0] ? Object.keys(j.data[0]) : [], at: Date.now() }; } } catch (e) { /* not a list */ }
       return res;
@@ -2360,7 +2377,7 @@
     return {
       version: VERSION, online: S.online, loggedOut: S.loggedOut, pushing: S.pushing, ready: S.ready, hasToken: !!S.xsrf,
       currentRecordId: S.currentRecordId, lastView: S.lastView, lastEvent: S.lastEvent, user: S.user, userId: S.userId,
-      settings: S.settings, listFilter: S.listFilter || null, listSeen: S.listSeen || null, listDefs: S.listDefs || null, listBad: S.listBad || null, learnedTabs: Object.keys(S.tabRequests || {}),
+      settings: S.settings, listFilter: S.listFilter || null, listSeen: S.listSeen || null, listDefs: S.listDefs || null, listBad: S.listBad || null, listLog: listRead('esosave.listLog', true) || [], listWant: (() => { const w = listWant(); return w ? { ...w, val: w.val ? `(${String(w.val).length} characters)` : '' } : null; })(), learnedTabs: Object.keys(S.tabRequests || {}),
       trail: S.trail, net: S.net, errors: S.errors, bundleShape: S.bundleShape || null,
     };
   }
@@ -2446,7 +2463,7 @@
 
         else if (a.name === 'attachUpload') { uploadScan(a); }
         else if (a.name === 'cadInUse') { cadInUse(a); }
-        else if (a.name === 'listGo') { listGo().catch(() => {}); }
+        else if (a.name === 'listGo') { listGo(a).catch(() => {}); }
         else if (a.name === 'runModels') { runModels(a); }
         else if (a.name === 'knownModels') { knownModels(a); }
         else if (a.name === 'attachRemove') { removeAttachments(a).catch(e => post('event', { name: 'attachRemoved', id: a.id, ok: false, error: String(e && e.message || e), gone: [] })); }

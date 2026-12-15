@@ -1925,8 +1925,10 @@
   function listStore() {
     try { const p = listPref(); if (Object.keys(p).length) localStorage.setItem('esosave.listPref', JSON.stringify(p)); else localStorage.removeItem('esosave.listPref');
       const t = listTextGet(); if (t.text || t.id) sessionStorage.setItem('esosave.listText', JSON.stringify(t)); else sessionStorage.removeItem('esosave.listText'); } catch (e) { /* this page only */ }
-    listSent = JSON.stringify(listPref());
+    listSent = listSig();
   }
+  // what the saved filters ask for, in one fixed order: the same filters read back from the table (which keeps its keys in its own order) are the same thing, not a change
+  const listSig = () => { const p = listPref(); return JSON.stringify([p.from || '', p.to || '', p.draft === true, p.locked === true, p.deleted === true]); };
   const listActive = () => { const p = listPref(), t = listTextGet(); return !!(p.from || p.to || p.draft || p.locked || p.deleted || t.text || t.id); };
   async function listSave(pref) { settings.listPref = pref || {}; if (!user) listPending = settings.listPref; await sset({ settings }); toPage('settings', settings); pushUser(); }
   // Who is signed in, on the list page: ESO's views say it, but a list that was just refreshed has shown no view yet; ESO's own
@@ -1974,7 +1976,7 @@
       if (listA) { listA.remove(); listA = null; } if (listB) { listB.remove(); listB = null; } listKey = ''; listGone = 0; if (!lay) { listLay = null; } return; }
     listGone = 0;
     // a preference that came from the table after ESO had already asked for its list (another device's, another login's): asked again with it
-    if (listSent !== null && listSent !== JSON.stringify(listPref())) { listStore(); toPage('action', { name: 'listGo' }); }
+    if (listSent !== null && listSent !== listSig()) { listStore(); listKey = ''; toPage('action', { name: 'listGo', auto: true }); } /* `auto`: ESO is asked again if that can be done without loading the page again; never a reload */
     if (listSent === null) listStore();
     const p = listPref(), t = listTextGet(), bad = (lastStatus && lastStatus.listBad) || null, crew = ((facilityTypes && facilityTypes.crew) || []).slice().sort((x, y) => String(x.name).localeCompare(String(y.name)));
     // where the search itself goes: ESO's dark top row; where that is too tight (a narrow screen, a long name in it) and ESO's second row has more room, there
@@ -1990,7 +1992,7 @@
         : `<div class="seg" data-lby>${LIST_BY.map(([k, n]) => `<button type="button" data-lbyk="${k}" class="${k === t.by ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>`;
       const box = t.by === 'provider' ? `<select data-lprov><option value="">Choose a provider…</option>${crew.map(x => `<option value="${esc(x.id)}" ${String(x.id) === String(t.id || '') ? 'selected' : ''}>${esc(titleName(x.name))}</option>`).join('')}</select>`
         : `<input data-ltext type="${t.by === 'dob' ? 'date' : 'text'}" ${t.by === 'incident' ? 'inputmode="text" autocapitalize="characters"' : ''} placeholder="${esc(by[2])}" value="${esc(typed !== null ? typed : t.text || '')}" data-by="${t.by}" data-applied="${esc(t.text || '')}" aria-label="${esc(by[1])}">`;
-      const msg = !bad ? '' : bad.why === 'refused' ? `ESO would not take that search${bad.status ? ` (HTTP ${bad.status})` : ''}. The list below is ESO's own.` : `ESO Save does not know how ESO asks for ${(bad.miss || []).map(k => ({ incident: 'an incident number', provider: 'a provider', last: 'a last name', dob: 'a date of birth', deleted: 'deleted runs', status: 'a status' }[k] || k)).join(', ')} yet. The list below is ESO's own.`;
+      const msg = !bad ? '' : bad.why === 'stuck' ? 'ESO did not show the search. Refresh the page to see it.' : bad.why === 'refused' ? `ESO would not take that search${bad.status ? ` (HTTP ${bad.status})` : ''}. The list below is ESO's own.` : `ESO Save does not know how ESO asks for ${(bad.miss || []).map(k => ({ incident: 'an incident number', provider: 'a provider', last: 'a last name', dob: 'a date of birth', deleted: 'deleted runs', status: 'a status' }[k] || k)).join(', ')} yet. The list below is ESO's own.`;
       listA.innerHTML = `${bySel}<span class="box">${box}<button type="button" data-lx title="Clear the search" aria-label="Clear the search">✕</button></span><button type="button" class="go" data-lgo title="Search">${narrowA ? 'Go' : 'Search'}</button>${drop ? `<button type="button" data-lmore title="The dates, Draft, Locked, Deleted and Refresh Filters" class="${listActive() && !listMore ? 'reset on' : ''}">${narrowA ? 'More' : 'Dates &amp; status'} ${listMore ? '▴' : '▾'}</button>` : ''}${msg ? `<span class="msg" data-lmsg>${esc(msg)}</span>` : ''}`;
       listB.innerHTML = `<span class="dates"><span class="hint">Leave blank to search all records</span><span class="r"><input type="date" data-lfrom value="${esc(p.from || '')}" aria-label="From"> – <input type="date" data-lto value="${esc(p.to || '')}" aria-label="To"></span></span>
         <label title="Runs that are not locked"><input type="checkbox" data-lbox="draft" ${p.draft ? 'checked' : ''}> Draft</label><label title="Locked runs"><input type="checkbox" data-lbox="locked" ${p.locked ? 'checked' : ''}> Locked</label><label title="Deleted runs"><input type="checkbox" data-lbox="deleted" ${p.deleted ? 'checked' : ''}> Deleted</label>

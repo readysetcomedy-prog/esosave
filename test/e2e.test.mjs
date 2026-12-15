@@ -5376,12 +5376,32 @@ test('the records list has ESO Save\'s own search bar: it is the list\'s filter 
   await waitFor(async () => (await lb((r) => (r.querySelector('[data-listbar] [data-ltext]') || {}).type)) === 'date', { label: 'a date of birth is picked from a calendar' });
   await lb((r) => r.querySelector('[data-listbar] [data-lbyk=incident]').click());
   await waitFor(async () => (await lb((r) => (r.querySelector('[data-listbar] [data-ltext]') || {}).type)) === 'text', { label: 'back to the incident number' });
-  // ---- ESO's OK only asks again with its panel open: the panel is opened and OK pressed
-  await app(() => { window.app.listOk = 'open'; });
+  // ---- an ESO whose OK does not ask again (0.20.1): its panel is never opened to try; the list's address is left and come back to
+  await app(() => { localStorage.setItem('mockListOk', 'hash'); window.__same = 1; });
   await type('LB-OLD');
-  await waitFor(async () => (await rows()).join() === 'LB-OLD-011', { label: 'still found', timeout: 15000 });
-  assert.ok((await app(() => window.app.list.opened)) >= 1);
-  await app(() => { window.app.listOk = null; });
+  await waitFor(async () => (await rows()).join() === 'LB-OLD-011', { label: 'found, by way of the address', timeout: 15000 });
+  assert.equal(await app(() => window.app.list.opened), 0, 'ESO\'s Filters panel was not opened'); assert.equal(await app(() => window.__same), 1, 'and the page was not loaded again');
+  await waitFor(async () => /^#\/search\?template=4$/.test(await app(() => location.hash)), { label: 'the address is put back as it was' });
+  // ---- an ESO that cannot be made to ask again at all: the page is loaded again, once, and ESO's first question goes with the bar's
+  await app(() => { localStorage.setItem('mockListOk', 'dead'); });
+  await type('LB-AHEAD');
+  await waitFor(async () => (await T.page.evaluate(() => !!window.__esosave && !window.__same && !!window.app && !!window.app.list)) && (await rows()).join() === 'LB-AHEAD-02', { label: 'loaded again, and found', timeout: 25000 });
+  await waitFor(() => has('[data-listbar] [data-ltext]'), { label: 'the bar again', timeout: 15000 });
+  assert.equal(await lb((r) => r.querySelector('[data-listbar] [data-ltext]').value), 'LB-AHEAD', 'what was searched is still in the box');
+  // the same filters come back from the table with their keys in the table's own order: that is not a change, and nothing is
+  // asked again (it used to be, and where only a reload works that was a page loading itself over and over)
+  await lb((r) => r.querySelector('[data-listbar2] [data-lbox=locked]').click());
+  await waitFor(async () => (await T.page.evaluate(() => !!window.__esosave && !!window.app && !!window.app.list)) && (await rows()).join() === '' && (await has('[data-listbar2] [data-lbox=locked]')), { label: 'locked, loaded again once', timeout: 25000 });
+  await waitFor(async () => { const p = await row(); return p && p.locked === true; }, { label: 'in the table', timeout: 20000 });
+  { const all = await fetch(T.base + '/__db_dump').then(r => r.json()), me = all.find(r => r.name === 'TEST, MEDIC'), lp = me.settings.listPref;
+    await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ ...me, settings: { ...me.settings, listPref: Object.fromEntries(Object.entries(lp).reverse()) } }) }); }
+  await T.page.reload(); await waitFor(() => T.page.evaluate(() => !!window.__esosave && !!window.app && !!window.app.list), { label: 'refreshed by hand' });
+  await waitFor(() => has('[data-listbar2] [data-lbox=locked]'), { label: 'the bar', timeout: 15000 });
+  await app(() => { window.__same = 2; });
+  { const n = (await asked()).length; await sleep(7000); assert.equal(await app(() => window.__same), 2, 'the page did not load itself again'); assert.equal((await asked()).length, n, 'and ESO was not asked again'); }
+  await app(() => { localStorage.removeItem('mockListOk'); });
+  await lb((r) => r.querySelector('[data-listbar2] [data-lreset]').click());
+  await waitFor(async () => (await rows()).join() === 'LB-NOW-05' && (await last()).filters.length === 1, { label: 'cleared' });
   // ---- ESO will not take a search: ESO's own list is shown, the bar says so, and it is not asked the same thing again
   await T.control({ searchReject: 'PCRSEARCHINCIDENTNUMBER' });
   await type('LB-AHEAD');

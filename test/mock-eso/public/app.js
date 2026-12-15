@@ -751,8 +751,11 @@
       return r.status;
     };
     app.openList = async () => { location.hash = '#/search?template=4'; LP.style.display = 'block'; fetch('/__whoami').then(r => r.json()).then(j => { document.querySelector('#listwho .name').textContent = j.name || ''; }).catch(() => {}); return app.listSearch(); };
-    /* `listOk`: 'open' = OK only asks again while the panel is open; 'dead' = it never does (the real ESO's own way is not known) */
-    LP.querySelector('incident-search-filters button').addEventListener('click', () => { const P = LP.querySelector('incident-search-filters'), open = P.style.display !== 'none'; P.style.display = 'none'; if (app.listOk === 'dead' || (app.listOk === 'open' && !open)) return; app.listSearch(); });
+    /* How this ESO can be made to ask again (`localStorage.mockListOk`, so it holds through a reload; the real ESO's way is not known):
+       unset = OK of the Filters panel asks again; 'hash' = OK does nothing, a change of the address does; 'dead' = neither does: only loading the page again */
+    const mode = () => { try { return localStorage.getItem('mockListOk') || ''; } catch (e) { return ''; } };
+    LP.querySelector('incident-search-filters button').addEventListener('click', () => { LP.querySelector('incident-search-filters').style.display = 'none'; if (mode()) return; app.listSearch(); });
+    addEventListener('hashchange', () => { if (mode() === 'hash' && LP.style.display !== 'none' && /^#\/search/.test(location.hash)) app.listSearch(); });
     LP.querySelector('#filtersbtn').addEventListener('click', () => { LP.querySelector('incident-search-filters').style.display = 'block'; app.list.opened++; });
     if (/^#\/search/.test(location.hash)) app.openList(); }
   function render() {
