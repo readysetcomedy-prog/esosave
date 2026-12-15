@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.20.1';
+  const VERSION = '0.20.2';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -802,11 +802,11 @@
   // be done to them there. With nothing set on the bar, ESO's request goes as ESO made it.
   const LIST_FROM = '12/15/2025'; // the agency's first day on ESO: with no dates, a search goes from here to five days ahead
   const LIST_NAMES = { status: /^Status$/i, deleted: /^Deleted$/i, incident: /^Incident Number$/i, provider: /^Provider$/i, last: /^Patient Last Name$/i, dob: /^Patient Date of Birth$/i };
-  // How ESO names each filter in its own request. Status, Deleted, Provider and Patient Last Name were read off ESO's Filters
-  // panel (captures of 2026-12-15: Status and Provider are lists of ids, Deleted one id, a name is text). Incident Number and
-  // Patient Date of Birth were not in those captures: theirs follow ESO's pattern and are NOT confirmed. What ESO's bundle
-  // says, and what ESO itself is seen to send (`listLearn`), come before this table.
-  const LIST_REF = { status: 'PCRSEARCHSTATUS', deleted: 'PCRSEARCHDELETED', provider: 'PCRSEARCHPROVIDER', last: 'PCRSEARCHPATIENTLASTNAME', incident: 'PCRSEARCHINCIDENTNUMBER', dob: 'PCRSEARCHPATIENTDATEOFBIRTH' };
+  // How ESO names each filter in its own request (captures of 2026-12-15). ESO's bundle carries the name with each filter
+  // (`listLearnBundle`), and that is what is used: this table is only for a bundle not seen yet. Seen in ESO's own requests:
+  // Status (a list of ids) and Incident Number (text, under id 5). Deleted (one id) works as sent. Provider (a list of person
+  // ids) and a date of birth's wording are from the kind of control ESO shows, not from a request.
+  const LIST_REF = { status: 'PCRSEARCHSTATUS', deleted: 'PCRSEARCHDELETED', provider: 'PCRSEARCHPROVIDER', last: 'PCRSEARCHPATIENTLASTNAME', incident: 'PCRSEARCHINCIDENTNUMBER', dob: 'PCRSEARCHPATIENTDOB' };
   const LIST_ARR = { status: true, provider: true, deleted: false, last: false, incident: false, dob: false };
   const listRead = (k, session) => { try { const t = (session ? sessionStorage : localStorage).getItem(k); return t ? JSON.parse(t) : null; } catch (e) { return null; } };
   const listDefs = () => S.listDefs || (S.listDefs = listRead('esosave.listDefs') || {});
@@ -845,42 +845,52 @@
   function listRewrite(b) {
     const w = listWant(); if (!w) { if (S.listBad) { S.listBad = null; emit(); } return null; }
     const sig = JSON.stringify(w); if (S.listBad && S.listBad.sig === sig) return null; // ESO would not take this one: not asked again until the bar is changed
-    const D = listDefs(), shapes = D.shapes || {}, fs = (Array.isArray(b.filters) ? b.filters : []).slice(), miss = [];
+    const D = listDefs(), shapes = D.shapes || {}, mine = [], miss = []; let fs = (Array.isArray(b.filters) ? b.filters : []).slice();
     const put = (key, one) => { const d = D[key], sh = shapes[key] || {}, ref = sh.fieldRef || (d && d.fieldRef) || LIST_REF[key] || null, id = d && d.itemId != null ? d.itemId : key === 'status' ? 6 : null;
       if (!ref || id == null) { miss.push(key); return; }
       const arr = 'arr' in sh ? sh.arr : LIST_ARR[key] === true, vals = Array.isArray(one) ? one : [one];
-      const f = { fieldRef: ref, itemId: id, value: arr ? vals : vals[0] }, i = fs.findIndex(x => x && (x.itemId === id || x.fieldRef === ref)); if (i >= 0) fs[i] = f; else fs.push(f); };
+      fs = fs.filter(x => !(x && (x.itemId === id || x.fieldRef === ref))); mine.push({ fieldRef: ref, itemId: id, value: arr ? vals : vals[0] }); }; /* the bar's own, in the bar's order (what is searched for first, as ESO's own request has it), then whatever else ESO's panel holds */
     // Draft is every status that is not Locked (the agency does not use Mobile); none ticked is every status, so a status never hides a run that is searched for
     const sts = D.statuses || [], lk = sts.filter(s => /lock/i.test(s.n)).map(s => s.id), op = sts.filter(s => !/lock/i.test(s.n)).map(s => s.id), L = lk.length ? lk : [2], O = op.length ? op : [0, 1];
+    if (w.val) put(w.by, w.val);
     put('status', (w.draft || w.locked ? [].concat(w.draft ? O : [], w.locked ? L : []) : O.concat(L)).slice().sort((x, y) => x - y));
     if (w.deleted) { const dl = D.deletedList || [], yes = dl.find(x => /^(yes|deleted|true|only)/i.test(x.n)) || dl.find(x => !/^(no|not|false|active)/i.test(x.n)); if (yes) put('deleted', [yes.id]); else miss.push('deleted'); }
-    if (w.val) put(w.by, w.val);
     if (miss.length) { S.listBad = { sig, at: Date.now(), why: 'unknown', miss }; emit(); return null; }
     const to = new Date(); to.setDate(to.getDate() + 5);
-    return { ...b, startDate: w.from || LIST_FROM, endDate: w.to || esoDay(to), filters: fs };
+    // ESO's own question names its saved template ("Mobile Records") when none of ESO's own filters was changed, and a question
+    // that names a template is answered by the template: a number or a name asked for with it is ignored (seen 2026-12-15: the
+    // same filter found one run without it and a hundred with it). ESO itself leaves the template out once a filter is its own.
+    const rest = Object.fromEntries(Object.entries(b).filter(([k]) => !/template/i.test(k)));
+    return { ...rest, startDate: w.from || LIST_FROM, endDate: w.to || esoDay(to), filters: mine.concat(fs) };
   }
   // The bar was changed: ESO is made to ask for its list again (the question is changed on its way out, above). ESO's own OK of
   // its Filters panel does that; where it does not, the panel is opened and OK pressed; failing that the page is loaded again.
   // what happened on the list, for a support capture: each time ESO asked, what went in its place and how ESO answered; each
   // try at making ESO ask again. Kept through a reload of the page (this tab only). No run and no patient: sizes, names, codes.
   function listNote(m) { try { const L = listRead('esosave.listLog', true) || []; L.push({ t: Date.now(), m: String(m).slice(0, 300) }); sessionStorage.setItem('esosave.listLog', JSON.stringify(L.slice(-60))); } catch (e) { /* only for a capture */ } }
+  // The bar was searched or cleared: ESO has to ask for its list again (its question is changed on its way out, `listRewrite`).
+  // ESO's list follows its address: "#/search?template=4" is a saved template, "#/search" a list of one's own filters, which is
+  // where ESO itself goes once a filter is changed. So with something on the bar the address becomes "#/search", and with
+  // nothing on it the template's again; when the address is already the right one it is left and come back to (the first of
+  // the two questions ESO then asks goes as ESO's own, which is quick). If ESO does not ask after that, the page is loaded
+  // again: ESO's first question then goes with the bar's. Whether real ESO follows its address like this is NOT confirmed
+  // (the log below says, in a capture); ESO's Filters panel is never opened or pressed (it did nothing, and it showed).
   async function listGo(a) {
     if (!/#\/search/i.test(location.hash || '')) return;
     if (S.listGoing) { S.listGoAgain = a || {}; return; } // one at a time: a change meanwhile is asked once this one is done
     S.listGoing = true;
     try {
       if (S.listBad) { S.listBad = null; emit(); }
-      const n0 = S.listN || 0, asked = (ms) => new Promise(res => { const t0 = Date.now(), iv = setInterval(() => { const yes = (S.listN || 0) !== n0; if (yes || Date.now() - t0 > ms) { clearInterval(iv); res(yes); } }, 50); });
-      const txt = (el) => String(el.textContent || '').trim(), okBtn = () => Array.from(document.querySelectorAll('incident-search-filters shelf-panel header button')).find(x => /^OK$/i.test(txt(x)));
-      listNote(`go${a && a.auto ? ' (by itself)' : ''}: want ${JSON.stringify(listWant())}`);
-      // 1. the OK of ESO's Filters panel, which is always in the page, pressed where it is (the panel is not opened: nothing is seen)
-      const b1 = okBtn(); if (b1) { b1.click(); if (await asked(1500)) { listNote('ESO asked again after OK'); return; } listNote('OK pressed: ESO did not ask'); } else listNote('no OK button found');
-      // 2. the list's own address, left and come back to (without its template, then with it again): ESO draws the list afresh
-      { const h = location.hash, alt = /[?&]template=/i.test(h) ? h.replace(/[?&]template=[^&]*/i, '').replace(/^(#\/search)&/i, '$1?') : h + (h.includes('?') ? '&' : '?') + 'template=4';
-        location.hash = alt; const y1 = await asked(1200); if (location.hash !== h) { await new Promise(r => setTimeout(r, 60)); location.hash = h; }
-        const y2 = y1 || await asked(1500); listNote(`address changed and put back: ESO ${y2 ? 'asked again' : 'did not ask'}`); if (y2) return; }
-      // 3. the page is loaded again: ESO's first question then goes with the bar's. Only for something the person pressed, and no
-      // more than three times in half a minute: a page that reloads itself over and over is worse than a list one search behind.
+      const asked = (ms) => { const n0 = S.listN || 0; return new Promise(res => { const t0 = Date.now(), iv = setInterval(() => { const yes = (S.listN || 0) !== n0; if (yes || Date.now() - t0 > ms) { clearInterval(iv); res(yes); } }, 50); }); };
+      const want = listWant(), h = location.hash || '', m = /[?&]template=([^&]*)/i.exec(h);
+      if (m) { try { sessionStorage.setItem('esosave.listTpl', JSON.stringify(m[1])); } catch (e) { /* this page only */ } }
+      const tpl = (m && m[1]) || listRead('esosave.listTpl', true) || '4', bare = '#/search', named = `#/search?template=${tpl}`, target = want ? bare : named, other = want ? named : bare;
+      listNote(`go${a && a.auto ? ' (by itself)' : ''}: ${want ? 'a search' : 'cleared'}, address ${m ? 'with a template' : 'bare'}`);
+      if (h !== target) { location.hash = target; if (await asked(2500)) { listNote('address changed: ESO asked again'); return; } listNote('address changed: ESO did not ask'); }
+      else { S.listPass = Date.now(); location.hash = other; const y1 = await asked(1500); S.listPass = 0; location.hash = target; const y2 = y1 ? await asked(2500) : false;
+        listNote(`address left and come back to: ESO ${y1 ? (y2 ? 'asked both times' : 'asked on the way only') : 'did not ask'}`); if (y2) return; }
+      // the page is loaded again. Only for something the person pressed, and no more than three times in half a minute: a page
+      // that reloads itself over and over is worse than a list one search behind.
       if (a && a.auto) { listNote('by itself: the page is not reloaded'); return; }
       const was = listRead('esosave.listReloadAt', true), recent = (Array.isArray(was) ? was : []).filter(t => Date.now() - t < 30000);
       if (recent.length >= 3) { listNote('not reloaded again: three times in half a minute already'); S.listBad = { sig: null, at: Date.now(), why: 'stuck' }; emit(); return; }
@@ -924,6 +934,7 @@
       let b = tryJSON(req.body), own = null;
       if (b && typeof b.startDate === 'string' && typeof b.endDate === 'string') { // the whole question, without its page: the Billing tab asks ESO the same thing again, every page of it
         // ESO Save's own bar on the list page: its dates and filters go in place of ESO's, so the runs show in ESO's own list
+        if (S.listPass && Date.now() - S.listPass < 4000) { S.listPass = 0; S.listN = (S.listN || 0) + 1; listNote('ESO asked on the way (its own question, sent as it is)'); return handleRecord(kind, req); } /* the first half of leaving the list's address and coming back: see `listGo` */
         try { listLearn(b); const nb = listRewrite(b); if (nb) { own = req; req = { ...req, body: JSON.stringify(nb) }; b = nb; listNote(`ESO asked for its list; sent in its place: ${nb.startDate} to ${nb.endDate}, ${JSON.stringify((nb.filters || []).map(f => [f.fieldRef, f.itemId, Array.isArray(f.value) ? `list(${f.value.length})` : typeof f.value]))}, other keys ${Object.keys(nb).filter(k => !['startDate', 'endDate', 'filters'].includes(k)).join(',')}`); } else listNote(`ESO asked for its list; sent as ESO made it${S.listBad ? ` (${S.listBad.why})` : ''}`); } catch (e) { own = null; listNote('could not word the search: ' + (e && e.message)); }
         S.listN = (S.listN || 0) + 1;
         const { index, count, ...q } = b; const fs = Array.isArray(q.filters) ? q.filters : [], st = fs.find(f => f && f.fieldRef === 'PCRSEARCHSTATUS');

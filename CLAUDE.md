@@ -495,6 +495,37 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.2: the list's search works for a number, a name and a provider; nothing is searched until
+  Search; a provider is typed** (the owner on real ESO with 0.20.0, 2026-12-15, with captures).
+  - *Why a number, a last name and a provider found nothing.* ESO's own question names its saved
+    template ("Mobile Records", `templateId`) while none of ESO's own filters was changed, and a
+    question that names a template is answered by the template: what is typed with it is ignored.
+    Seen: the same Incident Number filter (`PCRSEARCHINCIDENTNUMBER`, id 5, text) found 1 run in a
+    request without the template (ESO's own panel, 212 bytes) and 100 in ours with it (227 bytes:
+    the 15 more are the template). `listRewrite` now leaves every `template` key out, and puts the
+    bar's filters first (what is searched for, then status, then Deleted), as ESO's own request
+    has them. Status and Deleted had worked with the template named. NOT yet tried on real ESO.
+  - *From ESO's bundle* (the same captures, `listDefs`): each filter's reference is in its bundle
+    item, so nothing is guessed any more: Incident Number id 5, Patient Last Name 2 (`…LASTNAME`),
+    Patient Date of Birth 4 (`PCRSEARCHPATIENTDOB`, not `…DATEOFBIRTH` as 0.20.0 guessed), Provider
+    15, Deleted 16 (No 0, Yes 1), Status 6 (Draft 0, Mobile 1, Locked 2). Still from the kind of
+    control only: that Provider goes as a list of person ids and a date of birth as MM/DD/YYYY.
+  - *Nothing is searched until Search* (the owner: "if I clicked locked, I may want another
+    filter"). The dates, the boxes and the button chosen are staged on the bar (`listStage`,
+    `listBy`); Search or Enter sends everything at once (`listSearchNow`) and that is what is saved
+    as the person's own. The Search button is lit while the bar holds something not searched yet
+    (`listDirty`). ✕ and Refresh Filters still act at once.
+  - *Provider is typed* (`listMatches`, `listSuggest`): the people the name could be are listed
+    under the box; one is picked, then Search. A name that is one person is that person on Enter;
+    one that could be several searches nothing until one is picked.
+  - *Asking again* (`listGo`): ESO's list is taken to follow its address ("#/search?template=4" a
+    template, "#/search" one's own filters, where ESO itself goes once a filter is changed: seen in
+    a capture). With something on the bar the address becomes "#/search"; cleared, the template's
+    again; already the right one, it is left and come back to, and the question ESO asks on the way
+    goes as ESO's own (`S.listPass`). If ESO does not ask, the page is loaded again (the person's
+    press only, at most three times in half a minute). Whether real ESO follows its address is NOT
+    confirmed: the 0.20.0 the owner tried had only the reload, which is the two spins he saw.
+    `pageSide.listLog` in a capture says which happened.
 - **0.20.1: the list's search bar no longer reloads the page over and over** (the owner on real
   ESO, 2026-12-15: "opening the filter, doing nothing then closing it and then spinning";
   "sometimes it gives results but it's just the regular ones").

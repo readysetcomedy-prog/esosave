@@ -783,7 +783,8 @@ const records = new Map();
         const from = parseEso(q.startDate), to = parseEso(q.endDate); if (to) to.setHours(23, 59, 59, 999);
         const st = (q.filters || []).find(f => f.fieldRef === 'PCRSEARCHSTATUS');
         const fOf = (ref) => (q.filters || []).find(f => f.fieldRef === ref), inc = fOf('PCRSEARCHINCIDENTNUMBER'), del = fOf('PCRSEARCHDELETED'), last = fOf('PCRSEARCHPATIENTLASTNAME'), prov = fOf('PCRSEARCHPROVIDER');
-        const more = (r) => (!inc || String(r.incidentNumber).toLowerCase().includes(String(inc.value).toLowerCase())) && (del && del.value === 1 ? !!r.deleted : !r.deleted) && (!last || 'test'.includes(String(last.value).toLowerCase())) && (!prov || (Array.isArray(prov.value) && prov.value.includes(r.provider || 'person-1')));
+        const tplNamed = Object.keys(q).some(k => /template/i.test(k)); // like ESO: with a template named, what is typed is ignored
+        const more = (r) => tplNamed ? (del && del.value === 1 ? !!r.deleted : !r.deleted) : ((!inc || String(r.incidentNumber).toLowerCase().includes(String(inc.value).toLowerCase())) && (del && del.value === 1 ? !!r.deleted : !r.deleted) && (!last || 'test'.includes(String(last.value).toLowerCase())) && (!prov || (Array.isArray(prov.value) && prov.value.includes(r.provider || 'person-1'))));
         // ESO's statuses are Draft, Mobile and Locked (2 is Locked): a run is listed if its status is one of those asked for
         const vals = st && Array.isArray(st.value) ? st.value : null, wantLocked = !vals || vals.includes(2), wantOpen = !vals || vals.some(v => v !== 2);
         const only = (q.filters || []).find(f => f.fieldRef === 'MOCKONLYRUNS'); // a stand-in for ESO's other filters (a provider, a unit...): only these run numbers

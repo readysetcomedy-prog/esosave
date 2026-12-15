@@ -741,7 +741,8 @@
     app.list = { rows: [], asked: 0, opened: 0 };
     app.listSearch = async () => {
       const to = new Date(), from = new Date(); from.setDate(from.getDate() - 90);
-      const body = { startDate: day(from), endDate: day(to), index: 0, count: 100, templateId: 4, filters: [{ fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [0, 1] }] };
+      const tm = /[?&]template=(\d+)/.exec(location.hash); // a saved template is named in the question; a list of one's own filters has none
+      const body = { startDate: day(from), endDate: day(to), index: 0, count: 100, ...(tm ? { templateId: Number(tm[1]) } : {}), filters: [{ fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [0, 1] }] };
       app.list.asked++;
       const r = await xhr('POST', '/ehr/api/PatientCareRecords/Search', JSON.stringify(body));
       let j = null; try { j = JSON.parse(r.text); } catch (e) { /* refused */ }
@@ -750,12 +751,12 @@
       LP.querySelector('#listline').textContent = `${app.list.rows.length} records found from ${body.startDate} - ${body.endDate}`;
       return r.status;
     };
-    app.openList = async () => { location.hash = '#/search?template=4'; LP.style.display = 'block'; fetch('/__whoami').then(r => r.json()).then(j => { document.querySelector('#listwho .name').textContent = j.name || ''; }).catch(() => {}); return app.listSearch(); };
-    /* How this ESO can be made to ask again (`localStorage.mockListOk`, so it holds through a reload; the real ESO's way is not known):
-       unset = OK of the Filters panel asks again; 'hash' = OK does nothing, a change of the address does; 'dead' = neither does: only loading the page again */
+    app.openList = async () => { if (!/^#\/search/.test(location.hash)) { app.list.quiet = true; location.hash = '#/search?template=4'; } LP.style.display = 'block'; fetch('/__whoami').then(r => r.json()).then(j => { document.querySelector('#listwho .name').textContent = j.name || ''; }).catch(() => {}); return app.listSearch(); };
+    /* How this ESO can be made to ask again (`localStorage.mockListOk`, so it holds through a reload; the real ESO's way is not confirmed):
+       unset = the list follows its address (asks again when the address changes); 'dead' = it does not: only loading the page again. OK of the Filters panel only shuts it. */
     const mode = () => { try { return localStorage.getItem('mockListOk') || ''; } catch (e) { return ''; } };
-    LP.querySelector('incident-search-filters button').addEventListener('click', () => { LP.querySelector('incident-search-filters').style.display = 'none'; if (mode()) return; app.listSearch(); });
-    addEventListener('hashchange', () => { if (mode() === 'hash' && LP.style.display !== 'none' && /^#\/search/.test(location.hash)) app.listSearch(); });
+    LP.querySelector('incident-search-filters button').addEventListener('click', () => { LP.querySelector('incident-search-filters').style.display = 'none'; });
+    addEventListener('hashchange', () => { if (app.list.quiet) { app.list.quiet = false; return; } if (mode() !== 'dead' && LP.style.display !== 'none' && /^#\/search/.test(location.hash)) app.listSearch(); });
     LP.querySelector('#filtersbtn').addEventListener('click', () => { LP.querySelector('incident-search-filters').style.display = 'block'; app.list.opened++; });
     if (/^#\/search/.test(location.hash)) app.openList(); }
   function render() {

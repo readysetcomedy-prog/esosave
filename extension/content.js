@@ -388,6 +388,9 @@
     .lbar .dates { display: flex; flex-direction: column; gap: 1px; } .lbar .dates .hint { font-size: 10px; color: #475569; line-height: 1.1; } .lbar .dates span.r { display: flex; align-items: center; gap: 4px; } .lbar .dates input { height: 28px; padding: 0 6px; width: 132px; }
     .lbar label { display: flex; align-items: center; gap: 4px; font-weight: 700; cursor: pointer; } .lbar label input { height: 18px; width: 18px; padding: 0; }
     .lbar .reset.on { background: #fef3c7; border-color: #f59e0b; color: #78350f; }
+    .lbar .go.dirty { background: #f59e0b; border-color: #d97706; color: #111; box-shadow: 0 0 0 3px rgba(245,158,11,.35); }
+    .lsugg { position: fixed; z-index: 2147483639; background: #fff; border: 1px solid #94a3b8; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.25); max-height: 320px; overflow: auto; font: 14px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .lsugg button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #e2e8f0; background: #fff; color: #111; padding: 9px 12px; font: inherit; cursor: pointer; } .lsugg button:hover { background: #eff6ff; } .lsugg .none { padding: 9px 12px; color: #64748b; }
     .times { position: fixed; z-index: 2147483639; display: flex; gap: 4px; align-items: stretch; pointer-events: none; font: 12px/1.15 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; white-space: nowrap; overflow: hidden; }
     .times .t { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 46px; padding: 3px 6px; border-radius: 7px; background: rgba(255,255,255,.10); color: #fff; }
     .times .t .l { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; opacity: .75; }
@@ -1911,8 +1914,10 @@
   // runs show in ESO's own list. The dates, the boxes and the button chosen are the person's own (`settings.listPref`, kept in
   // the agency's table with their other settings, so they are the same after a refresh and on another device); what is typed
   // is kept for this tab only (it can be a patient's name). Refresh Filters clears all of it. Off under Management.
-  const LIST_BY = [['incident', 'Incident #', 'Incident number'], ['provider', 'Provider', ''], ['last', 'Last Name', 'Patient last name'], ['dob', 'DOB', '']];
-  let listA = null, listB = null, listKey = '', listText = null, listMore = false, listLay = null, listLayAt = 0, listSent = null, listPending = null, listWho = null, listGone = 0;
+  const LIST_BY = [['incident', 'Incident #', 'Incident number'], ['provider', 'Provider', 'Type a name'], ['last', 'Last Name', 'Patient last name'], ['dob', 'DOB', '']];
+  // `listText`: what is searched for, as it was last sent ({ by, text, id }); `listStage`: the dates and boxes as they stand on the
+  // bar, not sent yet (null: the same as what is in force); `listBy`: the button chosen, not sent yet; `listProv`: the person picked
+  let listA = null, listB = null, listS = null, listKey = '', listText = null, listStage = null, listBy = null, listProv = null, listMore = false, listLay = null, listLayAt = 0, listSent = null, listPending = null, listWho = null, listGone = 0;
   const onListPage = () => /^#\/search/i.test(location.hash || '');
   const listPref = () => (settings.listPref && typeof settings.listPref === 'object' ? settings.listPref : {});
   const listOn = () => !off() && settings.listSearch !== false;
@@ -1921,6 +1926,9 @@
     if (!LIST_BY.some(x => x[0] === listText.by)) listText.by = LIST_BY.some(x => x[0] === listPref().by) ? listPref().by : 'incident';
     return listText;
   }
+  const listByNow = () => listBy || listTextGet().by;
+  const listFlags = (p) => ({ ...(p.from ? { from: p.from } : {}), ...(p.to ? { to: p.to } : {}), ...(p.draft ? { draft: true } : {}), ...(p.locked ? { locked: true } : {}), ...(p.deleted ? { deleted: true } : {}) });
+  const listStageNow = () => listStage || listFlags(listPref());
   // where the page side reads them the moment ESO asks for its list
   function listStore() {
     try { const p = listPref(); if (Object.keys(p).length) localStorage.setItem('esosave.listPref', JSON.stringify(p)); else localStorage.removeItem('esosave.listPref');
@@ -1928,13 +1936,50 @@
     listSent = listSig();
   }
   // what the saved filters ask for, in one fixed order: the same filters read back from the table (which keeps its keys in its own order) are the same thing, not a change
-  const listSig = () => { const p = listPref(); return JSON.stringify([p.from || '', p.to || '', p.draft === true, p.locked === true, p.deleted === true]); };
+  const listSigOf = (p) => JSON.stringify([p.from || '', p.to || '', p.draft === true, p.locked === true, p.deleted === true]);
+  const listSig = () => listSigOf(listPref());
   const listActive = () => { const p = listPref(), t = listTextGet(); return !!(p.from || p.to || p.draft || p.locked || p.deleted || t.text || t.id); };
   async function listSave(pref) { settings.listPref = pref || {}; if (!user) listPending = settings.listPref; await sset({ settings }); toPage('settings', settings); pushUser(); }
   // Who is signed in, on the list page: ESO's views say it, but a list that was just refreshed has shown no view yet; ESO's own
   // header has the name ("LAST, FIRST", as the views give it). Without it the person's filters could be neither fetched nor kept.
   const listWhoEl = () => { const el = document.querySelector('nav.user .name, nav.user h2'), t = el ? norm(el.textContent) : ''; return /^[^,]{1,60},\s*\S/.test(t) && t.length < 90 ? t : ''; };
   function listGo() { listStore(); listKey = ''; renderListBar(); if (onListPage()) toPage('action', { name: 'listGo' }); }
+  // the people a typed name could be: every word typed is somewhere in the name
+  const listCrew = () => ((facilityTypes && facilityTypes.crew) || []).slice().sort((x, y) => String(x.name).localeCompare(String(y.name)));
+  const listMatches = (typed) => { const ws = norm(typed).toLowerCase().split(' ').filter(Boolean); return ws.length ? listCrew().filter(c => { const n = `${String(c.name).toLowerCase()} ${titleName(c.name).toLowerCase()}`; return ws.every(w => n.includes(w)); }) : []; };
+  // Search: everything on the bar goes at once (the owner, 2026-12-15: a box ticked must wait, there may be another to tick)
+  async function listSearchNow() {
+    if (!listA) return;
+    const el = listA.querySelector('[data-ltext]'), by = listByNow(), typed = el ? norm(el.value) : '';
+    let text = typed, id = '';
+    if (by === 'provider' && typed) { const m = listMatches(typed), pick = listProv && titleName(listProv.name).toLowerCase() === typed.toLowerCase() ? listProv : m.length === 1 ? m[0] : m.find(c => titleName(c.name).toLowerCase() === typed.toLowerCase());
+      if (!pick) { listSuggest(true); return; } // more than one person it could be (or no one): the names are shown to pick from, nothing is searched yet
+      id = String(pick.id); text = titleName(pick.name); }
+    listSuggest(false);
+    const st = listStageNow();
+    listText = { by, text, id }; listBy = null; listProv = null; listStage = null;
+    await listSave({ by, ...listFlags(st) });
+    listGo();
+  }
+  // the names under the box while a provider is typed
+  function listSuggest(show) {
+    if (listS) { listS.remove(); listS = null; }
+    if (!show || !listA || listByNow() !== 'provider') return;
+    const el = listA.querySelector('[data-ltext]'); if (!el) return;
+    const typed = norm(el.value), m = (typed ? listMatches(typed) : listCrew()).slice(0, 12), r = el.getBoundingClientRect();
+    listS = document.createElement('div'); listS.className = 'lsugg'; listS.dataset.listsugg = '1';
+    listS.style.left = Math.round(r.left) + 'px'; listS.style.top = Math.round(r.bottom + 2) + 'px'; listS.style.minWidth = Math.round(Math.max(r.width, 200)) + 'px';
+    listS.innerHTML = m.length ? m.map(c => `<button type="button" data-lpick="${esc(c.id)}">${esc(titleName(c.name))}</button>`).join('') : '<div class="none">No one by that name</div>';
+    shadow.appendChild(listS);
+    listS.querySelectorAll('[data-lpick]').forEach(b => { b.addEventListener('mousedown', (e) => e.preventDefault()); b.addEventListener('click', () => { const c = listCrew().find(x => String(x.id) === b.dataset.lpick); if (!c) return; listProv = c; el.value = titleName(c.name); listSuggest(false); listDirty(); el.focus(); }); });
+  }
+  // the Search button says when the bar holds something that has not been searched yet
+  function listDirty() {
+    if (!listA) return false;
+    const t = listTextGet(), el = listA.querySelector('[data-ltext]'), d = listSigOf(listStageNow()) !== listSig() || listByNow() !== t.by || (!!el && norm(el.value) !== (t.text || ''));
+    const b = listA.querySelector('[data-lgo]'); if (b) b.classList.toggle('dirty', d);
+    return d;
+  }
   // the widest stretch along a line across the page where ESO shows nothing (no text, button or box): [left, right]
   function listFree(y, from, to) {
     let best = null, start = null;
@@ -1968,37 +2013,38 @@
     if (!shadow) return;
     if (listOn() && onListPage() && listActive()) { try { listLine(); } catch (e) { /* ESO's line stays as ESO wrote it */ } }
     if (listOn() && onListPage() && !user) { const w = listWhoEl(); if (w) { user = w; sset({ user }); syncUser(); } }
-    if (user && listWho !== user) { if (listWho) { listText = { by: 'incident' }; try { sessionStorage.removeItem('esosave.listText'); } catch (e) { /* this page only */ } listKey = ''; } listWho = user; } /* another login: what the last one typed is not theirs */
+    if (user && listWho !== user) { if (listWho) { listText = { by: 'incident' }; listStage = null; listBy = null; listProv = null; try { sessionStorage.removeItem('esosave.listText'); } catch (e) { /* this page only */ } listKey = ''; } listWho = user; } /* another login: what the last one typed is not theirs */
     const lay = listOn() && onListPage() ? listLayout() : null;
     if (!lay || !lay.a || listCovered(Math.round((lay.a.left + lay.a.right) / 2), Math.round(lay.a.top + lay.a.height / 2)) || (lay.b && listCovered(Math.round((lay.b.left + lay.b.right) / 2), Math.round(lay.b.top + lay.b.height / 2)))) {
       // off the list page, or turned off: gone. Its place not found for a moment, or ESO's panel over it: out of sight, but what is in it is kept (a half-typed number, the cursor) unless that lasts
+      if (listS) { listS.remove(); listS = null; }
       if (lay && listA && ++listGone < 4) { listA.style.display = 'none'; listB.style.display = 'none'; listLay = null; return; }
       if (listA) { listA.remove(); listA = null; } if (listB) { listB.remove(); listB = null; } listKey = ''; listGone = 0; if (!lay) { listLay = null; } return; }
     listGone = 0;
     // a preference that came from the table after ESO had already asked for its list (another device's, another login's): asked again with it
-    if (listSent !== null && listSent !== listSig()) { listStore(); listKey = ''; toPage('action', { name: 'listGo', auto: true }); } /* `auto`: ESO is asked again if that can be done without loading the page again; never a reload */
+    if (listSent !== null && listSent !== listSig()) { listStage = null; listStore(); listKey = ''; toPage('action', { name: 'listGo', auto: true }); } /* `auto`: ESO is asked again if that can be done without loading the page again; never a reload */
     if (listSent === null) listStore();
-    const p = listPref(), t = listTextGet(), bad = (lastStatus && lastStatus.listBad) || null, crew = ((facilityTypes && facilityTypes.crew) || []).slice().sort((x, y) => String(x.name).localeCompare(String(y.name)));
+    const p = listStageNow(), t = listTextGet(), by = listByNow(), bad = (lastStatus && lastStatus.listBad) || null;
     // where the search itself goes: ESO's dark top row; where that is too tight (a narrow screen, a long name in it) and ESO's second row has more room, there
     const wB = lay.b ? lay.b.right - lay.b.left : 0, low = !!lay.b && lay.a.right - lay.a.left < 470 && wB > lay.a.right - lay.a.left, ra = low ? lay.b : lay.a;
     const wA = ra.right - ra.left, narrowA = wA < 560, drop = low || !lay.b || wB < 600;
-    const key = JSON.stringify([p, t.by, t.text || '', t.id || '', bad, crew.length, narrowA, drop, listMore, listActive()]);
+    const key = JSON.stringify([listSig(), p, by, t.by, t.text || '', t.id || '', bad, narrowA, drop, listMore, listActive()]);
     if (!listA) { listA = document.createElement('div'); listA.className = 'lbar a'; listA.dataset.listbar = '1'; shadow.appendChild(listA); listB = document.createElement('div'); listB.className = 'lbar b'; listB.dataset.listbar2 = '1'; shadow.appendChild(listB); listKey = ''; }
     if (key !== listKey) {
       listKey = key;
-      const was = listA.querySelector('[data-ltext]'), typed = was && was.dataset.by === t.by && was.dataset.applied === (t.text || '') && was.value !== (t.text || '') ? was.value : null, focused = !!(was && shadow.activeElement === was); /* half-typed text outlives a redraw */
-      const by = LIST_BY.find(x => x[0] === t.by) || LIST_BY[0];
-      const bySel = narrowA ? `<select data-lbysel title="What to search by" style="max-width:120px">${LIST_BY.map(([k, n]) => `<option value="${k}" ${k === t.by ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`
-        : `<div class="seg" data-lby>${LIST_BY.map(([k, n]) => `<button type="button" data-lbyk="${k}" class="${k === t.by ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>`;
-      const box = t.by === 'provider' ? `<select data-lprov><option value="">Choose a provider…</option>${crew.map(x => `<option value="${esc(x.id)}" ${String(x.id) === String(t.id || '') ? 'selected' : ''}>${esc(titleName(x.name))}</option>`).join('')}</select>`
-        : `<input data-ltext type="${t.by === 'dob' ? 'date' : 'text'}" ${t.by === 'incident' ? 'inputmode="text" autocapitalize="characters"' : ''} placeholder="${esc(by[2])}" value="${esc(typed !== null ? typed : t.text || '')}" data-by="${t.by}" data-applied="${esc(t.text || '')}" aria-label="${esc(by[1])}">`;
+      const was = listA.querySelector('[data-ltext]'), typed = was && was.dataset.by === by && was.dataset.applied === (t.text || '') && was.value !== (by === t.by ? t.text || '' : '') ? was.value : null, focused = !!(was && shadow.activeElement === was); /* half-typed text outlives a redraw */
+      const B = LIST_BY.find(x => x[0] === by) || LIST_BY[0], shown = typed !== null ? typed : by === t.by ? t.text || '' : '';
+      const bySel = narrowA ? `<select data-lbysel title="What to search by" style="max-width:120px">${LIST_BY.map(([k, n]) => `<option value="${k}" ${k === by ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`
+        : `<div class="seg" data-lby>${LIST_BY.map(([k, n]) => `<button type="button" data-lbyk="${k}" class="${k === by ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>`;
+      const box = `<input data-ltext type="${by === 'dob' ? 'date' : 'text'}" ${by === 'incident' ? 'autocapitalize="characters"' : ''} autocomplete="off" autocorrect="off" spellcheck="false" placeholder="${esc(B[2])}" value="${esc(shown)}" data-by="${by}" data-applied="${esc(t.text || '')}" aria-label="${esc(B[1])}">`;
       const msg = !bad ? '' : bad.why === 'stuck' ? 'ESO did not show the search. Refresh the page to see it.' : bad.why === 'refused' ? `ESO would not take that search${bad.status ? ` (HTTP ${bad.status})` : ''}. The list below is ESO's own.` : `ESO Save does not know how ESO asks for ${(bad.miss || []).map(k => ({ incident: 'an incident number', provider: 'a provider', last: 'a last name', dob: 'a date of birth', deleted: 'deleted runs', status: 'a status' }[k] || k)).join(', ')} yet. The list below is ESO's own.`;
-      listA.innerHTML = `${bySel}<span class="box">${box}<button type="button" data-lx title="Clear the search" aria-label="Clear the search">✕</button></span><button type="button" class="go" data-lgo title="Search">${narrowA ? 'Go' : 'Search'}</button>${drop ? `<button type="button" data-lmore title="The dates, Draft, Locked, Deleted and Refresh Filters" class="${listActive() && !listMore ? 'reset on' : ''}">${narrowA ? 'More' : 'Dates &amp; status'} ${listMore ? '▴' : '▾'}</button>` : ''}${msg ? `<span class="msg" data-lmsg>${esc(msg)}</span>` : ''}`;
+      listA.innerHTML = `${bySel}<span class="box">${box}<button type="button" data-lx title="Clear the search" aria-label="Clear the search">✕</button></span><button type="button" class="go" data-lgo title="Search with everything on the bar">${narrowA ? 'Go' : 'Search'}</button>${drop ? `<button type="button" data-lmore title="The dates, Draft, Locked, Deleted and Refresh Filters" class="${listActive() && !listMore ? 'reset on' : ''}">${narrowA ? 'More' : 'Dates &amp; status'} ${listMore ? '▴' : '▾'}</button>` : ''}${msg ? `<span class="msg" data-lmsg>${esc(msg)}</span>` : ''}`;
       listB.innerHTML = `<span class="dates"><span class="hint">Leave blank to search all records</span><span class="r"><input type="date" data-lfrom value="${esc(p.from || '')}" aria-label="From"> – <input type="date" data-lto value="${esc(p.to || '')}" aria-label="To"></span></span>
         <label title="Runs that are not locked"><input type="checkbox" data-lbox="draft" ${p.draft ? 'checked' : ''}> Draft</label><label title="Locked runs"><input type="checkbox" data-lbox="locked" ${p.locked ? 'checked' : ''}> Locked</label><label title="Deleted runs"><input type="checkbox" data-lbox="deleted" ${p.deleted ? 'checked' : ''}> Deleted</label>
         <button type="button" class="reset ${listActive() ? 'on' : ''}" data-lreset title="Clear the search, the dates and the boxes, and what was saved of them: ESO's list as ESO shows it">Refresh Filters</button>`;
       listWire();
       if (focused) { const el = listA.querySelector('[data-ltext]'); if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* a date box */ } } }
+      listDirty();
     }
     listA.style.display = 'flex'; listA.style.left = Math.round(ra.left) + 'px'; listA.style.width = Math.round(wA) + 'px'; listA.style.top = Math.round(ra.top) + 'px'; listA.style.height = Math.round(ra.height) + 'px';
     listB.classList.toggle('drop', drop);
@@ -2007,23 +2053,26 @@
     else listB.style.display = 'none';
   }
   function listWire() {
-    const t = listTextGet(), setBy = async (k) => { if (!LIST_BY.some(x => x[0] === k) || k === t.by) return; const had = !!(t.text || t.id); t.by = k; t.text = ''; t.id = ''; await listSave({ ...listPref(), by: k }); if (had) listGo(); else { listStore(); listKey = ''; renderListBar(); } const el = listA && listA.querySelector('[data-ltext], [data-lprov]'); if (el) el.focus(); };
-    const search = () => { const el = listA.querySelector('[data-ltext]'); if (el) { const v = String(el.value || '').trim(); if (v === (t.text || '') && !v) return; t.text = v; } listGo(); };
+    // what to search by: the box is emptied for it; nothing is searched until Search
+    const setBy = (k) => { if (!LIST_BY.some(x => x[0] === k) || k === listByNow()) return; listBy = k; listProv = null; listSuggest(false); const old = listA.querySelector('[data-ltext]'); if (old) old.value = ''; listKey = ''; renderListBar(); const el = listA && listA.querySelector('[data-ltext]'); if (el) el.focus(); };
     listA.querySelectorAll('[data-lbyk]').forEach(b => b.addEventListener('click', () => setBy(b.dataset.lbyk)));
     const bs = listA.querySelector('[data-lbysel]'); if (bs) bs.addEventListener('change', () => setBy(bs.value));
     const tx = listA.querySelector('[data-ltext]');
-    if (tx) { tx.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); search(); } });
-      for (const ev of ['keyup', 'keypress', 'input']) tx.addEventListener(ev, (e) => e.stopPropagation());
-      tx.addEventListener('change', () => { const v = String(tx.value || '').trim(); if (tx.type === 'date' || (!v && t.text)) search(); }); } // a date picked, or the box emptied: at once
-    const pv = listA.querySelector('[data-lprov]'); if (pv) pv.addEventListener('change', () => { const c = ((facilityTypes && facilityTypes.crew) || []).find(x => String(x.id) === pv.value); t.id = c ? String(c.id) : ''; t.text = c ? titleName(c.name) : ''; listGo(); });
-    listA.querySelector('[data-lx]').addEventListener('click', () => { const had = !!(t.text || t.id); t.text = ''; t.id = ''; if (had) listGo(); else { const el = listA.querySelector('[data-ltext]'); if (el) el.value = ''; } });
-    listA.querySelector('[data-lgo]').addEventListener('click', search);
+    tx.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); listSearchNow(); } else if (e.key === 'Escape') listSuggest(false); });
+    for (const ev of ['keyup', 'keypress']) tx.addEventListener(ev, (e) => e.stopPropagation());
+    tx.addEventListener('input', (e) => { e.stopPropagation(); if (listByNow() === 'provider') { listProv = null; listSuggest(true); } listDirty(); });
+    tx.addEventListener('focus', () => { if (listByNow() === 'provider' && !listProv) listSuggest(true); });
+    tx.addEventListener('blur', () => setTimeout(() => { if (!shadow.activeElement || !listS || !listS.contains(shadow.activeElement)) listSuggest(false); }, 150));
+    // ✕: the search is taken off at once (the dates and boxes stay as they are in force)
+    listA.querySelector('[data-lx]').addEventListener('click', () => { const t = listTextGet(), had = !!(t.text || t.id); tx.value = ''; listProv = null; listSuggest(false); if (had) { listText = { by: listByNow(), text: '', id: '' }; listBy = null; listGo(); } else listDirty(); });
+    listA.querySelector('[data-lgo]').addEventListener('click', () => listSearchNow());
     const mb = listA.querySelector('[data-lmore]'); if (mb) mb.addEventListener('click', () => { listMore = !listMore; listKey = ''; renderListBar(); });
-    for (const [sel, k] of [['[data-lfrom]', 'from'], ['[data-lto]', 'to']]) { const el = listB.querySelector(sel); el.addEventListener('change', async () => { const p = { ...listPref() }; if (el.value) p[k] = el.value; else delete p[k]; await listSave(p); listGo(); }); for (const ev of ['keydown', 'keyup', 'keypress']) el.addEventListener(ev, (e) => e.stopPropagation()); }
-    listB.querySelectorAll('[data-lbox]').forEach(el => el.addEventListener('change', async () => { const p = { ...listPref() }; if (el.checked) p[el.dataset.lbox] = true; else delete p[el.dataset.lbox]; await listSave(p); listGo(); }));
-    listB.querySelector('[data-lreset]').addEventListener('click', async () => { t.text = ''; t.id = ''; t.by = 'incident'; listMore = false; await listSave({}); listGo(); });
+    // the dates and the boxes wait for Search
+    for (const [sel, k] of [['[data-lfrom]', 'from'], ['[data-lto]', 'to']]) { const el = listB.querySelector(sel); el.addEventListener('change', () => { const p = { ...listStageNow() }; if (el.value) p[k] = el.value; else delete p[k]; listStage = p; listDirty(); }); for (const ev of ['keydown', 'keyup', 'keypress']) el.addEventListener(ev, (e) => { e.stopPropagation(); if (ev === 'keydown' && e.key === 'Enter') { e.preventDefault(); listSearchNow(); } }); }
+    listB.querySelectorAll('[data-lbox]').forEach(el => el.addEventListener('change', () => { const p = { ...listStageNow() }; if (el.checked) p[el.dataset.lbox] = true; else delete p[el.dataset.lbox]; listStage = p; listDirty(); }));
+    listB.querySelector('[data-lreset]').addEventListener('click', async () => { listText = { by: 'incident', text: '', id: '' }; listBy = null; listProv = null; listStage = null; listMore = false; listSuggest(false); await listSave({}); listGo(); });
   }
-  addEventListener('resize', () => { listLay = null; setTimeout(renderListBar, 60); });
+  addEventListener('resize', () => { listLay = null; listSuggest(false); setTimeout(renderListBar, 60); });
   addEventListener('hashchange', () => { listLay = null; setTimeout(renderListBar, 60); });
   addEventListener('scroll', () => { if (listA) { listLay = null; renderListBar(); } }, true);
   setInterval(renderListBar, 700);
