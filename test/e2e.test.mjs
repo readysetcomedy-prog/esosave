@@ -4404,7 +4404,7 @@ test('Billing: a tab of the card for the owner and whoever they give it to; ESO\
   await T.control(OWNER);
   await freshRun(); await signedIn(OWNER.userName);
   await openPanel();
-  assert.deepEqual((await tabs()).slice(-2), ['management', 'billing']);
+  assert.deepEqual((await tabs()).slice(-3), ['management', 'billing', 'help'], 'How to use stays last');
   await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel .tabs [data-act=billing]').click());
   await waitFor(async () => !!(await bq('[data-act=bill-find]')), { label: 'the Billing tab' });
   // ESO's list not seen yet: its own days, and the way to a filtered list is said
@@ -5490,4 +5490,54 @@ test('a copy installed from the website says when a newer version is out, with t
   await freshRun(); await sleep(12000);
   assert.equal(await upd(), null);
   await seed([]);
+});
+
+test('How to use: the last tab of the card lists a guide for each thing the person has; a guide opens with numbered steps and pictures; the Management and Billing guides are only for those who have them', async () => {
+  const H = (fn, arg) => T.page.evaluate(fn, arg);
+  const { readFileSync, existsSync } = await import('node:fs');
+  const dir = new URL('../extension/', import.meta.url);
+  const GUIDES = new Function(readFileSync(new URL('help.js', dir), 'utf8') + '; return ESOSAVE_HELP;')();
+  // every picture a guide names is in the extension
+  for (const g of GUIDES) for (const st of g.steps) if (st.img) assert.ok(existsSync(new URL('help/' + st.img, dir)), `${g.k}: ${st.img}`);
+  const row0 = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+  const agency = (settings) => fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings }) });
+  const tabs = () => H(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.panel .tabs [data-act]')).map(b => b.dataset.act));
+  const list = () => H(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.panel [data-helplist] [data-help]')).map(b => b.dataset.help));
+  const toHelp = async () => { await openPanel(); await H(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel .tabs [data-act=help]').click()); await waitFor(async () => (await list()).length > 0, { label: 'the guides' }); };
+  const win = () => H(() => { const w = document.getElementById('esosave-host').shadowRoot.querySelector('[data-helpwin]'); return w && { topic: w.dataset.topic, title: w.querySelector('[data-helptitle]').textContent, steps: Array.from(w.querySelectorAll('[data-helpstep] h2')).map(h => h.textContent), tabs: Array.from(w.querySelectorAll('.ht [data-helpgo]')).map(b => b.dataset.helpgo) }; });
+  try {
+    // ---- a medic with none of the new features: the guides for what they have, and no more
+    await agency({ ...(row0.settings || {}), features: {} });
+    await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', partner: null });
+    await freshRun(); await signedIn('TEST, MEDIC');
+    await toHelp();
+    assert.equal((await tabs()).slice(-1)[0], 'help', 'the last tab');
+    assert.deepEqual(await list(), ['basics', 'waste', 'other']);
+    await H(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-help=other]').click());
+    await waitFor(async () => ((await win()) || {}).topic === 'other', { label: 'the guide opens' });
+    const other = await win();
+    assert.deepEqual(other.tabs, ['basics', 'waste', 'other'], 'the same guides across its top');
+    assert.ok(other.steps[0].startsWith('1') && /search bar/.test(other.steps[0]), other.steps[0]);
+    assert.ok(!other.steps.some(t => /Automatic CAD|Make a template/.test(t)), 'no step for a feature the person does not have');
+    await H(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-helpwin] [data-helpclose]').click());
+    assert.equal(await win(), null, 'Close');
+    // ---- the owner: every guide, Management and Billing among them
+    await T.control(OWNER);
+    await freshRun(); await signedIn(OWNER.userName);
+    await toHelp();
+    assert.deepEqual(await list(), GUIDES.map(g => g.k));
+    assert.deepEqual((await list()).slice(-2), ['mgmt', 'billing']);
+    await H(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-help=quick]').click());
+    await waitFor(async () => ((await win()) || {}).topic === 'quick', { label: 'the Quick PCR guide' });
+    const quick = GUIDES.find(g => g.k === 'quick');
+    assert.deepEqual((await win()).steps, quick.steps.map((st, n) => (n + 1) + st.t), 'every step, numbered');
+    // its pictures are the extension's own files, and they load
+    await H(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-helpwin] img').forEach(im => { im.loading = 'eager'; }));
+    await waitFor(() => H(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-helpwin] img')).every(im => im.complete && im.naturalWidth > 0)), { label: 'the pictures load', timeout: 20000 });
+    assert.equal(await H(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-helpwin] img').length), quick.steps.filter(st => st.img).length);
+    // the next guide from the foot of this one
+    await H(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-helpwin] .helpnav [data-helpgo]'); b[b.length - 1].click(); });
+    await waitFor(async () => ((await win()) || {}).topic === 'attach', { label: 'on to the next guide' });
+    await H(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-helpwin] [data-helpclose]').click());
+  } finally { await agency(row0.settings || {}); }
 });

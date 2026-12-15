@@ -975,7 +975,9 @@ picture with Vision and hands the text back through native messaging, with no ap
   to expand. It stays collapsed through amber (no signal, changes held) and only expands by itself
   when it turns red.
 - Tap the card or **Runs** to open the panel. It shows one thing at a time: **Current Runs**,
-  **Faxes Not Sent**, **Settings** or **Management**. Current Runs lists every run recorded on the
+  **Faxes Not Sent**, **Settings**, **Management**, **Billing** (for those who have it) or
+  **How to use** (guides with pictures for each thing the person has; the words are
+  `extension/help.js`, the pictures `extension/help/`). Current Runs lists every run recorded on the
   device, how many saves are held, and per run:
   - **Push into the open run** — first pick which pages to copy (Incident and Narrative are on by
     default; Toggle all for a full recovery). Turning on Patient or Signatures shows a warning:

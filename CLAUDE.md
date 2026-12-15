@@ -495,6 +495,24 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.6: "How to use", the last tab of the card** (the owner, 2026-12-15: guides with pictures,
+  so he does not have to write them or walk each person through). The tab lists the guides; one
+  opens full screen (the card is too narrow for a picture) with numbered steps, a picture under a
+  step, the other guides across the top and previous/next at the foot.
+  - *The words and pictures are data*: `extension/help.js` (`ESOSAVE_HELP`: topics `basics`,
+    `waste`, `quick`, `attach`, `ai`, `other`, `mgmt`, `billing`; each step `{t, d, img?, need?}`)
+    and `extension/help/*.jpg`. help.js is loaded as a content script before content.js; the
+    pictures are web-accessible. The code is `helpHas` / `helpTopics` / `helpUi` / `helpOpen` in
+    content.js. A picture that is missing is hidden and its words stay.
+  - *A guide, and a step in one, shows only to a person who has the thing* (`need`: `quickPcr`,
+    `ai`, `aiPaper`, `cadTimes`, `runTemplates`, `waste`, `list`, `mgmt` = a manager, `billing` =
+    has the Billing tab, `chrome`). The owner sees them all.
+  - *Keeping it true*: when a feature's buttons, wording or order change, change its step in
+    help.js and retake its picture. Every picture is of the stand-in ESO with made-up data (never
+    a real run, never a real patient): a throwaway script under `test/` that drives the stand-in
+    and screenshots it, as the tests do, then is deleted.
+  - Not seen on real ESO or the iPad yet. The billers get it with the next publish (the pictures
+    are about 1.5 MB more to download).
 - **0.20.5: the billers get ESO Save from the website, and it says when it is behind** (the owner,
   2026-12-15). He dropped the Chrome Web Store (a review on every update, private or not) and the
   zip-by-hand idea. How it goes now:

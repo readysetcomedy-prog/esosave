@@ -391,6 +391,16 @@
     .lbar .go.dirty { background: #f59e0b; border-color: #d97706; color: #111; box-shadow: 0 0 0 3px rgba(245,158,11,.35); }
     .lsugg { position: fixed; z-index: 2147483639; background: #fff; border: 1px solid #94a3b8; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.25); max-height: 320px; overflow: auto; font: 14px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
     .lsugg button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid #e2e8f0; background: #fff; color: #111; padding: 9px 12px; font: inherit; cursor: pointer; } .lsugg button:hover { background: #eff6ff; } .lsugg .none { padding: 9px 12px; color: #64748b; }
+    .helpwin { position: fixed; inset: 0; z-index: 2147483647; background: #f8fafc; color: #111; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; }
+    .helpwin .hh { background: #15803d; color: #fff; display: flex; align-items: center; gap: 12px; padding: 12px 16px; } .helpwin .hh h1 { font-size: 20px; margin: 0; flex: 1; font-weight: 800; }
+    .helpwin button { font: inherit; cursor: pointer; } .helpwin .hh button { border: 0; border-radius: 10px; padding: 10px 18px; font-weight: 700; background: #fff; color: #111; }
+    .helpwin .ht { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 16px; background: #fff; border-bottom: 1px solid #e2e8f0; } .helpwin .ht button { border: 1px solid #cbd5e1; background: #fff; border-radius: 999px; padding: 7px 14px; font-weight: 700; color: #1e293b; } .helpwin .ht button.on { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+    .helpwin .hb { flex: 1; overflow: auto; padding: 18px 16px 60px; } .helpwin .hcol { max-width: 900px; margin: 0 auto; } .helpwin .hsub { color: #475569; margin: 0 0 16px; }
+    .helpwin .hstep { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; } .helpwin .hstep h2 { font-size: 18px; margin: 0 0 6px; display: flex; align-items: center; gap: 10px; }
+    .helpwin .hstep .n { flex: none; width: 30px; height: 30px; border-radius: 50%; background: #15803d; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 800; }
+    .helpwin .hstep p { margin: 0; } .helpwin .hstep img { display: block; max-width: 100%; height: auto; margin-top: 12px; border: 1px solid #cbd5e1; border-radius: 10px; }
+    .helpnav { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; } .helpnav button { border: 1px solid #cbd5e1; background: #fff; border-radius: 10px; padding: 10px 16px; font-weight: 700; }
+    .helplist button { display: block; width: 100%; text-align: left; border: 1px solid #cbd5e1; background: #fff; border-radius: 10px; padding: 10px 12px; margin: 0 0 8px; cursor: pointer; font: inherit; color: #111; } .helplist button b { display: block; font-size: 15px; } .helplist button span { color: #475569; font-size: 13px; }
     .upd { position: fixed; z-index: 2147483640; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: #1e3a8a; color: #fff; border-radius: 12px; padding: 10px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.3); font: 14px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; max-width: min(92vw, 640px); }
     .upd button { font: inherit; font-weight: 700; border: 0; border-radius: 8px; padding: 7px 12px; cursor: pointer; background: #facc15; color: #111; white-space: nowrap; } .upd button.x { background: transparent; color: #fff; padding: 4px 8px; }
     .times { position: fixed; z-index: 2147483639; display: flex; gap: 4px; align-items: stretch; pointer-events: none; font: 12px/1.15 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; white-space: nowrap; overflow: hidden; }
@@ -705,8 +715,9 @@
     else if (off()) parts.push(`<div class="run" style="border-color:#f59e0b;background:#fffbeb"><b>ESO Save is off for you.</b> Nothing is recorded, held, filled or added until you untick "Don't use ESO Save" at the top of Settings.</div>`);
     const u = s.unsent, nUnsent = u ? u.items.length : 0;
     const tab = (v, label) => `<button class="a ${panelView === v ? '' : 'sec'}" data-act="${v}">${label}</button>`;
-    parts.push(`<div class="actions tabs">${tab('runs', `Current Runs${nRuns ? ` (${nRuns})` : ''}`)}${settings.unsentList !== false ? tab('unsent', `Faxes Not Sent${nUnsent ? ` (${nUnsent})` : ''}`) : ''}${tab('settings', 'Settings')}${tab('management', `Management${can('approveTemplates') && mgmt.pending && mgmt.pending.length ? ` (${mgmt.pending.length})` : ''}`)}${can('billing') ? tab('billing', 'Billing') : ''}</div>`);
+    parts.push(`<div class="actions tabs">${tab('runs', `Current Runs${nRuns ? ` (${nRuns})` : ''}`)}${settings.unsentList !== false ? tab('unsent', `Faxes Not Sent${nUnsent ? ` (${nUnsent})` : ''}`) : ''}${tab('settings', 'Settings')}${tab('management', `Management${can('approveTemplates') && mgmt.pending && mgmt.pending.length ? ` (${mgmt.pending.length})` : ''}`)}${can('billing') ? tab('billing', 'Billing') : ''}${tab('help', 'How to use')}</div>`);
     if (panelView === 'billing' && !can('billing')) panelView = 'runs';
+    if (panelView === 'help') parts.push(helpUi());
     if (panelView === 'management') parts.push(managementUi());
     if (panelView === 'billing') parts.push(billingUi());
     if (panelView === 'settings') {
@@ -1566,6 +1577,8 @@
     else if (act === 'runs') { panelView = 'runs'; renderPanel(); }
     else if (act === 'unsent') { panelView = 'unsent'; renderPanel(); if (!lastStatus || !lastStatus.unsent || Date.now() - lastStatus.unsent.at > 2 * 60 * 1000) toPage('action', { name: 'scanUnsent' }); }
     else if (act === 'settings') { panelView = 'settings'; renderPanel(); }
+    else if (act === 'help') { panelView = 'help'; renderPanel(); }
+    else if (act === 'helpopen') { helpOpen(el.dataset.help); }
     else if (act === 'billing') { if (can('billing')) { panelView = 'billing'; renderPanel(); } }
     else if (act === 'management') { panelView = 'management'; if (can('approveTemplates') || can('deleteTemplates')) mgmtLoad(); renderPanel(); }
     else if (act === 'toggle-log') { if (openLogs.has(id)) openLogs.delete(id); else openLogs.add(id); renderPanel(); }
@@ -1908,6 +1921,32 @@
   addEventListener('hashchange', () => setTimeout(renderTimes, 50));
   addEventListener('popstate', () => setTimeout(renderTimes, 50));
   setInterval(renderTimes, 700);
+  // ---- How to use (0.20.6; the owner, 2026-12-15): the last tab of the card lists guides; one opens over the page with its
+  // steps and pictures (the card is too narrow for a picture). The words and pictures are help.js and help/. A guide, and a
+  // step in one, shows only to a person who has the thing it is about; the owner sees them all.
+  const helpHas = (need) => !need || isAdmin() || ({ quickPcr: () => featureOn('quickPcr'), ai: () => featureOn('ai'), aiPaper: () => featureOn('aiPaper'), cadTimes: () => featureOn('cadTimes'), runTemplates: () => featureOn('runTemplates'),
+    waste: () => settings.wasteForm !== false, list: () => settings.listSearch !== false, mgmt: () => !!myManager(), billing: () => can('billing'), chrome: () => /Chrome\//.test(navigator.userAgent) }[need] || (() => true))();
+  const helpTopics = () => (typeof ESOSAVE_HELP !== 'undefined' ? ESOSAVE_HELP : []).filter(t => helpHas(t.need)).map(t => ({ ...t, steps: t.steps.filter(s => helpHas(s.need)) })).filter(t => t.steps.length);
+  let helpWin = null;
+  function helpUi() {
+    const ts = helpTopics();
+    return `<div class="helplist" data-helplist style="padding:4px 2px"><div class="muted" style="margin:0 0 8px">Pick one. It opens with the steps and pictures.</div>${ts.map(t => `<button type="button" data-act="helpopen" data-help="${esc(t.k)}"><b>${esc(t.title)}</b><span>${esc(t.sub || '')}</span></button>`).join('') || '<div class="muted">Nothing here yet.</div>'}</div>`;
+  }
+  function helpClose() { if (helpWin) { helpWin.remove(); helpWin = null; } }
+  function helpOpen(k) {
+    const ts = helpTopics(), i = Math.max(0, ts.findIndex(t => t.k === k)), t = ts[i]; if (!t || !shadow) return;
+    if (!helpWin) { helpWin = document.createElement('div'); helpWin.className = 'helpwin'; helpWin.dataset.helpwin = '1'; shadow.appendChild(helpWin); }
+    helpWin.dataset.topic = t.k;
+    helpWin.innerHTML = `<div class="hh"><h1>How to use ESO Save</h1><button type="button" data-helpclose>Close</button></div>
+      <div class="ht">${ts.map(x => `<button type="button" data-helpgo="${esc(x.k)}" class="${x.k === t.k ? 'on' : ''}">${esc(x.title)}</button>`).join('')}</div>
+      <div class="hb"><div class="hcol"><h1 style="font-size:24px;margin:0 0 4px" data-helptitle>${esc(t.title)}</h1><p class="hsub">${esc(t.sub || '')}</p>
+        ${t.steps.map((s, n) => `<div class="hstep" data-helpstep><h2><span class="n">${n + 1}</span>${esc(s.t)}</h2><p>${esc(s.d)}</p>${s.img ? `<img src="${api.runtime.getURL('help/' + s.img)}" alt="${esc(s.t)}" loading="lazy">` : ''}</div>`).join('')}
+        <div class="helpnav">${i > 0 ? `<button type="button" data-helpgo="${esc(ts[i - 1].k)}">‹ ${esc(ts[i - 1].title)}</button>` : '<span></span>'}${i < ts.length - 1 ? `<button type="button" data-helpgo="${esc(ts[i + 1].k)}">${esc(ts[i + 1].title)} ›</button>` : '<span></span>'}</div></div></div>`;
+    helpWin.querySelector('[data-helpclose]').addEventListener('click', helpClose);
+    helpWin.querySelectorAll('[data-helpgo]').forEach(b => b.addEventListener('click', () => helpOpen(b.dataset.helpgo)));
+    helpWin.querySelectorAll('img').forEach(im => im.addEventListener('error', () => { im.style.display = 'none'; })); /* a picture that is missing leaves its words */
+    helpWin.querySelector('.hb').scrollTop = 0;
+  }
   // ---- Updates for a copy installed from the agency's website (0.20.5; the owner, 2026-12-15: the billers get ESO Save from
   // the website's Extensions page, which writes the files into a folder on their computer; Chrome only). Two things:
   //  - the website's `extensions` row says which version is out: a copy behind it says so, with the way to the page;
