@@ -495,6 +495,17 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **The Chrome Web Store package** (2026-12-15). The owner is giving ESO Save to the billers through
+  a PRIVATE Chrome Web Store listing on his own personal developer account (sole owner, no
+  members, declared non-trader; billers are added as "trusted tester" email addresses, which only
+  lets them install). Google reviews the first submission and every update, private or not.
+  `node scripts/store.mjs` makes `store/eso-save-chrome-<version>.zip` (the Chrome build, manifest
+  at the top, without the `nativeMessaging` permission, which is the iPad app's) and removes the
+  zip before it. Make one only when he asks for a package for the store, not for every version:
+  each upload is a review. The store's copy has its own extension id, so it must not be installed
+  in a Chrome profile that also loads the unpacked one (two ESO Saves on one page). The disclosure
+  to Google: nothing that names a patient is stored outside the browser; chart content goes to
+  the AI function without identifiers; paperwork photos go to it as whole pages (read, not kept).
 - **0.20.4: the list's search box waits for Search when emptied, and is empty after a refresh** (the
   owner, 2026-12-15). ✕ (and deleting the text) only empties the box: Search is lit and nothing is
   asked until it is pressed, so another search can be typed without waiting for the list in
