@@ -520,8 +520,11 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   - *Tried here* (a real Chromium, a throwaway copy of the extension): with Developer mode on in
     the profile it restarts on the new files and reloads the tab in about 4 s. With Developer mode
     OFF, `chrome.runtime.reload()` leaves the extension disabled: Chrome's rule for a folder-loaded
-    extension, and the same thing that happens to it if a person turns Developer mode off. NOT
-    tried: the website writing the files (Chrome's folder picker cannot be driven from a test).
+    extension, and the same thing that happens to it if a person turns Developer mode off. The
+    website's install logic was run in a real Chromium against a stand-in folder (all 14 files
+    written byte for byte, manifest last, the folder remembered, a wrong or non-empty folder and
+    an address that is not ours refused). NOT tried: Chrome's real folder window and its "edit
+    files" question on a real computer (they cannot be driven from a test).
 - **0.20.4: the list's search box waits for Search when emptied, and is empty after a refresh** (the
   owner, 2026-12-15). ✕ (and deleting the text) only empties the box: Search is lit and nothing is
   asked until it is pressed, so another search can be typed without waiting for the list in
