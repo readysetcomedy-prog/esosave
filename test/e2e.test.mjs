@@ -5370,8 +5370,12 @@ test('the records list has ESO Save\'s own search bar: it is the list\'s filter 
   // typed in the box is not kept (0.20.4: the filters are, the box is not)
   await type('LB-NOPE');
   await waitFor(async () => (await rows()).join() === '' && !!filt(await last(), 'PCRSEARCHINCIDENTNUMBER'), { label: 'a number with the box ticked' });
+  // (this ESO asks for its list the instant the page starts, sooner than the real one ever does: where ESO Save is put in a moment
+  // later (Safari) that question goes as ESO made it, and the bar, seeing ESO's list up and no question seen, has it asked again: 0.20.10)
+  await app(() => { localStorage.setItem('mockListFast', '1'); });
   await T.page.reload(); await waitFor(ready, { label: 'the page again' });
   await waitFor(async () => (await has('[data-listbar2] [data-lbox=locked]')) && (await rows()).join() === 'LB-LOCK-03', { label: 'after a refresh: still locked runs only', timeout: 20000 });
+  await app(() => { localStorage.removeItem('mockListFast'); });
   assert.equal(await lb((r) => r.querySelector('[data-listbar] [data-ltext]').value), '', 'the box is empty after a refresh'); assert.ok(!filt(await last(), 'PCRSEARCHINCIDENTNUMBER'), 'and the number is not asked for');
   assert.ok(await lb((r) => r.querySelector('[data-listbar2] [data-lbox=locked]').checked && r.querySelector('[data-listbar2] [data-lreset]').classList.contains('on')), 'the box is ticked and Refresh Filters is lit: a filter is on');
   await box('draft'); await search();
@@ -5491,7 +5495,7 @@ test('the records list has ESO Save\'s own search bar: it is the list\'s filter 
   await waitFor(async () => (await rows()).join() === 'LB-NOW-05' && !(await has('[data-listbar]')), { label: 'no bar, ESO\'s own list' });
   await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: agency.settings }) });
   await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: 'TEST, MEDIC', person_id: 'person-1', settings: {} }) });
-  await app(() => { try { localStorage.removeItem('esosave.listPref'); localStorage.removeItem('mockListOk'); sessionStorage.removeItem('esosave.listText'); sessionStorage.removeItem('esosave.listTpl'); } catch (e) { /* gone */ } location.hash = ''; });
+  await app(() => { try { localStorage.removeItem('esosave.listPref'); localStorage.removeItem('mockListOk'); localStorage.removeItem('mockListFast'); sessionStorage.removeItem('esosave.listText'); sessionStorage.removeItem('esosave.listTpl'); } catch (e) { /* gone */ } location.hash = ''; });
 });
 
 test('a copy installed from the website says when a newer version is out, with the way to the page; hidden with its X', async () => {

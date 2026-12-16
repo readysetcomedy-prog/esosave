@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.20.9';
+  const VERSION = '0.20.10';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -2501,6 +2501,10 @@
         else if (a.name === 'attachUpload') { uploadScan(a); }
         else if (a.name === 'cadInUse') { cadInUse(a); }
         else if (a.name === 'listGo') { listGo(a).catch(() => {}); }
+        // (0.20.10) the bar is up, it has filters, and ESO's list is on screen: if this page side has not seen ESO ask for its
+        // list at all, ESO asked before it was in (Safari: the page side is put in a moment after the page starts; in Chrome it
+        // is there first), and the list on screen is ESO's own while the bar says otherwise. Asked again, without a reload.
+        else if (a.name === 'listLate') { if (!(S.listN || 0) && listWant()) { listNote('ESO had asked before ESO Save was in: asked again'); listGo({ auto: true }).catch(() => {}); } }
         else if (a.name === 'runModels') { runModels(a); }
         else if (a.name === 'knownModels') { knownModels(a); }
         else if (a.name === 'attachRemove') { removeAttachments(a).catch(e => post('event', { name: 'attachRemoved', id: a.id, ok: false, error: String(e && e.message || e), gone: [] })); }

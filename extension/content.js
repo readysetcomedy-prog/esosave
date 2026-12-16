@@ -1989,6 +1989,7 @@
   const LIST_BY = [['incident', 'Incident #', 'Incident number'], ['provider', 'Provider', 'Type a name'], ['last', 'Last Name', 'Patient last name'], ['dob', 'DOB', '']];
   // `listText`: what is searched for, as it was last sent ({ by, text, id }); `listStage`: the dates and boxes as they stand on the
   // bar, not sent yet (null: the same as what is in force); `listBy`: the button chosen, not sent yet; `listProv`: the person picked
+  let listLate = false, listLateTick = 0;
   let listA = null, listB = null, listS = null, listKey = '', listText = null, listStage = null, listBy = null, listProv = null, listMore = false, listLay = null, listLayAt = 0, listSent = null, listPending = null, listWho = null, listGone = 0;
   const onListPage = () => /^#\/search/i.test(location.hash || '');
   const listPref = () => (settings.listPref && typeof settings.listPref === 'object' ? settings.listPref : {});
@@ -2098,6 +2099,8 @@
     listGone = 0;
     // a preference that came from the table after ESO had already asked for its list (another device's, another login's): asked again with it
     if (listSent !== null && listSent !== listSig()) { listStage = null; listStore(); listKey = ''; toPage('action', { name: 'listGo', auto: true }); } /* `auto`: ESO is asked again if that can be done without loading the page again; never a reload */
+    // (0.20.10) once a page: with filters kept and ESO's list on screen, the page side is asked whether it saw ESO ask for it (see `listLate` there)
+    if (!listLate && lastStatus && listSigOf(listPref()) !== listSigOf({}) && (document.querySelector('grid-row') || (listLateTick++ % 3 === 0 && listLateTick < 40 && /records? found from/i.test(document.body.textContent || '')))) { listLate = true; listStore(); toPage('action', { name: 'listLate' }); }
     if (listSent === null) listStore();
     const p = listStageNow(), t = listTextGet(), by = listByNow(), bad = (lastStatus && lastStatus.listBad) || null;
     // where the search itself goes: ESO's dark top row; where that is too tight (a narrow screen, a long name in it) and ESO's second row has more room, there

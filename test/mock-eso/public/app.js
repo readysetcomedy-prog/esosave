@@ -761,7 +761,10 @@
     addEventListener('hashchange', () => { if (app.list.quiet) { app.list.quiet = false; return; } if (mode() !== 'dead' && mode() !== 'state' && LP.style.display !== 'none' && /^#\/search/.test(location.hash)) app.listSearch(); });
     LP.querySelector('#filtersbtn').addEventListener('click', () => { const P = LP.querySelector('incident-search-filters'); P.innerHTML = '<shelf-panel class="shelf-panel"><header><h1>Filters</h1><button class="btn green-btn workflow-btn">OK</button></header></shelf-panel>'; P.style.display = 'block'; app.list.opened++;
       P.querySelector('button').addEventListener('click', () => { P.style.display = 'none'; P.innerHTML = ''; }); });
-    if (/^#\/search/.test(location.hash)) app.openList(); }
+    /* Real ESO loads its whole app before it asks for its list (seconds); this page would ask the instant its script runs, before an
+       extension put in by a script tag (the Safari way) can be there. So it waits a moment, as the real one does and far less.
+       `localStorage.mockListFast` asks at once: the worst case, for the test of the bar noticing that ESO asked before it was in. */
+    if (/^#\/search/.test(location.hash)) { let fast = ''; try { fast = localStorage.getItem('mockListFast') || ''; } catch (e) { /* none */ } if (fast) app.openList(); else setTimeout(() => app.openList(), 300); } }
   function render() {
     const el = document.getElementById('status');
     if (el) el.textContent = `record ${app.recordId}\nresponses ${app.responses.length} errors ${app.errors.length}\nkeyMap ${JSON.stringify(app.keyMap)}`;

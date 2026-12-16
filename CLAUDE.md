@@ -495,6 +495,18 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.10: the list bar notices when ESO asked for its list before ESO Save was in** (found by the
+  whole run of 2026-12-16: the list test had never passed on the Safari path). Where the page side
+  is put in by a script tag (Safari; `dist/test-inline`), it is there a moment after the page
+  starts. An ESO that asks for its list sooner than that is answered as ESO asked, and after a
+  refresh the bar showed the kept filters over ESO's own list. Now, once a page, when the bar is
+  up with filters kept and ESO's list is on screen, content.js sends `listLate`; the page side,
+  if it has seen no list question at all (`S.listN`), has ESO asked again (`listGo` `auto`: no
+  reload). Whether real ESO on an iPad ever asks that soon is NOT known (its app takes seconds to
+  load, the script tag milliseconds): this is a net under it. The stand-in now waits 300 ms
+  before its first list question, as a real app would and far less, and asks at once only with
+  `localStorage.mockListFast` (the test of this). Without that wait the stand-in's "list that only
+  a reload reaches" could never pass on the Safari path.
 - **0.20.9: How to use gets a Vitals guide and the monitor-strip tip** (the owner, 2026-12-16). help.js
   only: a guide `vitals` (after Quick PCR, for those with the Quick PCR) on the three things in
   the Quick PCR's feed that get mixed up: the red "missing" buttons on a vital (tap, pad, Done),
