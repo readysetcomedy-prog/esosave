@@ -5556,12 +5556,80 @@ test('How to use: the last tab of the card lists a guide for each thing the pers
     const quick = GUIDES.find(g => g.k === 'quick');
     assert.deepEqual((await win()).steps, quick.steps.map((st, n) => (n + 1) + st.t), 'every step, numbered');
     // its pictures are the extension's own files, and they load
-    await H(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-helpwin] img').forEach(im => { im.loading = 'eager'; }));
-    await waitFor(() => H(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-helpwin] img')).every(im => im.complete && im.naturalWidth > 0)), { label: 'the pictures load', timeout: 20000 });
-    assert.equal(await H(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-helpwin] img').length), quick.steps.filter(st => st.img).length);
+    // (drawn on canvases from the extension's own files, never <img>: ESO's page decides what an image may load, and Safari's does not let them through)
+    await waitFor(() => H(() => { const c = Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-helpwin] canvas[data-helpimg]')); return c.length > 0 && c.every(x => x.width > 200 && x.height > 100 && x.style.display !== 'none'); }), { label: 'the pictures are drawn', timeout: 20000 });
+    assert.equal(await H(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-helpwin] canvas[data-helpimg]').length), quick.steps.filter(st => st.img).length);
+    assert.equal(await H(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-helpwin] img').length), 0, 'no <img> in a guide');
     // the next guide from the foot of this one
     await H(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-helpwin] .helpnav [data-helpgo]'); b[b.length - 1].click(); });
     await waitFor(async () => ((await win()) || {}).topic === GUIDES[GUIDES.indexOf(quick) + 1].k, { label: 'on to the next guide' });
     await H(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-helpwin] [data-helpclose]').click());
   } finally { await agency(row0.settings || {}); }
+});
+
+test('Quick PCR on an iPad carrying the ESO Save app: Attach opens the app\'s scanner, not the tablet\'s camera; the scanned pages come back into the Quick PCR by themselves, once; a long strip is told first; a scan can be cancelled', async () => {
+  await fetch(T.base + '/__native_reset', { method: 'POST' });
+  await fetch(T.base + '/__db_tpl_reset', { method: 'POST' });
+  await featuresOn();
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', scanner: true, ocrText: null, failAttachments: 0 });
+  try {
+    const id = await freshRun(); // the page starts with the app answering: it has a scanner
+    await featuresReached();
+    const inc = (await T.record(id)).incidentNumber;
+    await app(() => window.app.openTab('Incident'));
+    await waitFor(async () => !!(await T.storage()).catalog, { label: 'catalog' });
+    const sh = (fn, arg) => shEval(fn, arg);
+    const twClick = (sel) => sh((s) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + s); if (!el) throw new Error('no ' + s); el.click(); }, sel);
+    const docs = async () => ((await T.storage()).qpcrAtt || {})[id] || [];
+    const native = () => fetch(T.base + '/__native_dump').then(r => r.json());
+    const seed = (scans) => fetch(T.base + '/__native_seed', { method: 'POST', body: JSON.stringify({ scans }) });
+    const page = () => T.page.evaluate(() => { const c = document.createElement('canvas'); c.width = 850; c.height = 1100; const g = c.getContext('2d'); g.fillStyle = '#fafafa'; g.fillRect(0, 0, 850, 1100); g.fillStyle = '#222'; for (let i = 0; i < 14; i++) g.fillRect(120, 160 + i * 50, 520, 8); return c.toDataURL('image/jpeg', 0.9).split(',')[1]; });
+    const asked = (u) => Object.fromEntries(new URL(u.replace('esosave://scan', 'https://x/scan')).searchParams);
+    await openRunCard(id); await runClick(id, 'quick');
+    await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' });
+    await twClick('.qhead [data-qact=att]');
+    await waitFor(() => twHas('[data-atttypes]'), { label: 'Attach' });
+    assert.equal(await tw('[data-attfrom=camera]'), '📷 Scan it');
+    assert.match(await tw('.body'), /the ESO Save scanner opens: it finds the page, takes it by itself and straightens it/);
+    // ---- a facesheet: the app's scanner is opened for one page of this run; no camera of the tablet's, no file picker
+    await twClick('[data-atttype="Facesheet"]');
+    await waitFor(async () => (await native()).opened.length === 1, { label: 'the app, opened' });
+    { const q = asked((await native()).opened[0]); assert.deepEqual([q.type, q.record, q.incident, q.pages], ['Facesheet', id, inc, '1']); assert.match(q.back, /\/ehr\//); }
+    assert.ok(!(await sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('input[data-attinput]'))), 'the tablet\'s own camera is not opened');
+    await waitFor(() => twHas('[data-scanwait]'), { label: 'said: scanning in the app' });
+    assert.match(await tw('[data-scanwait]'), /^Facesheet: scanning in the ESO Save app\. When you are back here the pages attach themselves\./);
+    assert.equal((await docs()).length, 0);
+    // the app scanned it and Safari is back: the page is a document of the Quick PCR, taken from the app once
+    await seed([{ id: 'scan-1', type: 'Facesheet', record: id, incident: inc, at: Date.now(), pages: [await page()] }]);
+    await waitFor(async () => (await docs()).length === 1 && (await twHas('[data-attdoc]')) && !(await twHas('[data-scanwait]')), { label: 'attached by itself', timeout: 20000 });
+    { const d = (await docs())[0]; assert.deepEqual([d.type, d.n, !!d.sent], ['Facesheet', 1, false]);
+      const pages = (await T.storage())[`qpcrAttP:${id}:${d.id}`]; assert.ok(pages.length === 1 && /^data:image\/jpeg;base64,/.test(pages[0]), 'kept as a JPEG, like a photographed page'); }
+    assert.deepEqual((await native()).consumed, ['scan-1'], 'taken from the app once');
+    assert.equal((await native()).scans.length, 0);
+    assert.ok(!(await T.storage()).pendingScan, 'nothing is waited for any more');
+    assert.match(await tw('[data-attdoc] [data-attstate]'), /1 page · goes with Send to ESO/);
+    // ---- a med list: up to twelve pages in one scan; two come back as one document
+    await twClick('[data-atttype="Med List"]');
+    await waitFor(async () => (await native()).opened.length === 2, { label: 'the scanner again' });
+    assert.equal(asked((await native()).opened[1]).pages, '12');
+    await seed([{ id: 'scan-2', type: 'Med List', record: id, incident: inc, at: Date.now(), pages: [await page(), await page()] }]);
+    await waitFor(async () => { const d = (await docs()).find(x => x.type === 'Med List'); return !!d && d.n === 2; }, { label: 'two pages, one document', timeout: 20000 });
+    // a scan of another run is not this tab's to take
+    await seed([{ id: 'scan-else', type: 'Other', record: 'another-run', incident: 'X', at: Date.now(), pages: [await page()] }]);
+    // ---- a monitor's printout: how to scan a long strip is said first; OK opens the scanner for up to eight pages
+    await twClick('[data-atttype="Monitor Printout"]');
+    await waitFor(() => twHas('[data-atttip] [data-att=tipok]'), { label: 'the tip, first' });
+    assert.match(await tw('[data-atttip]'), /fold the strip into sections and scan each section as its own page for best results\. The scanner keeps taking pages until you press Save\.OK, open the scanner$/);
+    assert.equal((await native()).opened.length, 2, 'not opened until OK');
+    await twClick('[data-att=tipok]');
+    await waitFor(async () => (await native()).opened.length === 3, { label: 'OK: the scanner' });
+    assert.deepEqual([asked((await native()).opened[2]).type, asked((await native()).opened[2]).pages], ['Monitor Printout', '8']);
+    // ---- back without scanning: Cancel the scan, and nothing is waited for
+    await waitFor(() => twHas('[data-scanwait] [data-att=scancancel]'), { label: 'waiting' });
+    await twClick('[data-att=scancancel]');
+    await waitFor(async () => !(await twHas('[data-scanwait]')) && !(await T.storage()).pendingScan, { label: 'cancelled' });
+    await sleep(3500);
+    assert.equal((await docs()).length, 2, 'nothing more attached');
+    assert.deepEqual((await native()).consumed, ['scan-1', 'scan-2'], 'the other run\'s scan is still in the app');
+  } finally { await T.control({ scanner: false }); await fetch(T.base + '/__native_reset', { method: 'POST' }); }
 });

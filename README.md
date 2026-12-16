@@ -482,8 +482,9 @@ to bad signal or a hung page.
   the Patient page's own saves. The insurance, the insured and the Billing page are the billing
   office's and are never touched. A masked SSN and anything not on ESO's lists is left blank
   and named. On a desktop the facesheet is attached and named but not read (no text recognition
-  there). The app's own scanner screen is no longer opened by anything; the app is still what
-  carries the extension and the text reader.
+  there). On an iPad carrying the app, Attach in the Quick PCR opens the app's own scanner
+  (it finds the page, takes it by itself and straightens it); back in Safari the pages attach
+  themselves in the Quick PCR.
 - **New features are off for the crews until the owner turns them on.** Under Management, **New
   features** has a switch for Quick PCR and one for Make a Template. Off (as they start), a
   feature is there only for the agency's owner and for a manager given "Try new features", so it
@@ -961,8 +962,9 @@ Notes:
   script from its bundle instead (tested).
 - Use the Safari app itself, not a home-screen shortcut: extensions do not run in home-screen web apps.
 
-The app also carries a document scanner (VisionKit) from before the camera moved into the Quick
-PCR (0.15.68); nothing opens it any more. What the extension still asks of the app's side is the
+The app carries a document scanner (VisionKit). The Quick PCR's Attach opens it (`esosave://scan`),
+and the extension takes the scanned pages from the app when Safari is back (0.20.11; from 0.15.68
+to 0.20.10 nothing opened it, by mistake). The extension also asks the app's side for the
 text reader: the extension's native handler (`SafariWebExtensionHandler.swift`) reads a facesheet
 picture with Vision and hands the text back through native messaging, with no app on screen.
 

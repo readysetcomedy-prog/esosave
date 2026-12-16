@@ -398,7 +398,7 @@
     .helpwin .hb { flex: 1; overflow: auto; padding: 18px 16px 60px; } .helpwin .hcol { max-width: 900px; margin: 0 auto; } .helpwin .hsub { color: #475569; margin: 0 0 16px; }
     .helpwin .hstep { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; } .helpwin .hstep h2 { font-size: 18px; margin: 0 0 6px; display: flex; align-items: center; gap: 10px; }
     .helpwin .hstep .n { flex: none; width: 30px; height: 30px; border-radius: 50%; background: #15803d; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 800; }
-    .helpwin .hstep p { margin: 0; } .helpwin .hstep img { display: block; max-width: 100%; height: auto; margin-top: 12px; border: 1px solid #cbd5e1; border-radius: 10px; }
+    .helpwin .hstep p { margin: 0; } .helpwin .hstep canvas { display: block; max-width: 100%; height: auto; margin-top: 12px; border: 1px solid #cbd5e1; border-radius: 10px; }
     .helpnav { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; } .helpnav button { border: 1px solid #cbd5e1; background: #fff; border-radius: 10px; padding: 10px 16px; font-weight: 700; }
     .helplist button { display: block; width: 100%; text-align: left; border: 1px solid #cbd5e1; background: #fff; border-radius: 10px; padding: 10px 12px; margin: 0 0 8px; cursor: pointer; font: inherit; color: #111; } .helplist button b { display: block; font-size: 15px; } .helplist button span { color: #475569; font-size: 13px; }
     .upd { position: fixed; z-index: 2147483640; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: #1e3a8a; color: #fff; border-radius: 12px; padding: 10px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.3); font: 14px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; max-width: min(92vw, 640px); }
@@ -1932,6 +1932,23 @@
     const ts = helpTopics();
     return `<div class="helplist" data-helplist style="padding:4px 2px"><div class="muted" style="margin:0 0 8px">Pick one. It opens with the steps and pictures.</div>${ts.map(t => `<button type="button" data-act="helpopen" data-help="${esc(t.k)}"><b>${esc(t.title)}</b><span>${esc(t.sub || '')}</span></button>`).join('') || '<div class="muted">Nothing here yet.</div>'}</div>`;
   }
+  // a guide's picture: its bytes come from the background and are drawn on a canvas, never an <img> (ESO's page decides what an
+  // image may load, and in Safari the extension's own files are not let through: the pictures were blank on the iPad, 0.20.11)
+  const helpPics = new Map();
+  async function helpDraw(cv) {
+    const file = cv.dataset.helpimg;
+    try {
+      let bmp = helpPics.get(file);
+      if (!bmp) {
+        const data = await new Promise(res => { try { api.runtime.sendMessage({ type: 'helpImg', file }, (r) => { void api.runtime.lastError; res(r && r.data); }); } catch (e) { res(null); } });
+        if (!data) return;
+        const bin = atob(data), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+        bmp = await createImageBitmap(new Blob([u], { type: 'image/jpeg' })); helpPics.set(file, bmp);
+      }
+      if (!cv.isConnected) return;
+      cv.width = bmp.width; cv.height = bmp.height; cv.getContext('2d').drawImage(bmp, 0, 0); cv.style.display = '';
+    } catch (e) { /* its words stay */ }
+  }
   function helpClose() { if (helpWin) { helpWin.remove(); helpWin = null; } }
   function helpOpen(k) {
     const ts = helpTopics(), i = Math.max(0, ts.findIndex(t => t.k === k)), t = ts[i]; if (!t || !shadow) return;
@@ -1940,11 +1957,11 @@
     helpWin.innerHTML = `<div class="hh"><h1>How to use ESO Save</h1><button type="button" data-helpclose>Close</button></div>
       <div class="ht">${ts.map(x => `<button type="button" data-helpgo="${esc(x.k)}" class="${x.k === t.k ? 'on' : ''}">${esc(x.title)}</button>`).join('')}</div>
       <div class="hb"><div class="hcol"><h1 style="font-size:24px;margin:0 0 4px" data-helptitle>${esc(t.title)}</h1><p class="hsub">${esc(t.sub || '')}</p>
-        ${t.steps.map((s, n) => `<div class="hstep" data-helpstep><h2><span class="n">${n + 1}</span>${esc(s.t)}</h2><p>${esc(s.d)}</p>${s.img ? `<img src="${api.runtime.getURL('help/' + s.img)}" alt="${esc(s.t)}" loading="lazy">` : ''}</div>`).join('')}
+        ${t.steps.map((s, n) => `<div class="hstep" data-helpstep><h2><span class="n">${n + 1}</span>${esc(s.t)}</h2><p>${esc(s.d)}</p>${s.img ? `<canvas data-helpimg="${esc(s.img)}" role="img" aria-label="${esc(s.t)}" width="2" height="2" style="display:none"></canvas>` : ''}</div>`).join('')}
         <div class="helpnav">${i > 0 ? `<button type="button" data-helpgo="${esc(ts[i - 1].k)}">‹ ${esc(ts[i - 1].title)}</button>` : '<span></span>'}${i < ts.length - 1 ? `<button type="button" data-helpgo="${esc(ts[i + 1].k)}">${esc(ts[i + 1].title)} ›</button>` : '<span></span>'}</div></div></div>`;
     helpWin.querySelector('[data-helpclose]').addEventListener('click', helpClose);
     helpWin.querySelectorAll('[data-helpgo]').forEach(b => b.addEventListener('click', () => helpOpen(b.dataset.helpgo)));
-    helpWin.querySelectorAll('img').forEach(im => im.addEventListener('error', () => { im.style.display = 'none'; })); /* a picture that is missing leaves its words */
+    helpWin.querySelectorAll('canvas[data-helpimg]').forEach(cv => helpDraw(cv)); /* a picture that is missing leaves its words */
     helpWin.querySelector('.hb').scrollTop = 0;
   }
   // ---- Updates for a copy installed from the agency's website (0.20.5; the owner, 2026-12-15: the billers get ESO Save from
@@ -3626,6 +3643,7 @@
   const docLabel = (run, type) => `${(run && run.incidentNumber) || 'run'}:${type}`;
   const NATIVE_APP = 'com.ruralmedems.esosave';
   let nativeOcr = false; // the ESO Save app's text reader answers (an iPad carrying the app): a facesheet can be read
+  let nativeScanner = false, pendingScan = null, scanPoll = null, pollingScans = false; // the app's document scanner, and a scan that left for it (see `scanStart`)
   async function nativeCall(msg) {
     try {
       if (!ON_ESO) { const r = await fetch(location.origin + '/__native', { method: 'POST', body: JSON.stringify(msg) }); return r.ok ? r.json() : null; }
@@ -3635,6 +3653,7 @@
   async function probeNative() {
     const r = await nativeCall({ type: 'ping' });
     nativeOcr = !!(r && r.native);
+    nativeScanner = !!(r && r.native && r.scanner);
   }
   probeNative();
   const askChoice = (title, text, buttons) => new Promise(res => askBox(title, text, buttons, res));
@@ -3748,7 +3767,7 @@
   }
   // where the paperwork comes from: the camera (a photo is straightened and shown before it is kept) or a file (pictures and
   // PDFs, kept as they are). A computer has no camera sheet, so it starts on the file.
-  const attFrom = () => ed.quick.attFrom || (navigator.maxTouchPoints > 0 ? 'camera' : 'file');
+  const attFrom = () => ed.quick.attFrom || (nativeScanner || navigator.maxTouchPoints > 0 ? 'camera' : 'file');
   const PDF_MAX = 20 * 1024 * 1024;
   // ---- speaking instead of typing (the owner's design, 2026-12-06): a microphone on every box the AI narrative is written
   // from. The browser's own speech recognition does the listening (on an iPad the same dictation its keyboard's microphone key
@@ -3820,6 +3839,7 @@
   const camNativeNow = () => camFake === 'native' ? true : camFake ? false : camNative();
   // a long strip photographed whole is too small to read: said when Monitor Printout is picked (the owner, 2026-12-10)
   const STRIP_TIP = 'For long strips, fold the strip into sections and take a separate picture of each section for best results.';
+  const STRIP_TIP_SCAN = 'For long strips, fold the strip into sections and scan each section as its own page for best results. The scanner keeps taking pages until you press Save.';
   async function camHas() { if (camFake && camFake !== 'native') return true; try { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && (await navigator.mediaDevices.enumerateDevices()).some(d => d.kind === 'videoinput'); } catch (e) { return false; } }
   function camStop() { clearInterval(camWatch); camWatch = null; if (camStream) { try { camStream.getTracks().forEach(t => t.stop()); } catch (e) { /* gone already */ } camStream = null; } }
   async function camOpen() {
@@ -3847,6 +3867,7 @@
   }
   function attCapture(type, docId, replace, noCam) {
     const qk = ed.quick, file = attFrom() === 'file', single = (DOC_TYPES.find(t => t[0] === type) || [])[1];
+    if (!file && !noCam && nativeScanner) { scanStart(type, docId, replace); return; } /* an iPad carrying the ESO Save app: its scanner, not the tablet's plain camera */
     // not a phone or a tablet: the picture is taken from the webcam where there is one (asked without waiting on a tablet, whose
     // own camera opens only straight from the tap)
     if (!file && !noCam && !camNativeNow()) { camHas().then(has => { if (!ed || ed.quick !== qk) return; if (has) attWebcam(type, docId, replace); else attCapture(type, docId, replace, true); }); return; }
@@ -3867,8 +3888,8 @@
     inp.click();
   }
   // pages onto a document of this run: the one they add to, or a new one (the one it replaces, where it was still waiting, goes)
-  async function attPut(type, docId, replace, urls, more) {
-    const qk = ed.quick;
+  async function attPut(type, docId, replace, urls, more, rid) {
+    const qk = { recordId: rid || ed.quick.recordId };
     await attLoad();
     const list = attIndex[qk.recordId] = attIndex[qk.recordId] || [];
     let doc = docId ? list.find(d => d.id === docId && !d.sent && !d.queued && !d.pdf) : null, pages = [];
@@ -3920,6 +3941,59 @@
     if (said.length) alert(`ESO Save: left out:\n${said.map(x => '• ' + x).join('\n')}`);
     if (featureOn('aiPaper')) { for (const d of kept) aiReadDoc(d); } else if (type === 'Facesheet' && urls.length) attReadFacesheet(urls[0]);
   }
+  // ---- the ESO Save app's scanner, opened from the Quick PCR (0.20.11; the owner, 2026-12-16: the scanning camera was to MOVE
+  // here from ESO's Attachments dialog, so the crew does not leave the Quick PCR for ESO's dialog. 0.15.68 replaced it with the
+  // tablet's plain camera instead, which was never asked for). On an iPad carrying the app the type bubble's tap opens the app's
+  // document scanner (VisionKit: it finds the page, takes it by itself, straightens it, right side up, page after page);
+  // "◀ Safari" comes back to this very tab, and the pages are taken from the app (listed, claimed, consumed: a claim is a lease,
+  // so a scan is never lost and never attached twice) and become a document of the Quick PCR exactly as a kept photograph does.
+  // Where there is no app (a computer, a phone) the camera is as it was.
+  async function scanStart(type, docId, replace) {
+    const qk = ed.quick, run = currentRun(), single = (DOC_TYPES.find(t => t[0] === type) || [])[1];
+    const had = docId ? ((attOf(qk.recordId).find(d => d.id === docId) || {}).n || 0) : 0;
+    const pages = single ? 1 : Math.max(1, Math.min(type === 'Monitor Printout' ? MONITOR_PICS : DOC_PAGES, DOC_PAGES - had));
+    pendingScan = { recordId: qk.recordId, type, docId: docId || null, replace: !!replace, at: Date.now(), quick: true };
+    await sset({ pendingScan });
+    qk.attAsk = null; qk.attTip = false; qk.attMore = null; qk.attView = true; renderEditor();
+    const url = `esosave://scan?type=${encodeURIComponent(type)}&record=${encodeURIComponent(qk.recordId)}&incident=${encodeURIComponent((run && run.incidentNumber) || qk.incident || '')}&pages=${pages}&back=${encodeURIComponent(location.href)}`;
+    if (ON_ESO) location.href = url; else nativeCall({ type: 'open', url });
+    scanWatch();
+  }
+  function scanWatch() { if (scanPoll) return; scanPoll = setInterval(scanPollNow, 1500); scanPollNow(); }
+  function scanDrop() { pendingScan = null; sset({ pendingScan: null }); if (scanPoll) { clearInterval(scanPoll); scanPoll = null; } if (ed && ed.quick && tplWin) renderEditor(); }
+  async function scanPollNow() {
+    if (pollingScans) return;
+    if (!pendingScan) { if (scanPoll) { clearInterval(scanPoll); scanPoll = null; } return; }
+    if (Date.now() - pendingScan.at > 30 * 60 * 1000) { scanDrop(); return; }
+    if (document.visibilityState === 'hidden') return; /* the app is in front: nothing to take until Safari is back */
+    pollingScans = true;
+    try {
+      const r = await nativeCall({ type: 'scans' }), listed = r && Array.isArray(r.scans) ? r.scans : [];
+      for (const item of listed) {
+        const p = pendingScan; if (!item || !item.id || !p) continue;
+        if (item.record && item.record !== p.recordId) continue; /* another run's scan: left for the tab that has that run */
+        // the pages go to that run's Quick PCR: open already (the tab the scan left from), or opened now (a tab that was loaded again)
+        if (!(ed && ed.quick && ed.quick.recordId === p.recordId)) { const run = currentRun(); if (ed || !run || run.recordId !== p.recordId || run.locked || !catalog) continue; await openQuick(); if (!(ed && ed.quick && ed.quick.recordId === p.recordId)) continue; }
+        const qk = ed.quick, c = await nativeCall({ type: 'claim', id: item.id }), sc = c && c.scan; if (!sc) continue;
+        const got = (Array.isArray(sc.pages) ? sc.pages : []).filter(x => typeof x === 'string' && x.length > 100);
+        if (!got.length) { nativeCall({ type: 'consume', id: sc.id }); continue; }
+        const urls = []; let first = null;
+        for (const g of got) { const raw = g.startsWith('data:') ? g : 'data:image/jpeg;base64,' + g;
+          try { const bin = atob(raw.slice(raw.indexOf(',') + 1)), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+            const cv = await photoCanvas(new Blob([u], { type: 'image/jpeg' })); if (!first) first = cv; urls.push(fitCanvas(cv, 2000).toDataURL('image/jpeg', 0.85)); }
+          catch (e) { urls.push(raw); } } /* a page that will not draw here is kept as the app gave it */
+        const doc = await attPut(p.type, p.docId, p.replace, urls, null, p.recordId);
+        if (first && !attThumbs.has(doc.id)) attThumbs.set(doc.id, thumbOf(first));
+        await nativeCall({ type: 'consume', id: sc.id });
+        pendingScan = null; await sset({ pendingScan: null });
+        if (ed && ed.quick === qk) { qk.attView = true; qk.shot = null; qk.cam = null; qk.attMore = null; renderEditor(); if (featureOn('aiPaper')) aiReadDoc(doc); else if (p.type === 'Facesheet') attReadFacesheet(urls[0]); }
+        break;
+      }
+    } catch (e) { /* tried again on the next turn: a claim runs out and the scan is listed again */ } finally { pollingScans = false; }
+    if (!pendingScan && scanPoll) { clearInterval(scanPoll); scanPoll = null; }
+  }
+  for (const ev of ['visibilitychange', 'focus', 'pageshow']) addEventListener(ev, () => { if (pendingScan && document.visibilityState !== 'hidden') scanPollNow(); });
+  (async () => { const st = await sget('pendingScan'); if (!st.pendingScan || !st.pendingScan.quick || Date.now() - st.pendingScan.at > 30 * 60 * 1000) return; pendingScan = st.pendingScan; scanWatch(); })();
   // a paper, large: every page as wide as the screen, a tap on a page for its full size, to check it against the form
   async function attShow(d) {
     const qk = ed.quick, key = attKey(qk.recordId, d.id), pages = (await sget(key))[key] || [];
@@ -4160,8 +4234,9 @@
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 0">${qk.fs.lines.length ? '<button type="button" class="tb pri" data-att="fsyes">Put these on the form</button>' : ''}<button type="button" class="tb sec" data-att="fsno">${qk.fs.lines.length ? 'Not now' : 'OK'}</button></div></div>` : '';
     const eso = run && Array.isArray(run.attachments) ? run.attachments.length : null;
     const from = attFrom();
-    return `<h2>Attachments</h2><div class="muted">${from === 'file' ? 'Tap what the paperwork is and pick the file: pictures or a PDF, kept as they are.' : 'Tap what the paperwork is and the camera opens. Each page is straightened.'} They are kept on this device and go onto the run with <b>Send to ESO</b>, named for what they are.</div>
-      <div class="qq" data-atttypes style="margin:12px 0"><div class="qa" style="margin-bottom:12px"><button type="button" class="bub ${from === 'camera' ? 'on' : ''}" data-attfrom="camera" ${small}>📷 Take a photo</button><button type="button" class="bub ${from === 'file' ? 'on' : ''}" data-attfrom="file" ${small}>📁 From a file</button></div><div class="qt">What is this paperwork?</div><div class="qa">${DOC_TYPES.map(([t]) => `<button type="button" class="bub ${ask === t ? 'on' : ''}" data-atttype="${esc(t)}">${esc(t)}</button>`).join('')}</div>${qk.attTip ? `<div data-atttip style="margin-top:10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 14px;font-size:16px;color:#1e3a8a"><b>Monitor Printout.</b> ${esc(STRIP_TIP)}${attFrom() !== 'file' && camNativeNow() ? '<div style="margin-top:10px"><button type="button" class="tb pri" data-att="tipok" style="font-size:17px;padding:12px 22px">OK, open the camera</button></div>' : ''}</div>` : ''}
+    return `<h2>Attachments</h2><div class="muted">${from === 'file' ? 'Tap what the paperwork is and pick the file: pictures or a PDF, kept as they are.' : nativeScanner ? 'Tap what the paperwork is and the ESO Save scanner opens: it finds the page, takes it by itself and straightens it. Tap ◀ Safari in the top-left corner to come back, and the pages attach themselves here.' : 'Tap what the paperwork is and the camera opens. Each page is straightened.'} They are kept on this device and go onto the run with <b>Send to ESO</b>, named for what they are.</div>
+      ${pendingScan && pendingScan.recordId === qk.recordId ? `<div data-scanwait style="margin:10px 0;background:#eff6ff;border:2px solid #1d4ed8;border-radius:10px;padding:12px 14px;font-size:16px;color:#1e3a8a;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:240px"><b>${esc(pendingScan.type)}: scanning in the ESO Save app.</b> When you are back here the pages attach themselves.</span><button type="button" class="tb sec" data-att="scancancel">Cancel the scan</button></div>` : ''}
+      <div class="qq" data-atttypes style="margin:12px 0"><div class="qa" style="margin-bottom:12px"><button type="button" class="bub ${from === 'camera' ? 'on' : ''}" data-attfrom="camera" ${small}>📷 ${nativeScanner ? 'Scan it' : 'Take a photo'}</button><button type="button" class="bub ${from === 'file' ? 'on' : ''}" data-attfrom="file" ${small}>📁 From a file</button></div><div class="qt">What is this paperwork?</div><div class="qa">${DOC_TYPES.map(([t]) => `<button type="button" class="bub ${ask === t ? 'on' : ''}" data-atttype="${esc(t)}">${esc(t)}</button>`).join('')}</div>${qk.attTip ? `<div data-atttip style="margin-top:10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 14px;font-size:16px;color:#1e3a8a"><b>Monitor Printout.</b> ${esc(nativeScanner ? STRIP_TIP_SCAN : STRIP_TIP)}${attFrom() !== 'file' && (camNativeNow() || nativeScanner) ? '<div style="margin-top:10px"><button type="button" class="tb pri" data-att="tipok" style="font-size:17px;padding:12px 22px">OK, open the ' + (nativeScanner ? 'scanner' : 'camera') + '</button></div>' : ''}</div>` : ''}
         ${ask ? `<div style="margin-top:10px"><b>This run already has a ${esc(ask)}.</b><div class="qa" style="margin-top:8px"><button type="button" class="bub" data-attask="replace">Replace it</button><button type="button" class="bub" data-attask="keep">Keep both</button><button type="button" class="bub more" data-attask="cancel">Cancel</button></div></div>` : ''}</div>
       ${fs}${aiDocsUi()}
       ${docs.length ? docs.map(row).join('') : '<div class="muted" style="margin:10px 0">Nothing attached from this form yet.</div>'}${others.map(otherRow).join('')}
@@ -4211,7 +4286,7 @@
       qk.attAsk = null;
       // a monitor's printout: how to photograph a long strip is said first. On a tablet its own camera covers the screen, so it is
       // acknowledged before the camera opens; on a computer it drops down under the buttons (and is on the webcam's page).
-      if (type === 'Monitor Printout') { qk.attTip = true; renderEditor(); if (attFrom() !== 'file' && camNativeNow()) return; } else if (qk.attTip) { qk.attTip = false; renderEditor(); }
+      if (type === 'Monitor Printout') { qk.attTip = true; renderEditor(); if (attFrom() !== 'file' && (camNativeNow() || nativeScanner)) return; } else if (qk.attTip) { qk.attTip = false; renderEditor(); }
       attCapture(type, null, null);
     }));
     W.querySelectorAll('[data-attask]').forEach(b => b.addEventListener('click', () => {
@@ -4229,6 +4304,7 @@
       const act = b.dataset.att, s = qk.shot;
       if (act === 'fsyes') { attFacesheetApply(); return; }
       if (act === 'fsno') { qk.fs = null; renderEditor(); return; }
+      if (act === 'scancancel') { scanDrop(); return; }
       if (act === 'tipok') { attCapture('Monitor Printout', null, null); return; }
       if (act === 'moreyes') { const m = qk.attMore; if (m) attCapture('Monitor Printout', m.docId, null); return; }
       if (act === 'moreno') { attMoreDone(); renderEditor(); return; }
@@ -6152,11 +6228,14 @@
         const r = it.when ? rows.find(x => x.k === it.when.k) : null;
         out.push({ i, t: quickName(it), why: r ? `it needs a time first. It is set ${it.when.m} min after ${r.k === 'dest' ? 'arriving at the destination' : r.from}, and that time is not on the run yet` : 'it needs a time first' }); }); }
     for (const x of (qk.refusedSay || [])) out.push({ t: typeof x === 'string' ? x : x.t });
+    // paperwork that was tried and is not on the run: named, with what was said of it (0.20.11: it kept the button at "Send to
+    // ESO" with nothing on the form saying why)
+    for (const d of attOf(qk.recordId)) if (!d.sent && d.error) out.push({ t: `${d.type} (attachment)`, why: String(d.error).replace(/\.+$/, '') });
     return out;
   }
   function quickHeldHtml() {
     const h = quickHeld(); if (!h.length) return '';
-    const line = (x) => x.i != null ? `<div data-heldline style="margin-top:2px"><b>${esc(x.t)}</b>: ${esc(x.why)}. <button type="button" data-heldopen="${x.i}" style="border:1px solid #b45309;background:#fff;color:#78350f;border-radius:8px;padding:2px 10px;font:inherit;font-weight:700;cursor:pointer">Open it</button></div>` : `<div data-heldline style="margin-top:2px">ESO would not take <b>${esc(x.t)}</b></div>`;
+    const line = (x) => x.i != null ? `<div data-heldline style="margin-top:2px"><b>${esc(x.t)}</b>: ${esc(x.why)}. <button type="button" data-heldopen="${x.i}" style="border:1px solid #b45309;background:#fff;color:#78350f;border-radius:8px;padding:2px 10px;font:inherit;font-weight:700;cursor:pointer">Open it</button></div>` : x.why ? `<div data-heldline style="margin-top:2px"><b>${esc(x.t)}</b>: ${esc(x.why)}.</div>` : `<div data-heldline style="margin-top:2px">ESO would not take <b>${esc(x.t)}</b></div>`;
     return `<b>⚠ Not sent to ESO:</b>${h.slice(0, 5).map(line).join('')}${h.length > 5 ? `<div>and ${h.length - 5} more</div>` : ''}`;
   }
   function quickHeldPaint() {

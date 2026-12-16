@@ -495,6 +495,35 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.11: the app's scanner is back, opened from the Quick PCR; guide pictures on Safari** (the owner,
+  2026-12-16, after his build: "you took away our scanning camera that scans it and automatically
+  attaches it right side up??? ... I said put that camera here and take it away from the eso itself
+  so they don't have to leave the program, not to not use it at all").
+  - *What went wrong*: 0.15.68 read "the camera moves into the Quick PCR" as "the tablet's plain
+    camera, in the page" and stopped opening the app's VisionKit scanner. He meant: the SAME
+    scanning camera, opened from the Quick PCR instead of from ESO's Attachments dialog. **"Leave
+    the program" is leaving the Quick PCR for ESO's dialog, not the hop to the ESO Save app.** The
+    app and its native handler never lost the scanner (`esosave://scan`, `ping` says `scanner`,
+    `scans` / `claim` / `consume`).
+  - *Now* (`scanStart`, `scanPollNow` in content.js): where the app answers with a scanner
+    (`nativeScanner`), `attCapture` opens it for every camera path of the Quick PCR (a type's tap,
+    Add a page, the monitor tip's OK), with the run, the type and how many pages (1 for a
+    Facesheet or a Physician Certification, 8 for a Monitor Printout, else what is left of 12).
+    `pendingScan` (storage, 30 minutes) says a scan is out; back in Safari the pages are listed,
+    claimed, re-encoded like a photographed page and put on the Quick PCR by `attPut` (now takes
+    a run id), then read as any kept page is. If the tab was loaded again the Quick PCR of that
+    run is opened first. A strip on the Attach page says a scan is out, with Cancel the scan.
+    With no app (a computer, a phone) the camera and the webcam are as before. NOT seen on an
+    iPad yet: the hop to the app and back, and that iPadOS lets `location.href` open the app from
+    there (it did from ESO's dialog before 0.15.68).
+  - *Guide pictures*: an `<img>` of the extension's own file is ESO's page's to allow, and in
+    Safari it is not (blank pictures on the iPad; the rule "pictures are drawn on canvases, never
+    `<img>`" was already written below and was not followed). `helpDraw` asks the background for
+    the bytes (`helpImg`) and draws a canvas.
+  - *The "Not sent to ESO" strip* also names paperwork that was tried and is not on the run, with
+    what was said of it: it kept the button at "Send to ESO" with nothing saying why.
+  - *Still open*: he reports the Quick PCR on the iPad going back to "Send to ESO" after it
+    tries, with nothing else pressed. The cause is NOT known (the stand-in ends on "Sent to ESO").
 - **0.20.10: the list bar notices when ESO asked for its list before ESO Save was in** (found by the
   whole run of 2026-12-16: the list test had never passed on the Safari path). Where the page side
   is put in by a script tag (Safari; `dist/test-inline`), it is there a moment after the page
@@ -1725,6 +1754,9 @@ third, never touches a line that is signed or names someone else, writes one `sa
 (`synthetic: 'autosign'`) and marks `run.autoSigned[pid]`.
 
 ## Attachments: the camera is in the Quick PCR
+
+**Read 0.20.11 above first: on an iPad carrying the app, the Quick PCR opens the APP'S SCANNER; the
+in-page camera described below is for where there is no app.**
 
 The owner's ruling (2026-12-06, 0.15.68): the paperwork camera is **not on ESO's own pages at
 all**, not even as an option. Nothing catches ESO's Camera or Add Attachment, nothing names its

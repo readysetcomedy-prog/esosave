@@ -21,6 +21,19 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 // ---- Installed from the agency's website (an unpacked folder its Extensions page writes): the files in the folder can be
 // newer than what is running. The page side of an ESO tab asks which is which, and says when it is a good moment; ESO Save
 // then starts itself again on the new files, and loads its ESO tabs again so the new one is on them.
+// A picture of the "How to use" guides (help/*.jpg), handed to the page as its bytes: the page draws it on a canvas. An <img> or
+// a fetch of the extension's own address from inside ESO's page is ESO's to allow, and in Safari it is not allowed (0.20.11:
+// the pictures were blank on the iPad).
+api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg || msg.type !== 'helpImg') return;
+  if (!/^[a-z0-9-]+\.jpg$/.test(String(msg.file || ''))) { sendResponse({ data: null }); return; }
+  fetch(api.runtime.getURL('help/' + msg.file)).then(r => r.ok ? r.arrayBuffer() : null).then(buf => {
+    if (!buf) { sendResponse({ data: null }); return; }
+    const u = new Uint8Array(buf); let bin = ''; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    sendResponse({ data: btoa(bin) });
+  }).catch(() => sendResponse({ data: null }));
+  return true;
+});
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || (msg.type !== 'selfVersion' && msg.type !== 'selfReload')) return;
   const matches = Array.from(new Set((api.runtime.getManifest().content_scripts || []).flatMap(c => c.matches || [])));
