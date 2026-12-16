@@ -944,7 +944,7 @@ test('assessment: "All normal" presses No Abnormalities on every category in ESO
   assert.equal(a1.abdomenSection.comments, 'Soft, non-tender', 'the comment too');
   assert.notEqual(a1.assessmentTime, a0.assessmentTime, 'a new time');
   await waitFor(async () => (await app(() => document.querySelectorAll('assessment-record').length)) === 2, { label: 'the tab was re-read and shows both', timeout: 15000 });
-  await waitFor(async () => (await btns()).length === 7, { label: 'buttons on both records' });
+  await waitFor(async () => (await btns()).length === 6, { label: 'buttons on both records' });
 });
 
 test('disposition buttons set the whole set through ESO\'s pickers and quick-picks; red outline until Transport Mode or the refusal reason is answered', async () => {
@@ -4412,7 +4412,9 @@ test('Billing: a tab of the card for the owner and whoever they give it to; ESO\
   assert.match(await bq('[data-billsrc]'), /filter ESO's own records list first/);
   // ---- ESO's own list, filtered (days, statuses and something else, here two runs): that same list is what is checked
   const esoList = (filters) => app((f) => new Promise(res => { const x = new XMLHttpRequest(); x.open('POST', '/ehr/api/PatientCareRecords/Search'); x.setRequestHeader('Content-Type', 'application/json'); x.onloadend = () => res(); x.send(JSON.stringify({ startDate: '01/01/2020', endDate: '12/31/2030', index: 0, count: 100, filters: f })); }), filters);
-  await esoList([{ fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [1, 3, 2] }, { fieldRef: 'MOCKONLYRUNS', itemId: 9, value: [n.a, n.c] }]);
+  // (the made-up filter goes under Disposition's id, 2: under Incident Number's, 9, ESO Save learns that as how ESO sends an
+  // incident number, as it is meant to from ESO's own requests, and the list search after this test asks with it)
+  await esoList([{ fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [1, 3, 2] }, { fieldRef: 'MOCKONLYRUNS', itemId: 2, value: [n.a, n.c] }]);
   await waitFor(async () => /ESO's records list as it was last filtered: 01\/01\/2020 to 12\/31\/2030, with 1 more filter/.test((await bq('[data-billsrc]')) || ''), { label: "ESO's list as filtered" });
   await bclick('[data-act=bill-find]');
   await waitFor(async () => !!(await bq('[data-billsum]')), { label: 'checked', timeout: 20000 });

@@ -495,6 +495,18 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **The whole suite, 2026-12-16, at 0.20.7** (asked for before a tablet build; the first full run
+  since 0.15.83). Both builds failed the same 18 of 93, and every one was the tests, not the
+  extension:
+  - 17: the stand-in's records list (0.20.0) kept its Filters panel's `shelf-panel` in the page
+    while hidden, and the picker tests count `shelf-panel`s to see that ESO's list was closed.
+    The stand-in now has that shelf only while the panel is open, as real ESO does. A NEW PART OF
+    THE STAND-IN PAGE MUST NOT LEAVE A `shelf-panel` IN THE PAGE.
+  - 1: the assessment test's count of buttons on two records was changed from 6 to 7 by a slip in
+    0.19.6 (three per record is right).
+  - Then one more, only in sequence: the Billing test's made-up list filter went under id 9, which
+    the stand-in gives Incident Number, so ESO Save learned it as how ESO sends an incident number
+    (`listLearn`, as meant) and the list test after it searched with it. It goes under id 2 now.
 - **0.20.7: a search on the records list no longer loads the page** (the owner, 2026-12-15: "it does
   refresh the whole page... ESO has a pretty bad habit of being very slow at loading a page"). On
   real ESO neither changing the address nor leaving it and coming back made the list ask again, so

@@ -757,9 +757,9 @@
     /* How this ESO can be made to ask again (`localStorage.mockListOk`, so it holds through a reload; the real ESO's way is not confirmed):
        unset = the list follows its address (asks again when the address changes); 'dead' = it does not: only loading the page again; 'state' = it does not either, but its app can be told to draw the page again. OK of the Filters panel only shuts it. */
     const mode = () => { try { return localStorage.getItem('mockListOk') || ''; } catch (e) { return ''; } };
-    LP.querySelector('incident-search-filters button').addEventListener('click', () => { LP.querySelector('incident-search-filters').style.display = 'none'; });
     addEventListener('hashchange', () => { if (app.list.quiet) { app.list.quiet = false; return; } if (mode() !== 'dead' && mode() !== 'state' && LP.style.display !== 'none' && /^#\/search/.test(location.hash)) app.listSearch(); });
-    LP.querySelector('#filtersbtn').addEventListener('click', () => { LP.querySelector('incident-search-filters').style.display = 'block'; app.list.opened++; });
+    LP.querySelector('#filtersbtn').addEventListener('click', () => { const P = LP.querySelector('incident-search-filters'); P.innerHTML = '<shelf-panel class="shelf-panel"><header><h1>Filters</h1><button class="btn green-btn workflow-btn">OK</button></header></shelf-panel>'; P.style.display = 'block'; app.list.opened++;
+      P.querySelector('button').addEventListener('click', () => { P.style.display = 'none'; P.innerHTML = ''; }); });
     if (/^#\/search/.test(location.hash)) app.openList(); }
   function render() {
     const el = document.getElementById('status');
