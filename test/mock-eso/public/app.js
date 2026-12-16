@@ -7,10 +7,11 @@
 (() => {
   const XSRF = 'test-xsrf-token';
   const uuid = () => crypto.randomUUID();
-  function xhr(method, url, body) {
+  function xhr(method, url, body, mark) {
     return new Promise((resolve) => {
       const x = new XMLHttpRequest();
       x.open(method, url, true);
+      if (mark) x.setRequestHeader('x-mock-list', '1'); /* the page's own question for its records list: the tests count these, not the extension's own searches */
       x.setRequestHeader('accept', 'application/json, text/plain, */*');
       x.setRequestHeader('x-custom-xsrf-token', XSRF);
       if (body !== undefined) x.setRequestHeader('content-type', 'application/json;charset=UTF-8');
@@ -746,7 +747,7 @@
       const tm = /[?&]template=(\d+)/.exec(location.hash); // a saved template is named in the question; a list of one's own filters has none
       const body = { startDate: day(from), endDate: day(to), index: 0, count: 100, ...(tm ? { templateId: Number(tm[1]) } : {}), filters: [{ fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [0, 1] }] };
       app.list.asked++;
-      const r = await xhr('POST', '/ehr/api/PatientCareRecords/Search', JSON.stringify(body));
+      const r = await xhr('POST', '/ehr/api/PatientCareRecords/Search', JSON.stringify(body), true);
       let j = null; try { j = JSON.parse(r.text); } catch (e) { /* refused */ }
       app.list.rows = (j && j.data) || []; app.list.status = r.status;
       LP.querySelector('incident-grid').innerHTML = app.list.rows.map(x => `<grid-row data-pcr="${x.pcrId}" style="display:block;padding:6px 16px;border-bottom:1px solid #ddd"><grid-cell>${x.incidentNumber}</grid-cell> <grid-cell>${x.status}</grid-cell></grid-row>`).join('');

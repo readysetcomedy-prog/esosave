@@ -5293,6 +5293,9 @@ test('the records list has ESO Save\'s own search bar: it is the list\'s filter 
   await signedIn('TEST, MEDIC');
   const day = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`, iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const plus = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
+  // only these five runs on this ESO: it answers a hundred runs at a time, newest first, and the tests before this one leave more
+  // than that (found by the whole run of 2026-12-16: the old run fell off the end of "all records")
+  await fetch(T.base + '/__records_keep', { method: 'POST', body: JSON.stringify([old, ahead, locked, gone, now]) });
   await T.shape(old, { incidentDateTime: plus(-200).toISOString(), incidentNumber: 'LB-OLD-011' }); // older than ESO's 90 days
   await T.shape(ahead, { incidentDateTime: plus(3).toISOString(), incidentNumber: 'LB-AHEAD-02' }); // dated ahead by a slip
   await T.shape(locked, { locked: true, incidentNumber: 'LB-LOCK-03' });
@@ -5377,9 +5380,13 @@ test('the records list has ESO Save\'s own search bar: it is the list\'s filter 
   await waitFor(async () => (await rows()).join() === 'LB-GONE-04', { label: 'the deleted run' });
   assert.deepEqual(filt(await last(), 'PCRSEARCHDELETED'), { fieldRef: 'PCRSEARCHDELETED', itemId: 7, value: 1 });
   // ---- Refresh Filters: everything cleared at once, here and in the table; ESO's own list
+  const nReset = (await asked()).length;
   await lb((r) => r.querySelector('[data-listbar2] [data-lreset]').click());
   await waitFor(async () => (await rows()).join() === 'LB-NOW-05' && (await last()).filters.length === 1, { label: 'Refresh Filters: ESO\'s own list' });
   await waitFor(async () => { const p = await row(); return p && !p.locked && !p.draft && !p.deleted; }, { label: 'cleared in the table', timeout: 20000 });
+  // ESO's list is asked once for it (0.20.8: the bar used to take its own change for one from the table now and then, and ESO
+  // loaded its list two or three times for the one press)
+  await sleep(1500); assert.equal((await asked()).length, nReset + 1, 'Refresh Filters asks ESO for its list once');
   assert.ok(await lb((r) => !r.querySelector('[data-listbar2] [data-lbox=locked]').checked && !r.querySelector('[data-listbar2] [data-lreset]').classList.contains('on')));
   // ---- a date range, on Search: those days; one end left blank is the agency's first day, or five days ahead
   const date = (sel, v) => lb((r, [x, y]) => { const i = r.querySelector('[data-listbar2] ' + x); i.value = y; i.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, v]);

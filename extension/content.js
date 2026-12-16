@@ -2011,7 +2011,10 @@
   const listSigOf = (p) => JSON.stringify([p.from || '', p.to || '', p.draft === true, p.locked === true, p.deleted === true]);
   const listSig = () => listSigOf(listPref());
   const listActive = () => { const p = listPref(), t = listTextGet(); return !!(p.from || p.to || p.draft || p.locked || p.deleted || t.text || t.id); };
-  async function listSave(pref) { settings.listPref = pref || {}; if (!user) listPending = settings.listPref; await sset({ settings }); toPage('settings', settings); pushUser(); }
+  // (0.20.8: `listStore()` at once, before anything is waited for. Without it the bar's next redraw, landing while the save was
+  // still being written, took the person's own change for one that came from the table and asked ESO again by itself; the
+  // press's own ask then followed, and ESO's list was loaded two or three times for one Search or Refresh Filters.)
+  async function listSave(pref) { settings.listPref = pref || {}; listStore(); if (!user) listPending = settings.listPref; await sset({ settings }); toPage('settings', settings); pushUser(); }
   // Who is signed in, on the list page: ESO's views say it, but a list that was just refreshed has shown no view yet; ESO's own
   // header has the name ("LAST, FIRST", as the views give it). Without it the person's filters could be neither fetched nor kept.
   const listWhoEl = () => { const el = document.querySelector('nav.user .name, nav.user h2'), t = el ? norm(el.textContent) : ''; return /^[^,]{1,60},\s*\S/.test(t) && t.length < 90 ? t : ''; };

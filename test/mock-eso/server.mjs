@@ -527,6 +527,8 @@ const records = new Map();
       }
       if (path === '/__log') return send(200, control.log);
       if (path === '/__searches') return send(200, searches);
+      // only these runs are left on this ESO: a test of the records list starts from a list it knows (ESO answers a hundred at a time, and a whole run of the tests leaves more than that behind)
+      if (path === '/__records_keep' && req.method === 'POST') { const keep = new Set(JSON.parse(body || '[]')); for (const id of [...records.keys()]) if (!keep.has(id)) records.delete(id); return send(200, { ok: true, left: records.size }); }
       if (path === '/__whoami') return send(200, { name: control.userName || '' }); // for the page's own header, as ESO's shows the login
       // shape a record the way an admin would: destination, lock state, incident date
       if (path.startsWith('/__shape/') && req.method === 'POST') {
@@ -778,7 +780,7 @@ const records = new Map();
       // the records feed: POST /PatientCareRecords/Search {startDate,endDate,index,count,filters:[{fieldRef:'PCRSEARCHSTATUS',itemId:6,value:[2]}]}
       if (rest === 'PatientCareRecords/Search' && req.method === 'POST') {
         const q = JSON.parse(body || '{}');
-        searches.push(q); if (searches.length > 60) searches.shift(); // what the list was asked, for the tests
+        if (req.headers['x-mock-list']) searches.push(q); // what the page's records list asked, for the tests: all of it kept (they count them), and not the extension's own searches (the Not sent list, a locked run looked for, Billing), which come when they come
         if (control.searchReject && (q.filters || []).some(f => f.fieldRef === control.searchReject)) return send(500, { errorCode: 'OTHER', correlationId: randomUUID().replace(/-/g, '') });
         const from = parseEso(q.startDate), to = parseEso(q.endDate); if (to) to.setHours(23, 59, 59, 999);
         const st = (q.filters || []).find(f => f.fieldRef === 'PCRSEARCHSTATUS');
