@@ -5557,7 +5557,7 @@ test('How to use: the last tab of the card lists a guide for each thing the pers
     assert.equal(await H(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-helpwin] img').length), quick.steps.filter(st => st.img).length);
     // the next guide from the foot of this one
     await H(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelectorAll('[data-helpwin] .helpnav [data-helpgo]'); b[b.length - 1].click(); });
-    await waitFor(async () => ((await win()) || {}).topic === 'attach', { label: 'on to the next guide' });
+    await waitFor(async () => ((await win()) || {}).topic === GUIDES[GUIDES.indexOf(quick) + 1].k, { label: 'on to the next guide' });
     await H(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-helpwin] [data-helpclose]').click());
   } finally { await agency(row0.settings || {}); }
 });

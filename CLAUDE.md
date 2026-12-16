@@ -495,6 +495,14 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.9: How to use gets a Vitals guide and the monitor-strip tip** (the owner, 2026-12-16). help.js
+  only: a guide `vitals` (after Quick PCR, for those with the Quick PCR) on the three things in
+  the Quick PCR's feed that get mixed up: the red "missing" buttons on a vital (tap, pad, Done),
+  `Use:` under a vital that lacks things (takes the rest from another vital, never its numbers, no
+  new vital: the one for a vital off the monitor) and Copy (a NEW vital, without the time or the
+  numbers). He does not want a crew copying a vital when they meant to finish one that is already
+  there. Pictures `vit-*.jpg` (the owner's Test call for two full vitals, then one with only
+  numbers). The attachments guide says to fold a monitor strip and photograph each section.
 - **0.20.8: one press on the list bar asks ESO once** (found by the whole run of 2026-12-16). `listSave`
   wrote the person's filters and only then (after waiting for storage) was `listSent` brought up to
   date, so a redraw of the bar landing in between took the change for one that came from the table
