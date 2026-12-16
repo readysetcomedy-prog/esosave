@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.20.11';
+  const VERSION = '0.20.12';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -2036,7 +2036,7 @@
     const fit = (a, v) => { const n = typeof v === 'string' ? maxLen.get(a) : 0; if (!n || v.length <= n) return v; const cut = v.slice(0, n), sp = cut.lastIndexOf(' '); return (sp > n * 0.6 ? cut.slice(0, sp) : cut).trim(); };
     for (const [a, f] of Object.entries(body.fields || {})) {
       if (!f || !f.r) continue;
-      if (f.clear === true) { push({ verb: 'EDIT', address: a, fieldRef: f.r, value: null, dataType: f.t }); continue; } // a choice un-picked that is on the run: cleared as ESO's own screen clears it
+      if (f.clear === true) { push({ verb: 'EDIT', address: a, fieldRef: f.r, value: /^(string|phone|ssn)$/.test(f.t) ? '' : null, dataType: f.t }); continue; } // an answer taken off that is on the run: cleared as ESO's own screen clears it (a text box emptied is an empty text, anything else is null: seen in recorded runs)
       if (f.t === 'multiselect') {
         // choices to take off the run first (a crew member's role un-picked in the Quick PCR), then the ones to add
         for (const v of (Array.isArray(f.del) ? f.del : [])) if (v !== null && v !== '') push({ verb: 'DELETE', address: `${a}.['${v}']`, fieldRef: f.r, value: null, dataType: 'multiselect' });

@@ -495,6 +495,35 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.12: the Quick PCR sends every change, taking an answer out included** (the owner, 2026-12-16, on
+  real ESO in Chrome: an answer taken back off the form stayed on the run, the button said Sent, and
+  the form filled it back in the next time; "that should have always been how it worked").
+  - *Why*: `quickBody` only held the fields that are on the form, so nothing was ever sent for one
+    that had left it (only all-that-apply answers and the two facility fields had a way), and
+    `quickTakeRun` took any field the form lacked back from the run.
+  - *The rule now*: `qk.pushed[a]` is what the run holds for a field FROM THIS FORM (sent from
+    here, or read from the run and the same here: `quickTakeRun` sets it where the two agree).
+    A field in `pushed` with a value that is neither in the body nor in `ed.fields` goes as
+    `{ v: null, clear: true }` (an all-that-apply one as `del` of each choice): `quickBody`, at
+    its end. The page side (`templateOps`) sends ESO's own clear: `EDIT` with `''` for a text
+    (string, phone, ssn) and `null` for everything else, as recorded runs show ESO doing it.
+    `qk.defs[a]` keeps each field's ref and type for that (kept with the draft).
+  - *The form does not take it back*: in `quickTakeRun` a field or answer the form lacks is taken
+    from the run only when the run changed, or when it is not something taken off here
+    (`quickOffHere`). Once ESO has cleared it, `pushed` says cleared and nothing more is sent.
+  - *What this also does, on purpose*: a different answer to a question clears what the first
+    answer set and the second does not; and a question that leaves the form because the path
+    changed (a transport's questions on a refusal) has its answers cleared on the run, since
+    `quickSettle` drops them from `ed.fields`. Its answer stays in `qk.ans`, so going back puts
+    it on again. A field only hidden by another field (`fieldShown`) is left alone, and so is one
+    the agency locked. THE OWNER HAS NOT RULED ON THE PATH CASE: he was asked and answered only
+    that every change must go.
+  - *Not touched, still open from the same report*: the protocols' Adult/Child not changing on
+    real ESO though it says sent (`protocolAge` in inject.js edits each protocol's
+    `ageCategoryId`; whether ESO takes that is NOT known); the red after emptying a form on
+    real ESO (which ops ESO refused is NOT known: the strip names them); the form stopping to
+    send by itself "after weird changes". Whether real ESO takes each kind of clear is NOT
+    seen: the shapes are from recorded runs, the test is the stand-in.
 - **0.20.11: the app's scanner is back, opened from the Quick PCR; guide pictures on Safari** (the owner,
   2026-12-16, after his build: "you took away our scanning camera that scans it and automatically
   attaches it right side up??? ... I said put that camera here and take it away from the eso itself

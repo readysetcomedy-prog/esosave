@@ -5633,3 +5633,79 @@ test('Quick PCR on an iPad carrying the ESO Save app: Attach opens the app\'s sc
     assert.deepEqual((await native()).consumed, ['scan-1', 'scan-2'], 'the other run\'s scan is still in the app');
   } finally { await T.control({ scanner: false }); await fetch(T.base + '/__native_reset', { method: 'POST' }); }
 });
+
+test('Quick PCR: an answer taken back off the form is taken off the run too, as ESO clears that kind of field; the form does not fill it in again from the run; one that came from ESO and is taken off here goes the same way', async () => {
+  await featuresOn();
+  { const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+    await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, quickAuto: true } }) }); }
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', reject500: null });
+  const id = await freshRun();
+  await featuresReached();
+  try {
+    await app(() => { for (const [k, v] of [['dispatched', '14:02'], ['onScene', '14:11'], ['departScene', '14:29']]) window.app.edit('incident', `incident.incidentTimes.${k}Time`, `09/15/2026 ${v}:00`, 'datetime'); });
+    await waitFor(async () => !!(await T.record(id)).tree.incident?.incidentTimes?.departSceneTime, { label: 'times on the run' });
+    await app(() => window.app.openTab('Incident'));
+    await waitFor(async () => !!(await T.storage()).catalog && ((await T.storage()).settings || {}).quickAuto === true, { label: 'catalog, and sending by itself on' });
+    const draft = async () => (await T.storage())['qpcr:' + id];
+    const tree = async () => (await T.record(id)).tree;
+    const at = (t, a) => a.split('.').reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), t);
+    const empty = (v) => v === null || v === undefined || v === '';
+    const ops = async (a) => (await T.record(id)).ops.filter(o => o.address === a).map(o => [o.verb, o.value, o.dataType]);
+    const bub = (q, label) => shEval(([qid, l]) => { const b = Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll(`.tplwin .qq[data-q="${qid}"] .bub`)).find(x => x.textContent.trim() === l); if (!b) throw new Error(`no bubble ${qid} ${l}`); b.click(); }, [q, label]);
+    const on = (q) => shEval((qid) => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll(`.tplwin .qq[data-q="${qid}"] .bub.on`)).map(b => b.textContent.trim()), q);
+    const put = (q, v) => shEval(([qid, x]) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector(`.tplwin .qq[data-q="${qid}"] input:not([type=checkbox])`); if (!el) throw new Error('no input in ' + qid); el.focus(); el.value = x; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); el.blur(); }, [q, v]);
+    const btn = () => shEval(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .tophead [data-qact=send]'); return b.dataset.state; });
+    const sent = () => waitFor(async () => (await btn()) === 'sent', { label: 'everything is on the run: Sent to ESO', timeout: 25000 });
+    const openForm = async () => { await openRunCard(id); await runClick(id, 'quick'); await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' }); };
+    await openForm();
+    // ---- a tapped answer that sets two fields of the run: tapped again, both are cleared on the run as ESO clears a pick-one
+    await bub('type', '911 call');
+    await waitFor(async () => (await tree()).incident?.response?.runTypeId === 326 && (await tree()).billing?.details?.responseUrgencyId === 7601, { label: 'answered: on the run', timeout: 20000 });
+    await sent();
+    await bub('type', '911 call');
+    await waitFor(async () => (await on('type')).length === 0, { label: 'un-answered on the form' });
+    assert.equal(await btn(), 'send', 'something is not on the run as the form says: Send to ESO');
+    await waitFor(async () => empty((await tree()).incident.response.runTypeId) && empty((await tree()).billing.details.responseUrgencyId), { label: 'and off the run, by itself', timeout: 20000 });
+    assert.deepEqual((await ops('incident.response.runTypeId')).slice(-1)[0], ['EDIT', null, 'singleselect'], 'as ESO clears a pick-one');
+    await sent();
+    await sleep(4000);
+    assert.deepEqual([await on('type'), (await draft()).ans.type], [[], undefined], 'the form did not fill it back in from the run');
+    // ---- a text box: emptied, the run's is emptied the way ESO empties a text
+    await bub('type', '911 call');
+    await waitFor(() => twHas('.qq[data-q="pLast"] input'), { label: 'the patient' });
+    await put('pLast', 'TESTLAST');
+    await waitFor(async () => (await tree()).patient?.demographics?.lastName === 'TESTLAST', { label: 'the last name, on the run', timeout: 20000 });
+    await sent();
+    await put('pLast', '');
+    await waitFor(async () => empty((await tree()).patient.demographics.lastName), { label: 'emptied here: emptied on the run', timeout: 20000 });
+    assert.deepEqual((await ops('patient.demographics.lastName')).slice(-1)[0].slice(0, 2), ['EDIT', ''], 'an empty text, as ESO sends it');
+    await sent();
+    // ---- a different answer to the same question: what the first set and the second does not is cleared, the rest is changed
+    const before = Object.entries((await draft()).pushed).filter(([, c]) => JSON.parse(c)[0]).map(([a]) => a);
+    await bub('type', 'Hospital to hospital');
+    await sent();
+    { const d = await draft(), t = await tree(), had = before.filter(a => /^(incident|billing)\./.test(a));
+      for (const a of had) { const w = JSON.parse(d.pushed[a]); assert.ok(w[0] ? String(at(t, a)) === w[0] : empty(at(t, a)), `the run says what the form says for ${a}: ${JSON.stringify(at(t, a))} / ${d.pushed[a]}`); }
+      assert.notEqual(t.incident.response.runTypeId, 326, 'the kind of call changed on the run'); }
+    // ---- one that came from ESO, not from this form: taken into the form, taken off here, and it comes off the run
+    await bub('type', 'Hospital to hospital');
+    await waitFor(async () => empty((await tree()).incident.response.runTypeId), { label: 'off again', timeout: 20000 });
+    await sent();
+    await twClick('.tophead [data-qact=close]');
+    await waitFor(async () => !(await twHas('.qq[data-q="type"]')), { label: 'the form shut' });
+    await app(() => { window.app.edit('incident', 'incident.response.runTypeId', 326, 'singleselect'); return window.app.flush(); });
+    await waitFor(async () => (await tree()).incident.response.runTypeId === 326, { label: 'set in ESO' });
+    await openForm();
+    await waitFor(async () => (await on('type')).join() === '911 call', { label: 'the form took it from the run', timeout: 20000 });
+    await bub('type', '911 call');
+    await waitFor(async () => empty((await tree()).incident.response.runTypeId), { label: 'taken off here: off the run', timeout: 25000 });
+    await sent();
+    // shut and opened again: still not answered, and still not on the run
+    await twClick('.tophead [data-qact=close]');
+    await waitFor(async () => !(await twHas('.qq[data-q="type"]')), { label: 'shut' });
+    await openForm();
+    await sleep(3000);
+    assert.deepEqual(await on('type'), [], 'opened again: it has not come back');
+    assert.ok(empty((await tree()).incident.response.runTypeId));
+  } finally { const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__'); if (row) await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, quickAuto: false } }) }); }
+});

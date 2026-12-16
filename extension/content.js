@@ -6066,14 +6066,14 @@
       if (!q.opts || !q.set || q.field || q.entry || q.multi || Array.isArray(qk.ans[q.id]) || !quickShown(ph, q)) continue;
       const lead = quickLead(q); if (!lead || !have(lead.a)) continue;
       const now = valOf(lead.a), moved = lead.a in known ? now !== known[lead.a] : false;
-      if (now && (moved || qk.ans[q.id] === undefined)) { const v = quickAnswerOf(q, F); if (v !== null && v !== qk.ans[q.id]) quickAnswer(q, v, true); }
+      if (now && (moved || (qk.ans[q.id] === undefined && !quickOffHere(lead.a)))) { const v = quickAnswerOf(q, F); if (v !== null && v !== qk.ans[q.id]) quickAnswer(q, v, true); }
       known[lead.a] = now;
     }
     // a question that is one ESO field
     for (const [a, { f, q, ph }] of quickDirect()) {
       if (!have(a)) continue;
       const now = valOf(a), moved = a in known ? now !== known[a] : false;
-      if (quickShown(ph, q) && !Object.values(qk.set || {}).flat().includes(a) && (moved || (!ed.fields[a] && now && !(f.t === 'multiselect' && qk.multi && qk.multi[a])))) { /* (an all-that-apply answer that is on the run and empty here was un-picked here: that waits for the send) */ if (F[a]) { ed.fields[a] = F[a]; (qk.pushed = qk.pushed || {})[a] = canonF(F[a]); } else delete ed.fields[a]; }
+      if (quickShown(ph, q) && !Object.values(qk.set || {}).flat().includes(a) && (moved || (!ed.fields[a] && now && !(f.t === 'multiselect' && qk.multi && qk.multi[a]) && !quickOffHere(a)))) { /* (an all-that-apply answer that is on the run and empty here was un-picked here: that waits for the send) */ if (F[a]) { ed.fields[a] = F[a]; (qk.pushed = qk.pushed || {})[a] = canonF(F[a]); } else delete ed.fields[a]; }
       if (f.t === 'multiselect') { qk.multi = qk.multi || {}; if (F[a]) qk.multi[a] = { r: f.r, v: (Array.isArray(F[a].v) ? F[a].v : [F[a].v]).filter(v => v !== null && v !== '') }; else delete qk.multi[a]; }
       known[a] = now;
     }
@@ -6083,15 +6083,15 @@
       const qOf = (id) => quickAll().find(x => x.q.id === id);
       for (const id of ['pFirst', 'pLast', 'addr', 'apt']) {
         const x = qOf(id); if (!x || !x.q.own) continue; const o = OWN_PATIENT[x.q.own], now = raw(o), moved = o.a in known ? now !== known[o.a] : false;
-        if (quickShown(x.ph, x.q) && (moved || (!qk.ans[id] && now)) && String(qk.ans[id] || '') !== now) quickAnswer(x.q, now || undefined);
+        if (quickShown(x.ph, x.q) && (moved || (!qk.ans[id] && now && !quickOffHere(o.a))) && String(qk.ans[id] || '') !== now) quickAnswer(x.q, now || undefined);
         known[o.a] = now;
       }
       { const x = qOf('dob'), o = OWN_PATIENT.dob, t = raw(o), m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(t), i = m ? null : /^(\d{4})-(\d{2})-(\d{2})/.exec(t), v = m ? { m: String(+m[1]), d: String(+m[2]), y: m[3] } : i ? { m: String(+i[2]), d: String(+i[3]), y: i[1] } : null;
         const now = v && Number(v.y) > 1890 ? dobDone(v) : '', moved = o.a in known ? now !== known[o.a] : false;
-        if (x && quickShown(x.ph, x.q) && now && (moved || !dobDone(qk.ans.dob)) && dobDone(qk.ans.dob) !== now) quickAnswer(x.q, v);
+        if (x && quickShown(x.ph, x.q) && now && (moved || (!dobDone(qk.ans.dob) && !quickOffHere(o.a))) && dobDone(qk.ans.dob) !== now) quickAnswer(x.q, v);
         known[o.a] = now; }
       { const x = qOf('zip'), o = OWN_PATIENT.zip, now = /^\d{5}/.test(raw(o)) ? raw(o).slice(0, 5) : '', moved = o.a in known ? now !== known[o.a] : false;
-        if (x && quickShown(x.ph, x.q) && now && (moved || !qk.ans.zip) && String(qk.ans.zip || '') !== now) quickSetZip(now);
+        if (x && quickShown(x.ph, x.q) && now && (moved || (!qk.ans.zip && !quickOffHere(o.a))) && String(qk.ans.zip || '') !== now) quickSetZip(now);
         known[o.a] = now; }
     }
     // the scene and the destination as the run holds them (CAD or ESO put them there): a hospital is asked its designation and
@@ -6106,6 +6106,9 @@
           if (moved || (qk.ans[x.q.id] === undefined && e)) { if (e) qk.ans[x.q.id] = e.id; else delete qk.ans[x.q.id]; }
           known[d.a] = now; } } }
     quickSettle();
+    { const P = qk.pushed = qk.pushed || {}, D = qk.defs = qk.defs || {};
+      for (const [a, f] of Object.entries(ed.fields)) if (f && f.r && have(a) && F[a] && canon(F[a].v) === canon(f.v)) { P[a] = canonF({ v: f.v }); D[a] = { r: f.r, t: f.t }; }
+      for (const a of Object.keys(P)) if (!(a in ed.fields) && have(a) && !valOf(a) && quickWas(P[a])) delete P[a]; }
     // ---- the paperwork: one that went from here and has been deleted in ESO is off the form too, with what was read from it
     const cur = currentRun();
     if (cur && cur.attFull && Array.isArray(cur.attachments)) {
@@ -6126,6 +6129,10 @@
   //   the changes like any save.
   const autoOn = () => settings.quickAuto !== false;
   const canonF = (f) => JSON.stringify([canon(f.v), (Array.isArray(f.del) ? f.del : []).map(String).sort(), f.clear === true]);
+  // what `qk.pushed` says the run holds for a field: its value as text; null when nothing of it is there (never there, or cleared)
+  const quickWas = (p) => { if (!p) return null; try { const w = JSON.parse(p); return Array.isArray(w) && w[2] !== true && w[0] ? String(w[0]) : null; } catch (e) { return null; } };
+  // taken back off the form here, and still on the run: the form does not fill it in again from the run; its clear is on its way
+  const quickOffHere = (a) => !!quickWas(((ed.quick && ed.quick.pushed) || {})[a]);
   const goneKey = (g) => `${g.root}|${g.eso || ''}|${g.key || ''}|${g.id == null ? '' : g.id}`;
   const quickAutoInfo = new Map(); let quickAutoTimer = null, quickAutoN = 0;
   // What a send did, put onto the form: in memory while the form is open, onto its saved copy when it is not. In place: the
@@ -6457,6 +6464,19 @@
     const body = onlyOffered({ v: 1, fields, items });
     Object.assign(body.fields, quickOwnFields());
     body.edits = edits; // changes to entries already on the run
+    // (0.20.12; the owner, 2026-12-16: "we are not sending the changes, at least not the ones that are from taking something out
+    // ... that should have always been how it worked"). An answer that is on the run from this form (`qk.pushed`: sent from here,
+    // or read from the run and the same here) and is on the form no longer goes as ESO's own clear of that kind of field; an
+    // all-that-apply one as the delete of each choice. Not one the agency locked, not one only hidden here by another field
+    // (`fieldShown`: ESO hides it the same way), and not one ESO has emptied itself.
+    { const qk = ed.quick, P = qk.pushed || {}, D = qk.defs = qk.defs || {};
+      for (const [a, f] of Object.entries(body.fields)) if (f && f.r) D[a] = { r: f.r, t: f.t };
+      for (const a of Object.keys(P)) {
+        if (a in body.fields || a in ed.fields || lockedHere(a)) continue;
+        const was = quickWas(P[a]); if (!was) continue;
+        const c = D[a] ? null : (catalog.fields || []).find(f => !f.i && f.a === a), d = D[a] || (c ? { r: c.r, t: c.t } : null); if (!d || !d.r) continue;
+        body.fields[a] = d.t === 'multiselect' ? { r: d.r, t: d.t, v: [], del: was.split(QSEP).filter(Boolean) } : { r: d.r, t: d.t, v: null, clear: true };
+      } }
     return body;
   }
   function quickFrame(content, tabs, modal) {
@@ -8365,7 +8385,7 @@
     const qk = ed.quick;
     const items = ed.items.map(it => { const { _open, _cat, ...rest } = it; return rest; });
     quickAutoKick(); quickAutoSay();
-    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], gone: qk.gone || [], multi: qk.multi || {}, known: qk.known || {}, fac: qk.fac || {}, sentAt: qk.sentAt || 0, pushed: qk.pushed || {}, refusedF: qk.refusedF || {}, refusedSay: qk.refusedSay || [], pushedAge: qk.pushedAge == null ? null : qk.pushedAge, pushedPlace: qk.pushedPlace || null, attGone: qk.attGone || [], ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
+    return sset({ ['qpcr:' + qk.recordId]: { v: 5, test: qk.test || null, testReport: qk.testReport || null, ans: qk.ans, set: qk.set, miss: qk.miss, roles: qk.roles || {}, fsExtra: qk.fsExtra || [], gone: qk.gone || [], multi: qk.multi || {}, known: qk.known || {}, fac: qk.fac || {}, sentAt: qk.sentAt || 0, pushed: qk.pushed || {}, defs: qk.defs || {}, refusedF: qk.refusedF || {}, refusedSay: qk.refusedSay || [], pushedAge: qk.pushedAge == null ? null : qk.pushedAge, pushedPlace: qk.pushedPlace || null, attGone: qk.attGone || [], ai: qk.ai ? { ...qk.ai, busy: null, error: '' } : null, facts: quickFacts(), fields: ed.fields, items, step: qk.step, at: Date.now() } });
   }
   // a new entry under the open tab, its window opened
   const VITAL_READ = /^(bloodPressure\.(bloodPressureSystolic|bloodPressureDiastolic|shockIndex)|pulse\.pulseRate|respiration\.respirationRate|etCO2SPO2CO\.(spO2|etCO2\w*|co|coDecimal)|glucoseAndTemp\.(glucose|temperature[FC])|revisedTraumaScore\.\w+)$/;
@@ -8808,7 +8828,7 @@
     ed.quick.test = d.test || null; ed.quick.testReport = d.testReport || null; ed.quick.fsExtra = Array.isArray(d.fsExtra) ? d.fsExtra : [];
     ed.quick.gone = Array.isArray(d.gone) ? d.gone : []; ed.quick.multi = d.multi && typeof d.multi === 'object' ? d.multi : {};
     ed.quick.known = d.known && typeof d.known === 'object' ? d.known : {}; ed.quick.fac = d.fac && typeof d.fac === 'object' ? d.fac : {};
-    ed.quick.pushed = d.pushed && typeof d.pushed === 'object' ? d.pushed : {}; ed.quick.refusedF = d.refusedF && typeof d.refusedF === 'object' ? d.refusedF : {}; ed.quick.refusedSay = Array.isArray(d.refusedSay) ? d.refusedSay : []; ed.quick.pushedAge = d.pushedAge == null ? null : d.pushedAge; ed.quick.pushedPlace = d.pushedPlace || null; ed.quick.sentAt = d.sentAt || 0; ed.quick.attGone = Array.isArray(d.attGone) ? d.attGone : [];
+    ed.quick.pushed = d.pushed && typeof d.pushed === 'object' ? d.pushed : {}; ed.quick.defs = d.defs && typeof d.defs === 'object' ? d.defs : {}; ed.quick.refusedF = d.refusedF && typeof d.refusedF === 'object' ? d.refusedF : {}; ed.quick.refusedSay = Array.isArray(d.refusedSay) ? d.refusedSay : []; ed.quick.pushedAge = d.pushedAge == null ? null : d.pushedAge; ed.quick.pushedPlace = d.pushedPlace || null; ed.quick.sentAt = d.sentAt || 0; ed.quick.attGone = Array.isArray(d.attGone) ? d.attGone : [];
     await attLoad();
     // what this browser knows of the run (what was done in ESO and what went from here) is taken into the form; a slip in
     // that must never keep the form from opening
