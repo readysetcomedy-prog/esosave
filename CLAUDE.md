@@ -516,8 +516,7 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
     changed (a transport's questions on a refusal) has its answers cleared on the run, since
     `quickSettle` drops them from `ed.fields`. Its answer stays in `qk.ans`, so going back puts
     it on again. A field only hidden by another field (`fieldShown`) is left alone, and so is one
-    the agency locked. THE OWNER HAS NOT RULED ON THE PATH CASE: he was asked and answered only
-    that every change must go.
+    the agency locked. The owner ruled on the path case the same day: "Keep clearing them".
   - *Not touched, still open from the same report*: the protocols' Adult/Child not changing on
     real ESO though it says sent (`protocolAge` in inject.js edits each protocol's
     `ageCategoryId`; whether ESO takes that is NOT known); the red after emptying a form on
