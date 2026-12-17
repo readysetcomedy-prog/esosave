@@ -560,14 +560,6 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
-- **0.20.15: the folded-strip example is on the Attach page from the start, and can be shut** (the owner,
-  2026-12-17: "we should probably have that show automatically but can be collapsed"; he took it that
-  the camera opens the moment Monitor Printout is tapped. It does not: on a tablet the tip and its
-  OK come first, as he ruled 2026-12-10; that is kept). `[data-stripbox]` under the kinds of
-  paperwork holds the drawing with Hide / Show; shut is kept on the device (`stripExShut` in
-  storage, not a setting). Choosing Monitor Printout shows it again for that once (`qk.stripHid`
-  is cleared), with the tip's words and its OK under it as before; the tip itself no longer
-  carries the drawing.
 - **0.20.14: the example of a folded monitor strip** (the owner, 2026-12-17, with two photographs of a
   real strip to show the look: "draw something similar ... put this in the attachments how to AND
   when they choose monitor and it explains that, it also shows the example"). `help/strip-fold.jpg`

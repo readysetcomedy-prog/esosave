@@ -5572,7 +5572,6 @@ test('Quick PCR on an iPad carrying the ESO Save app: Attach opens the app\'s sc
   await fetch(T.base + '/__db_tpl_reset', { method: 'POST' });
   await featuresOn();
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', scanner: true, ocrText: null, failAttachments: 0 });
-  await T.setStorage({ stripExShut: false });
   try {
     const id = await freshRun(); // the page starts with the app answering: it has a scanner
     await featuresReached();
@@ -5591,16 +5590,6 @@ test('Quick PCR on an iPad carrying the ESO Save app: Attach opens the app\'s sc
     await twClick('.qhead [data-qact=att]');
     await waitFor(() => twHas('[data-atttypes]'), { label: 'Attach' });
     assert.equal(await tw('[data-attfrom=camera]'), '📷 Scan it');
-    // ---- the example of a folded strip is on the page from the start (a drawing on a canvas, never an <img>), before Monitor
-    // Printout is tapped; it can be shut, and it stays shut when the page is drawn again
-    const drawn = () => sh(() => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-stripbox] canvas[data-stripex]'); return !!c && c.width > 800 && c.height > 400 && c.style.display !== 'none'; });
-    await waitFor(() => drawn(), { label: 'the example of a folded strip, there by itself', timeout: 15000 });
-    assert.match(await tw('[data-stripbox]'), /^Monitor strips: fold the strip into sections and scan each oneHide/);
-    await twClick('[data-att=stripex]');
-    await waitFor(async () => !(await twHas('[data-stripbox] canvas')) && /Show/.test(await tw('[data-stripbox]')), { label: 'shut' });
-    await waitFor(async () => (await T.storage()).stripExShut === true, { label: 'and that is kept' });
-    await twClick('[data-attfrom=file]'); await twClick('[data-attfrom=camera]');
-    assert.ok(!(await twHas('[data-stripbox] canvas')), 'still shut when the page is drawn again');
     assert.match(await tw('.body'), /the ESO Save scanner opens: it finds the page, takes it by itself and straightens it/);
     // ---- a facesheet: the app's scanner is opened for one page of this run; no camera of the tablet's, no file picker
     await twClick('[data-atttype="Facesheet"]');
@@ -5631,8 +5620,8 @@ test('Quick PCR on an iPad carrying the ESO Save app: Attach opens the app\'s sc
     await twClick('[data-atttype="Monitor Printout"]');
     await waitFor(() => twHas('[data-atttip] [data-att=tipok]'), { label: 'the tip, first' });
     assert.match(await tw('[data-atttip]'), /fold the strip into sections and scan each section as its own page for best results\. The scanner keeps taking pages until you press Save\.OK, open the scanner$/);
-    // with it, the example again though it was shut: choosing Monitor Printout shows it
-    await waitFor(() => drawn(), { label: 'the example, shown again with the tip', timeout: 15000 });
+    // with it, the example: a drawn strip folded into sections, each scanned as its own page (on a canvas, never an <img>)
+    await waitFor(() => sh(() => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-atttip] canvas[data-stripex]'); return !!c && c.width > 800 && c.height > 400 && c.style.display !== 'none'; }), { label: 'the example of a folded strip, drawn', timeout: 15000 });
     assert.equal((await native()).opened.length, 2, 'not opened until OK');
     await twClick('[data-att=tipok]');
     await waitFor(async () => (await native()).opened.length === 3, { label: 'OK: the scanner' });
@@ -5644,7 +5633,7 @@ test('Quick PCR on an iPad carrying the ESO Save app: Attach opens the app\'s sc
     await sleep(3500);
     assert.equal((await docs()).length, 2, 'nothing more attached');
     assert.deepEqual((await native()).consumed, ['scan-1', 'scan-2'], 'the other run\'s scan is still in the app');
-  } finally { await T.control({ scanner: false }); await fetch(T.base + '/__native_reset', { method: 'POST' }); await T.setStorage({ stripExShut: false }); }
+  } finally { await T.control({ scanner: false }); await fetch(T.base + '/__native_reset', { method: 'POST' }); }
 });
 
 test('Quick PCR: an answer taken back off the form is taken off the run too, as ESO clears that kind of field; the form does not fill it in again from the run; one that came from ESO and is taken off here goes the same way', async () => {
