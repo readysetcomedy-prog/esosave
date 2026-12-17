@@ -560,6 +560,16 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.14: the example of a folded monitor strip** (the owner, 2026-12-17, with two photographs of a
+  real strip to show the look: "draw something similar ... put this in the attachments how to AND
+  when they choose monitor and it explains that, it also shows the example"). `help/strip-fold.jpg`
+  is a DRAWING (an SVG made in a throwaway script, not a photograph): a strip of three sections (the
+  time / event / HR / SpO2 / NIBP table, a 12-lead, a rhythm strip) with FOLD HERE between them,
+  then each section scanned as its own page, and the whole strip in one picture crossed out. Every
+  reading in it is made up; nothing was taken from his photographs, which are a patient's. It is in
+  the Attachments guide (help.js) and in the tip that shows when Monitor Printout is chosen, between
+  the words and the button (`canvas[data-stripex]`, drawn by `helpDraw` from `quickAttWire`), and on
+  the plain camera's "Another monitor picture?" page.
 - **0.20.13: Adult or Child changed after a protocol is on the run; USE vs COPY on the feed** (the owner,
   2026-12-17, on real ESO: a protocol went on as a child's, he switched to Adult, nothing changed and
   the button said Sent. "We need to make sure these things trigger changes when it's something that

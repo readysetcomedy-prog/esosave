@@ -5620,6 +5620,8 @@ test('Quick PCR on an iPad carrying the ESO Save app: Attach opens the app\'s sc
     await twClick('[data-atttype="Monitor Printout"]');
     await waitFor(() => twHas('[data-atttip] [data-att=tipok]'), { label: 'the tip, first' });
     assert.match(await tw('[data-atttip]'), /fold the strip into sections and scan each section as its own page for best results\. The scanner keeps taking pages until you press Save\.OK, open the scanner$/);
+    // with it, the example: a drawn strip folded into sections, each scanned as its own page (on a canvas, never an <img>)
+    await waitFor(() => sh(() => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-atttip] canvas[data-stripex]'); return !!c && c.width > 800 && c.height > 400 && c.style.display !== 'none'; }), { label: 'the example of a folded strip, drawn', timeout: 15000 });
     assert.equal((await native()).opened.length, 2, 'not opened until OK');
     await twClick('[data-att=tipok]');
     await waitFor(async () => (await native()).opened.length === 3, { label: 'OK: the scanner' });
