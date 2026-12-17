@@ -560,6 +560,17 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.18: the Billing check over many months** (the owner checked 01/2025 to 12/2026 to catch up and it sat on
+  "Checking…" for minutes). Three things were wrong at that size. `listRuns` stopped at 5000 runs without saying so,
+  which would have shown every later call as "not in ESO": it now reads every page (and refuses outright past
+  200,000). The website was asked 40 values at a time, one question after another, and about every call log entry
+  of the days: it is now 100 a question, four at a time, the call log of the days read whole first (every page, no
+  20,000 stop) and only the entries something could be done with asked about on the Incomplete page. And nothing
+  showed: the page now says how far it is after each page (`listRunsAt`), shown beside Checking… (`billNote`), and
+  the tab waits as long as that keeps coming (`pageAskLong`, 90 s of silence ends it) in place of a flat 4 minutes.
+  Values in `in.(…)` are quoted, so a run number typed with a comma cannot break the question. His check did end in
+  "ESO did not answer": ESO was answering, seconds a page on a list that long. Days of the user's own are now asked
+  a month at a time (`spans` in `listRuns`; each starts on the day the last ended, a run met twice is kept once).
 - **0.20.17: the Billing check goes further** (the owner's rules, 2026-12-17; the Billing section below has the
   earlier ones, which still hold where these do not change them). `billPlan` now gives: not locked and already red
   or yellow there → left alone, unless its crew marked it done, then act `undone` (the message `BILL_MSG_OPEN` into

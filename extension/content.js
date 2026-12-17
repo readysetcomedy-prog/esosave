@@ -257,6 +257,9 @@
       onAttached(payload);
     } else if (type === 'event' && payload && (payload.name === 'cadInUse' || payload.name === 'capture' || payload.name === 'runModels' || payload.name === 'knownModels' || payload.name === 'attachRemoved' || payload.name === 'valIssues' || payload.name === 'places' || payload.name === 'sceneAddress' || payload.name === 'autoSign' || payload.name === 'listRuns' || payload.name === 'wasteInfo' || payload.name === 'aiEdit')) {
       const w = pageWaits.get(payload.id); if (w) { pageWaits.delete(payload.id); w(payload); }
+    } else if (type === 'event' && payload && payload.name === 'listRunsAt') {
+      const w = pageWaits.get(payload.id); if (w) w.at = Date.now(); // still at it: the wait goes on
+      billNote(`Reading ESO's list: ${payload.n.toLocaleString()} ${payload.part === 'locked' ? 'locked runs' : 'runs'} so far…`);
     } else if (type === 'event' && payload && payload.name === 'attachProgress') {
       onAttachProgress(payload);
     } else if (type === 'catalog' && payload && Array.isArray(payload.fields)) {
@@ -994,7 +997,9 @@
   const BILL_MSG_OPEN = 'Automated: this run was marked done, but it is still not locked in ESO. Please lock it in ESO, then mark it done again.';
   const BILL_MSG_LOCKED = 'Automated: not marked done, but the run was locked in ESO, so it was cleared. If this run is not fixed, please resend it, but make sure it is unlocked in ESO first.';
   const BILL_COLORS = { R: 'red', Y: 'yellow', G: 'green', P: 'purple', X: 'grey', B: 'blue' };
-  const bill = { from: '', to: '', own: false, busy: false, rows: null, cad: null, del: [], dups: [], skip: null, error: '', at: 0, range: null, pick: {}, said: '' };
+  const bill = { from: '', to: '', own: false, busy: false, rows: null, cad: null, del: [], dups: [], skip: null, error: '', at: 0, range: null, pick: {}, said: '', note: '' };
+  // how far a check is, written straight into the tab (it comes many times a second on a long list)
+  const billNote = (t) => { bill.note = t; const el = panel && panel.querySelector('[data-billnote]'); if (el) el.textContent = t; };
   const isoOf = (mdy) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(mdy || ''); return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : ''; };
   const mdyOfIso = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[2]}/${m[3]}/${m[1]}` : ''; };
   const agencyWrite = async (method, path, body, prefer) => {
@@ -1045,7 +1050,7 @@
         <div class="muted">Every run ESO's records list shows is looked up by run number in the call log, and the website is brought in line. <b>Not locked</b> in ESO: marked incomplete (the red R: it goes onto the Incomplete page and its crew is told), unless it is there already; one its crew marked done without locking it has the done mark taken off, and the crew is told. <b>Locked</b> in ESO and still on the Incomplete page: cleared from it (a red one is marked done first; a yellow one nobody marked done gets a note in its thread). Runs marked Delete and run numbers on more than one run are listed. With your own days, the call log's runs that are on no run in ESO are listed too.</div>
         ${own ? `<div class="mgradd" style="flex-wrap:wrap"><label class="s" style="margin:0">From <input type="date" data-billdate="from" value="${esc(bill.from)}"></label><label class="s" style="margin:0">to <input type="date" data-billdate="to" value="${esc(bill.to)}"></label>${lf ? '<button class="a sec" data-act="bill-eso">Use ESO\'s list as filtered</button>' : ''}</div><div class="muted" data-billsrc>Every run of these days.${lf ? '' : ' To check a provider\'s or a unit\'s runs, filter ESO\'s own records list first; it is used as it is filtered.'}</div>`
           : `<div data-billsrc style="margin:8px 0 4px">${what} <button class="a sec" data-act="bill-own" style="margin-left:6px">Use my own days</button></div>`}
-        <div class="actions" style="margin:6px 0"><button class="a" data-act="bill-find" ${bill.busy ? 'disabled' : ''}>${bill.busy === 'find' ? 'Checking…' : 'Check against the website'}</button></div>
+        <div class="actions" style="margin:6px 0"><button class="a" data-act="bill-find" ${bill.busy ? 'disabled' : ''}>${bill.busy === 'find' ? 'Checking…' : 'Check against the website'}</button>${bill.busy === 'find' ? `<span class="muted" data-billnote style="margin-left:8px">${esc(bill.note)}</span>` : ''}</div>
         ${bill.error ? `<div class="muted" data-billerr style="color:#b91c1c">${esc(bill.error)}</div>` : ''}
         ${bill.said ? `<div data-billsaid style="margin:8px 0;font-weight:700;color:#166534">${esc(bill.said)}</div>` : ''}
         ${bill.rows ? `<div data-billsum style="margin:8px 0 4px"><b>${rows.length} run${rows.length === 1 ? '' : 's'}</b> in ESO, ${esc(bill.range || '')}: ${locked.length} locked, ${open.length} not locked${unsure.length ? `, ${unsure.length} ESO was not clear about (left alone)` : ''}${bill.del.length ? `, and ${bill.del.length} marked Delete` : ''}.</div>
@@ -1068,9 +1073,9 @@
     const lf = lastStatus && lastStatus.listFilter, own = bill.own || !lf;
     const from = mdyOfIso(bill.from), to = mdyOfIso(bill.to);
     if (own && (!from || !to || bill.from > bill.to)) { bill.error = 'Pick the first day and the last day (the first not after the last).'; renderPanel(); return; }
-    bill.busy = 'find'; bill.error = ''; if (!keep) bill.said = ''; renderPanel();
+    bill.busy = 'find'; bill.error = ''; bill.note = "Reading ESO's list…"; if (!keep) bill.said = ''; renderPanel();
     try {
-      const r = await pageAsk('listRuns', own ? { own: true, from, to, pad: true } : {}, 240000);
+      const r = await pageAskLong('listRuns', own ? { own: true, from, to, pad: true } : {}, 90000);
       if (!r || !r.ok) { bill.error = (r && r.error) || 'ESO did not answer.'; return; }
       // with the user's own days a day more was asked on each side: those runs only count as "in ESO" for the call log
       const dayOf = (t) => { const d = t ? new Date(t) : null; return d && !isNaN(d) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : ''; };
@@ -1078,15 +1083,23 @@
       const live = r.rows.filter(x => !x.del), marked = r.rows.filter(x => x.del), shown = live.filter(inDays);
       const count = new Map(); for (const x of live) if (x.incidentNumber) count.set(x.incidentNumber.toUpperCase(), (count.get(x.incidentNumber.toUpperCase()) || 0) + 1);
       const nums = [...new Set(shown.map(x => x.incidentNumber).filter(Boolean))], byNum = new Map(), byId = new Map(), SEL = 'id,date,runnumber,cmslevel,calltype,callsign,enroute,transport,crewmemberone,crewmembertwo,crewmemberthree';
-      const each = async (list, fn) => { for (let i = 0; i < list.length; i += 40) await fn(list.slice(i, i + 40).map(encodeURIComponent).join(',')); };
+      // the website's tables, 100 values a question and four questions at a time (thousands of runs are a few seconds this
+      // way, not minutes); each value in quotes, so a run number typed with a comma or a bracket in it cannot break the question
+      const each = async (list, what, fn) => { const parts = []; for (let i = 0; i < list.length; i += 100) parts.push(list.slice(i, i + 100).map(v => encodeURIComponent('"' + String(v).replace(/["\\]/g, '') + '"')).join(','));
+        let at = 0, n = 0; const run = async () => { while (at < parts.length) { await fn(parts[at++]); billNote(`The website: ${what}, ${Math.min(list.length, ++n * 100).toLocaleString()} of ${list.length.toLocaleString()}…`); } };
+        await Promise.all([run(), run(), run(), run()]); };
       const take = (c) => { if (byId.has(String(c.id))) return byId.get(String(c.id)); const k = String(c.runnumber == null ? '' : c.runnumber).trim(), e = { ...c, hl: null, done: false }; if (k) { if (!byNum.has(k)) byNum.set(k, []); byNum.get(k).push(e); } byId.set(String(c.id), e); return e; };
       const days = [];
       try {
-        await each(nums, async (q) => { for (const c of await agencyGet(`call_log_entries?runnumber=in.(${q})&select=${SEL}`) || []) take(c); });
-        if (own) for (let off = 0; off < 20000; off += 1000) { const page = await agencyGet(`call_log_entries?date=gte.${bill.from}&date=lte.${bill.to}&select=${SEL}&order=id&limit=1000&offset=${off}`) || []; for (const c of page) days.push(take(c)); if (page.length < 1000) break; }
-        const ids = [...byId.keys()];
-        await each(ids, async (q) => { for (const h of await agencyGet(`biller_row_highlights?call_log_entry_id=in.(${q})&select=call_log_entry_id,highlight_color,focused,cleared_from_incomplete_at`) || []) { const e = byId.get(String(h.call_log_entry_id)); if (e) e.hl = h; } });
-        await each(ids, async (q) => { for (const st of await agencyGet(`incomplete_run_status?call_log_entry_id=in.(${q})&select=call_log_entry_id,user_id,marked_done,not_mine`) || []) { const e = byId.get(String(st.call_log_entry_id)); if (e) { if (st.marked_done) e.done = true; (e.statuses = e.statuses || []).push(st); } } });
+        // with days of their own the call log of the days is read whole first (1000 at a time, every page of it), and only
+        // the run numbers it did not have are asked for one by one
+        if (own) for (let off = 0; ; off += 1000) { billNote(`The website: the call log of these days, ${off.toLocaleString()} read…`); const page = await agencyGet(`call_log_entries?date=gte.${bill.from}&date=lte.${bill.to}&select=${SEL}&order=id&limit=1000&offset=${off}`) || []; for (const c of page) days.push(take(c)); if (page.length < 1000) break; }
+        await each(nums.filter(k => !byNum.has(k)), 'the runs in the call log', async (q) => { for (const c of await agencyGet(`call_log_entries?runnumber=in.(${q})&select=${SEL}`) || []) take(c); });
+        // what is on the Incomplete page is only asked about for the entries something could be done with: those of ESO's
+        // runs, and those of the days that need a report and are on no run in ESO
+        const ids = [...new Set(nums.flatMap(k => (byNum.get(k) || []).map(e => String(e.id))).concat(days.filter(e => { const k = String(e.runnumber == null ? '' : e.runnumber).trim(); return k && !count.has(k.toUpperCase()) && !billNoReport(e); }).map(e => String(e.id))))];
+        await each(ids, 'the Incomplete page', async (q) => { for (const h of await agencyGet(`biller_row_highlights?call_log_entry_id=in.(${q})&select=call_log_entry_id,highlight_color,focused,cleared_from_incomplete_at`) || []) { const e = byId.get(String(h.call_log_entry_id)); if (e) e.hl = h; } });
+        await each(ids, 'who marked what done', async (q) => { for (const st of await agencyGet(`incomplete_run_status?call_log_entry_id=in.(${q})&select=call_log_entry_id,user_id,marked_done,not_mine`) || []) { const e = byId.get(String(st.call_log_entry_id)); if (e) { if (st.marked_done) e.done = true; (e.statuses = e.statuses || []).push(st); } } });
       } catch (e) { bill.error = 'The website\'s tables could not be read (no signal, or they are away). Nothing can be marked until they can.'; bill.rows = null; bill.cad = null; return; }
       const byWhen = (a, b) => String(a.incidentDateTime || '').localeCompare(String(b.incidentDateTime || ''));
       bill.rows = shown.map(x => ({ ...x, dup: !!x.incidentNumber && count.get(x.incidentNumber.toUpperCase()) > 1, entries: byNum.get(x.incidentNumber) || [] })).sort(byWhen);
@@ -1108,7 +1121,7 @@
       }
       bill.pick = {}; for (const row of billAll()) for (const e of row.entries) if (billPlan(row, e).tick) bill.pick[e.id] = true;
       bill.at = Date.now(); bill.range = `${r.from} to ${r.to}${r.more ? ` (${r.more} more filter${r.more === 1 ? '' : 's'})` : ''}`;
-    } finally { bill.busy = false; if (panelOpen) renderPanel(); }
+    } finally { bill.busy = false; bill.note = ''; if (panelOpen) renderPanel(); }
   }
   // the website's user for the ESO login (its id is what the website records as who marked the run): one match, or nothing is written
   async function billWho() {
@@ -3627,6 +3640,12 @@
   const pageWaits = new Map(); let pageAskN = 0;
   function pageAsk(name, payload, timeout) {
     return new Promise(res => { const id = 'q' + (++pageAskN); pageWaits.set(id, res); toPage('action', { name, ...payload, id }); setTimeout(() => { if (pageWaits.has(id)) { pageWaits.delete(id); res(null); } }, timeout || 20000); });
+  }
+  // the same, for something long (Billing's list of many months): it waits for as long as the page keeps saying it is
+  // still at it (`w.at`, set where its progress comes in) and gives up only after `idle` with nothing heard
+  function pageAskLong(name, payload, idle) {
+    return new Promise(res => { const id = 'q' + (++pageAskN); let t = 0; const w = (p) => { clearInterval(t); res(p); }; w.at = Date.now(); pageWaits.set(id, w); toPage('action', { name, ...payload, id });
+      t = setInterval(() => { if (!pageWaits.has(id)) { clearInterval(t); return; } if (Date.now() - w.at > idle) { pageWaits.delete(id); clearInterval(t); res(null); } }, 2000); });
   }
   // ---- support capture: the toolbar popup's Capture asks the top frame for the page as it is
   // (with what is typed in it, the card's own shadow DOM and same-origin frames), the card's state

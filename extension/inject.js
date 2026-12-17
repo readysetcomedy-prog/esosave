@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.20.17';
+  const VERSION = '0.20.18';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1807,20 +1807,35 @@
     const widen = (mdy, n) => { const m = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(String(mdy || '')); if (!m) return mdy; const d = new Date(+m[3], +m[1] - 1, +m[2] + n), two = (x) => String(x).padStart(2, '0'); return `${two(d.getMonth() + 1)}/${two(d.getDate())}/${d.getFullYear()}`; };
     const q = a.own ? { startDate: a.pad ? widen(a.from, -1) : a.from, endDate: a.pad ? widen(a.to, 1) : a.to, filters: [] } : S.listQuery;
     if (!q) return done({ ok: false, error: "ESO's records list has not been seen yet: open it and set its filters, or use your own days." });
-    const search = async (filters) => {
+    // every page of it, however many (a catch-up over many months is thousands of runs): the tab is told how far this is
+    // after each page, which is also what keeps it waiting; `cut` only if ESO's list is longer than could be real
+    // Days of the user's own are asked a month at a time (seen 2026-12-17: nearly two years asked as one list had ESO
+    // taking seconds a page, and the check gave up after four minutes; a short span answers in a fifth of a second). Each
+    // month starts on the day the one before ended, in case ESO's last day is not counted whole: a run met twice is kept once.
+    let cut = false;
+    const spans = (() => {
+      const day = (t) => { const m = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(String(t || '')); return m ? new Date(+m[3], +m[1] - 1, +m[2]) : null; }, mdy = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
+      const s = a.own ? day(q.startDate) : null, e = a.own ? day(q.endDate) : null; if (!s || !e || e < s) return [q];
+      const out = []; for (let d = s; ;) { const end = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 30), last = end > e ? e : end; out.push({ ...q, startDate: mdy(d), endDate: mdy(last) }); if (last >= e) break; d = last; }
+      return out;
+    })();
+    const search = async (filters, part) => {
       const rows = [];
-      for (let index = 0; index < 5000; index += 100) {
-        const res = await rawRequest({ method: 'POST', url: apiUrl('/PatientCareRecords/Search'), headers: headersFor(true), timeout: 30000, body: JSON.stringify({ ...q, index, count: 100, filters }) });
+      for (const span of spans) for (let index = 0; ; index += 100) {
+        if (rows.length >= 200000) { cut = true; break; }
+        const res = await rawRequest({ method: 'POST', url: apiUrl('/PatientCareRecords/Search'), headers: headersFor(true), timeout: 30000, body: JSON.stringify({ ...span, index, count: 100, filters }) });
         if (outcome(res) !== 'ok') return { error: outcome(res) === 'net' ? 'ESO did not answer. Check the signal and try again.' : `ESO refused the search: ${summarize(res)}` };
         const j = tryJSON(res.text), page = j && Array.isArray(j.data) ? j.data : [];
         rows.push(...page);
+        post('event', { name: 'listRunsAt', id: a.id, part, n: rows.length });
         if (page.length < 100) break;
       }
       return { rows };
     };
     const fs = Array.isArray(q.filters) ? q.filters : [];
-    const all = await search(fs); if (all.error) return done({ ok: false, error: all.error });
-    const locked = await search(fs.filter(f => f && f.fieldRef !== 'PCRSEARCHSTATUS').concat([{ fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [2] }])); if (locked.error) return done({ ok: false, error: locked.error });
+    const all = await search(fs, 'all'); if (all.error) return done({ ok: false, error: all.error });
+    const locked = await search(fs.filter(f => f && f.fieldRef !== 'PCRSEARCHSTATUS').concat([{ fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [2] }]), 'locked'); if (locked.error) return done({ ok: false, error: locked.error });
+    if (cut) return done({ ok: false, error: "ESO's list for these days is longer than can be gone through at once. Check fewer days at a time." });
     const lockedIds = new Set(locked.rows.map(r => r && r.pcrId));
     const seen = new Set(), rows = [];
     for (const r of all.rows) {

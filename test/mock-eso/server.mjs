@@ -671,7 +671,7 @@ const records = new Map();
             else if (ge) rows = rows.filter(r => r[k] != null && String(r[k]) >= ge[1]);
             else if (le) rows = rows.filter(r => r[k] != null && String(r[k]) <= le[1]);
             else if (il) rows = rows.filter(r => String(r[k] || '').toLowerCase() === il[1].toLowerCase());
-            else if (inn) { const set = inn[1].split(',').map(x => decodeURIComponent(x)); rows = rows.filter(r => set.includes(String(r[k]))); }
+            else if (inn) { const set = inn[1].split(',').map(x => decodeURIComponent(x).replace(/^"(.*)"$/, '$1')); rows = rows.filter(r => set.includes(String(r[k]))); }
           }
           // the website's own writes, as PostgREST takes them: POST adds a row, PATCH changes the rows the filters name
           if (req.method === 'POST' && u.searchParams.get('on_conflict')) { // an upsert: the row with the same values in those columns is changed, else one is added
