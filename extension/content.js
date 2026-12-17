@@ -792,6 +792,13 @@
     panel.querySelectorAll('.sview input[id], .sview [data-vc]').forEach(el => el.addEventListener('change', onSettingChange));
     signatureWire();
     panel.querySelectorAll('[data-billdate]').forEach(i => i.addEventListener('change', () => { bill[i.dataset.billdate] = i.value; }));
+    // a run number pressed is copied, and says so for a moment; it does not tick the line it is on
+    panel.querySelectorAll('[data-billcopy]').forEach(b => b.addEventListener('click', (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      const n = b.dataset.billcopy, said = (ok) => { const old = b.textContent; if (b.dataset.said) return; b.dataset.said = '1'; b.textContent = ok ? `${n} ✓ copied` : `${n} (not copied: select it)`; setTimeout(() => { b.textContent = old; delete b.dataset.said; }, 1200); };
+      const byHand = () => { try { const t = document.createElement('textarea'); t.value = n; t.style.cssText = 'position:fixed;left:-9999px;top:0'; document.body.appendChild(t); t.select(); const ok = document.execCommand('copy'); t.remove(); return ok; } catch (e) { return false; } };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(n).then(() => said(true), () => said(byHand())); else said(byHand());
+    }));
     panel.querySelectorAll('[data-billpick]').forEach(c => c.addEventListener('change', () => { bill.pick[c.dataset.billpick] = !!c.checked; renderPanel(); }));
     panel.querySelectorAll('details[data-fold]').forEach(d => d.addEventListener('toggle', () => { const k = d.dataset.fold, had = openFold.has(k); if (d.open) openFold.add(k); else openFold.delete(k); if (had !== d.open) sset({ folds: [...openFold] }); }));
     panel.querySelectorAll('.fac .facq').forEach(inp => inp.addEventListener('input', () => {
@@ -1034,8 +1041,12 @@
     const rows = bill.rows || [];
     const when = (t) => { const d = t ? new Date(t) : null; return d && !isNaN(d) ? `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : ''; };
     const crew = (e) => [e.crewmemberone, e.crewmembertwo, e.crewmemberthree].filter(Boolean).join(', ');
-    const about = (r, e) => r.state === 'none' ? [mdyOfIso(e.date), e.callsign, [e.calltype, e.cmslevel].filter(Boolean).join(' '), crew(e)] : [when(r.incidentDateTime), r.unitId, crew(e)];
-    const line = (act) => ({ r, e, p }) => `<label class="slk" data-billrun="${esc(r.incidentNumber)}" data-billentry="${esc(e.id)}" data-billact="${act}" style="cursor:pointer"><span><input type="checkbox" data-billpick="${esc(e.id)}" ${bill.pick[e.id] ? 'checked' : ''} ${bill.busy ? 'disabled' : ''} style="margin-right:8px"><b>${esc(r.incidentNumber)}</b> <span class="muted">${about(r, e).filter(Boolean).map(x => '· ' + esc(x)).join(' ')}</span></span><span class="pill ${p.tick ? (act === 'done' ? 'good' : 'bad') : 'warn'}">${esc(p.say)}</span></label>`;
+    // a run number, anywhere in the tab: pressing it copies it (the owner, 2026-12-17: to look each one up faster)
+    const num = (n) => n ? `<b data-billcopy="${esc(n)}" title="Press to copy" style="cursor:copy;user-select:text;-webkit-user-select:text;text-decoration:underline dotted;text-underline-offset:3px">${esc(n)}</b>` : '<b>(no number)</b>';
+    // ESO's list gives a unit as an id, not a name (seen on real ESO 2026-12-17): an id is not shown
+    const unit = (u) => u && !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(String(u)) ? u : '';
+    const about = (r, e) => r.state === 'none' ? [mdyOfIso(e.date), e.callsign, [e.calltype, e.cmslevel].filter(Boolean).join(' '), crew(e)] : [when(r.incidentDateTime), unit(r.unitId), crew(e)];
+    const line = (act) => ({ r, e, p }) => `<label class="slk" data-billrun="${esc(r.incidentNumber)}" data-billentry="${esc(e.id)}" data-billact="${act}" style="cursor:pointer"><span><input type="checkbox" data-billpick="${esc(e.id)}" ${bill.pick[e.id] ? 'checked' : ''} ${bill.busy ? 'disabled' : ''} style="margin-right:8px">${num(r.incidentNumber)} <span class="muted">${about(r, e).filter(Boolean).map(x => '· ' + esc(x)).join(' ')}</span></span><span class="pill ${p.tick ? (act === 'done' ? 'good' : 'bad') : 'warn'}">${esc(p.say)}</span></label>`;
     const plans = rows.flatMap(r => r.entries.map(e => ({ r, e, p: billPlan(r, e) })));
     const red = plans.filter(x => x.p.act === 'red'), done = plans.filter(x => x.p.act === 'done'), undone = plans.filter(x => x.p.act === 'undone');
     const cad = (bill.cad || []).flatMap(r => r.entries.map(e => ({ r, e, p: billPlan(r, e) }))), missing = cad.filter(x => x.p.act === 'red'), cadThere = cad.length - missing.length;
@@ -1062,9 +1073,9 @@
             : (missing.length ? missing.map(line('red')).join('') : '<div class="muted">None: every run of the call log that needs a report is in ESO.</div>')
               + (cadThere ? `<div class="muted">${cadThere} more ${cadThere === 1 ? 'is' : 'are'} on the Incomplete page already.</div>` : '')
               + (nSkip ? `<div class="muted" data-billskip>Left out, no report needed (${nSkip}): ${esc(skip.map(([k, n]) => `${n} ${k}`).join(', '))}.</div>` : '')}
-          <div class="tlsec" data-billhead="del" style="margin-top:10px">Marked Delete in ESO (${bill.del.length})</div>${bill.del.length ? bill.del.map(r => `<div class="slk" data-billdel="${esc(r.pcrId)}"><span><b>${esc(r.incidentNumber || '(no number)')}</b> <span class="muted">${[when(r.incidentDateTime), r.unitId, r.patientName].filter(Boolean).map(x => '· ' + esc(x)).join(' ')}</span></span><span class="pill warn">${st(r)}</span></div>`).join('') : '<div class="muted">None.</div>'}
-          <div class="tlsec" data-billhead="dup" style="margin-top:10px">The same run number on more than one run in ESO (${bill.dups.length})</div>${bill.dups.length ? bill.dups.map(g => `<div class="slk" data-billdup="${esc(g.number)}"><span><b>${esc(g.number)}</b> <span class="muted">· ${g.runs.length} runs: ${esc(g.runs.map(r => [when(r.incidentDateTime), r.unitId, st(r)].filter(Boolean).join(' ')).join('; '))}</span></span><span class="pill warn">nothing marked</span></div>`).join('') : '<div class="muted">None.</div>'}
-          ${noLog.length ? `<div class="muted" data-billnolog style="margin-top:8px">Not in the call log, so nothing to mark (${noLog.length}): ${esc(noLog.map(r => r.incidentNumber || '(no number)').join(', '))}.</div>` : ''}
+          <div class="tlsec" data-billhead="del" style="margin-top:10px">Marked Delete in ESO (${bill.del.length})</div>${bill.del.length ? bill.del.map(r => `<div class="slk" data-billdel="${esc(r.pcrId)}"><span>${num(r.incidentNumber)} <span class="muted">${[when(r.incidentDateTime), unit(r.unitId), r.patientName].filter(Boolean).map(x => '· ' + esc(x)).join(' ')}</span></span><span class="pill warn">${st(r)}</span></div>`).join('') : '<div class="muted">None.</div>'}
+          <div class="tlsec" data-billhead="dup" style="margin-top:10px">The same run number on more than one run in ESO (${bill.dups.length})</div>${bill.dups.length ? bill.dups.map(g => `<div class="slk" data-billdup="${esc(g.number)}"><span>${num(g.number)} <span class="muted">· ${g.runs.length} runs: ${esc(g.runs.map(r => [when(r.incidentDateTime), unit(r.unitId), st(r)].filter(Boolean).join(' ')).join('; '))}</span></span><span class="pill warn">nothing marked</span></div>`).join('') : '<div class="muted">None.</div>'}
+          ${noLog.length ? `<div class="muted" data-billnolog style="margin-top:8px">Not in the call log, so nothing to mark (${noLog.length}): ${noLog.map(r => num(r.incidentNumber)).join(', ')}.</div>` : ''}
           <div class="actions" style="margin-top:10px"><button class="a" data-act="bill-mark" ${(nRed || nDone || nUn) && !bill.busy ? '' : 'disabled'}>${bill.busy === 'mark' ? 'Updating…' : `Update the website: ${nRed} incomplete, ${nDone} cleared${nUn ? `, ${nUn} not done after all` : ''}`}</button></div>` : ''}
       </div></div>`;
   }

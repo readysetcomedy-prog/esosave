@@ -4457,6 +4457,15 @@ test('Billing: a tab of the card for the owner and whoever they give it to; ESO\
     for (const k of ['CAD-2', 'CAD-4', 'CAD-7', 'CAD-8', 'OTHER-1']) assert.equal(of(k), undefined, k + ' needs no report, or is not of these days');
     { const sk = await bq('[data-billskip]'); assert.match(sk, /^Left out, no report needed \(4\): /); for (const w of ['1 transfer never transported', '1 cancelled before en route', '1 with no run number', '1 Assisting']) assert.ok(sk.includes(w), w); }
     assert.match(await bq('[data-billentry="cl-n1"]'), /09\/15\/2026.*RM-1.*911 Effingham ALS-E.*jdoe, asmith/, 'a call log run is shown by its day, truck, call and crew');
+    // any run number the check brings back copies itself when pressed, and pressing it does not tick its line
+    await T.context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+    for (const [sel, want] of [['[data-billentry="cl-n1"] [data-billcopy]', 'CAD-1'], [`[data-billdel="${ids.k}"] [data-billcopy]`, n.k], ['[data-billdup="DUP-1"] [data-billcopy]', 'DUP-1'], ['[data-billnolog] [data-billcopy]', n.b], [`[data-billrun="${n.a}"] [data-billcopy]`, n.a]]) {
+      await bclick(sel);
+      await waitFor(async () => /✓ copied/.test((await bq(sel)) || ''), { label: 'copied ' + want });
+      assert.equal(await T.page.evaluate(() => navigator.clipboard.readText()), want);
+    }
+    assert.deepEqual(of('CAD-1').slice(1), (await lines()).find(y => y[0] === 'CAD-1').slice(1)); assert.equal((await lines()).find(y => y[0] === 'CAD-1')[3], 'unticked', 'copying is not ticking');
+    await sleep(1400);
     assert.deepEqual(of(n.c).slice(1), ['done', 'still red, never marked done', 'ticked'], 'locked but never marked done: marked done and cleared');
     assert.deepEqual(of(n.g).slice(1), ['done', 'marked done, not cleared', 'ticked'], 'marked done by its crew but still on the page: cleared');
     assert.deepEqual(of(n.f).slice(1), ['done', 'yellow, never marked done: cleared with a note', 'ticked'], 'yellow and locked but never marked done: cleared, with a note in its thread');

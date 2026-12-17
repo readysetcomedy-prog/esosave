@@ -560,6 +560,11 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.19: a run number in the Billing tab copies itself when pressed** (the owner, after his first real check:
+  "so i can check them faster"). Every number the check brings back, in every list and in the "not in the call log"
+  line, is `[data-billcopy]` (`num()` in `billingUi`): a press copies it, says "✓ copied" for a moment, and does not
+  tick the line. His screen also showed ESO's `unitId` is an id, not a truck's name, on real ESO: an id is no longer
+  shown (`unit()`); ESO's list has no name for the unit.
 - **0.20.18: the Billing check over many months** (the owner checked 01/2025 to 12/2026 to catch up and it sat on
   "Checking…" for minutes). Three things were wrong at that size. `listRuns` stopped at 5000 runs without saying so,
   which would have shown every later call as "not in ESO": it now reads every page (and refuses outright past
