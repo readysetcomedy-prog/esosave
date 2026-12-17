@@ -560,6 +560,15 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **The whole suite, 2026-12-17, at 0.20.19, and iPad build 21** (asked for with the build). 95 of 96 on both
+  builds; the one failure, on both, was the Billing test's new copy check, a slip of the test: in a whole run an
+  earlier test's run is also "not in the call log", and the check pressed the first number of that line. It now
+  presses its own run's number, and passes with that earlier test before it. Nothing of the extension was wrong.
+  Build 21 (0.20.19) was made and sent to Apple from here, the way the owner's other app goes: in `ios-app/`,
+  `npx eas-cli build --platform ios --profile production --non-interactive --no-wait`, then
+  `npx eas-cli submit --platform ios --id <build id> --profile production --non-interactive --no-wait`, with the
+  owner's Expo token in `EXPO_TOKEN` (his, kept outside this repo: never written here). `ios-app/eas.json` names the
+  App Store Connect app so the submit asks nothing. Build and submit only when he says so, each time.
 - **0.20.19: a run number in the Billing tab copies itself when pressed** (the owner, after his first real check:
   "so i can check them faster"). Every number the check brings back, in every list and in the "not in the call log"
   line, is `[data-billcopy]` (`num()` in `billingUi`): a press copies it, says "✓ copied" for a moment, and does not

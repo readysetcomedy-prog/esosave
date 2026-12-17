@@ -4459,7 +4459,7 @@ test('Billing: a tab of the card for the owner and whoever they give it to; ESO\
     assert.match(await bq('[data-billentry="cl-n1"]'), /09\/15\/2026.*RM-1.*911 Effingham ALS-E.*jdoe, asmith/, 'a call log run is shown by its day, truck, call and crew');
     // any run number the check brings back copies itself when pressed, and pressing it does not tick its line
     await T.context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
-    for (const [sel, want] of [['[data-billentry="cl-n1"] [data-billcopy]', 'CAD-1'], [`[data-billdel="${ids.k}"] [data-billcopy]`, n.k], ['[data-billdup="DUP-1"] [data-billcopy]', 'DUP-1'], ['[data-billnolog] [data-billcopy]', n.b], [`[data-billrun="${n.a}"] [data-billcopy]`, n.a]]) {
+    for (const [sel, want] of [['[data-billentry="cl-n1"] [data-billcopy]', 'CAD-1'], [`[data-billdel="${ids.k}"] [data-billcopy]`, n.k], ['[data-billdup="DUP-1"] [data-billcopy]', 'DUP-1'], [`[data-billnolog] [data-billcopy="${n.b}"]`, n.b], [`[data-billrun="${n.a}"] [data-billcopy]`, n.a]]) {
       await bclick(sel);
       await waitFor(async () => /✓ copied/.test((await bq(sel)) || ''), { label: 'copied ' + want });
       assert.equal(await T.page.evaluate(() => navigator.clipboard.readText()), want);
