@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ESO Save",
-  "version": "0.20.5",
+  "version": "0.20.19",
   "description": "Keeps every ESO EHR change on this device until ESO confirms it saved. Warns on lost signal and restores runs.",
   "permissions": [
     "storage",
@@ -36,6 +36,7 @@
       "js": [
         "assess-catalog.js",
         "facesheet.js",
+        "help.js",
         "content.js"
       ],
       "run_at": "document_start",
@@ -46,7 +47,8 @@
     {
       "resources": [
         "inject.js",
-        "icons/logo.png"
+        "icons/logo.png",
+        "help/*"
       ],
       "matches": [
         "https://www.esosuite.net/*"

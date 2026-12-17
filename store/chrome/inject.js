@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.20.5';
+  const VERSION = '0.20.19';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -878,6 +878,24 @@
   // the two questions ESO then asks goes as ESO's own, which is quick). If ESO does not ask after that, the page is loaded
   // again: ESO's first question then goes with the bar's. Whether real ESO follows its address like this is NOT confirmed
   // (the log below says, in a capture); ESO's Filters panel is never opened or pressed (it did nothing, and it showed).
+  // ESO's records list is an AngularJS page with ui-router (seen in the captures of 2026-12-15: `<emr-app ng-strict-di>`,
+  // `ng-click`, `ui-sref`). Its injector is on the app's element, and `$state.reload()` makes the page's own code start
+  // over (so the list asks again) without the browser loading anything: what the owner asked for, ESO being slow to load.
+  // NOT seen working on real ESO yet; where it is not there or does nothing, `listGo` goes on as before.
+  function listApp() {
+    try { const A = window.angular; if (!A || typeof A.element !== 'function') return null;
+      for (const sel of ['emr-app', '[ng-strict-di]', '[ng-app]', 'body', 'html']) { const el = document.querySelector(sel), w = el && A.element(el), inj = w && typeof w.injector === 'function' ? w.injector() : null; if (inj && typeof inj.has === 'function' && inj.has('$state')) return inj; }
+    } catch (e) { /* not that kind of page */ }
+    return null;
+  }
+  function listSoft(inj) {
+    try { const st = inj.get('$state'); if (!st || typeof st.reload !== 'function') return false;
+      const run = () => { try { const p = st.reload(st.current && st.current.name ? st.current.name : undefined); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (e) { listNote('drawing the list again failed: ' + (e && e.message)); } };
+      const tm = inj.has('$timeout') ? inj.get('$timeout') : null; /* inside the app's own turn, so what it starts is carried through */
+      if (typeof tm === 'function') tm(run, 0); else run();
+      return true;
+    } catch (e) { listNote('ESO\'s app could not be told: ' + (e && e.message)); return false; }
+  }
   async function listGo(a) {
     if (!/#\/search/i.test(location.hash || '')) return;
     if (S.listGoing) { S.listGoAgain = a || {}; return; } // one at a time: a change meanwhile is asked once this one is done
@@ -889,8 +907,12 @@
       if (m) { try { sessionStorage.setItem('esosave.listTpl', JSON.stringify(m[1])); } catch (e) { /* this page only */ } }
       const tpl = (m && m[1]) || listRead('esosave.listTpl', true) || '4', bare = '#/search', named = `#/search?template=${tpl}`, target = want ? bare : named, other = want ? named : bare;
       listNote(`go${a && a.auto ? ' (by itself)' : ''}: ${want ? 'a search' : 'cleared'}, address ${m ? 'with a template' : 'bare'}`);
-      if (h !== target) { location.hash = target; if (await asked(2500)) { listNote('address changed: ESO asked again'); return; } listNote('address changed: ESO did not ask'); }
-      else { S.listPass = Date.now(); location.hash = other; const y1 = await asked(1500); S.listPass = 0; location.hash = target; const y2 = y1 ? await asked(2500) : false;
+      const inj = listApp();
+      if (h !== target) { location.hash = target; if (await asked(inj ? 700 : 2500)) { listNote('address changed: ESO asked again'); return; } listNote('address changed: ESO did not ask'); }
+      // ESO's own app is told to draw this page again (0.20.7): the list asks again and the page is not loaded
+      if (inj && listSoft(inj)) { if (await asked(3000)) { listNote('ESO\'s app drew the list again: it asked, the page was not loaded'); return; } listNote('ESO\'s app was told to draw the list again: it did not ask'); }
+      else if (!inj) listNote('ESO\'s app could not be reached from the page');
+      if (h === target) { S.listPass = Date.now(); location.hash = other; const y1 = await asked(1500); S.listPass = 0; location.hash = target; const y2 = y1 ? await asked(2500) : false;
         listNote(`address left and come back to: ESO ${y1 ? (y2 ? 'asked both times' : 'asked on the way only') : 'did not ask'}`); if (y2) return; }
       // the page is loaded again. Only for something the person pressed, and no more than three times in half a minute: a page
       // that reloads itself over and over is worse than a list one search behind.
@@ -1780,30 +1802,51 @@
   async function listRuns(a) {
     const done = (r) => post('event', { name: 'listRuns', id: a.id, ...r });
     if (!S.xsrf) return done({ ok: false, error: 'Open any ESO page first so the extension can see your session.' });
-    const q = a.own ? { startDate: a.from, endDate: a.to, filters: [] } : S.listQuery;
+    // `pad` (own days only): a day more is asked on each side, so a run of the call log's last day that ESO dates just past
+    // midnight is still found by its number; the tab leaves those outside its days out of everything but that match
+    const widen = (mdy, n) => { const m = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(String(mdy || '')); if (!m) return mdy; const d = new Date(+m[3], +m[1] - 1, +m[2] + n), two = (x) => String(x).padStart(2, '0'); return `${two(d.getMonth() + 1)}/${two(d.getDate())}/${d.getFullYear()}`; };
+    const q = a.own ? { startDate: a.pad ? widen(a.from, -1) : a.from, endDate: a.pad ? widen(a.to, 1) : a.to, filters: [] } : S.listQuery;
     if (!q) return done({ ok: false, error: "ESO's records list has not been seen yet: open it and set its filters, or use your own days." });
-    const search = async (filters) => {
+    // every page of it, however many (a catch-up over many months is thousands of runs): the tab is told how far this is
+    // after each page, which is also what keeps it waiting; `cut` only if ESO's list is longer than could be real
+    // Days of the user's own are asked a month at a time (seen 2026-12-17: nearly two years asked as one list had ESO
+    // taking seconds a page, and the check gave up after four minutes; a short span answers in a fifth of a second). Each
+    // month starts on the day the one before ended, in case ESO's last day is not counted whole: a run met twice is kept once.
+    let cut = false;
+    const spans = (() => {
+      const day = (t) => { const m = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(String(t || '')); return m ? new Date(+m[3], +m[1] - 1, +m[2]) : null; }, mdy = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
+      const s = a.own ? day(q.startDate) : null, e = a.own ? day(q.endDate) : null; if (!s || !e || e < s) return [q];
+      const out = []; for (let d = s; ;) { const end = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 30), last = end > e ? e : end; out.push({ ...q, startDate: mdy(d), endDate: mdy(last) }); if (last >= e) break; d = last; }
+      return out;
+    })();
+    const search = async (filters, part) => {
       const rows = [];
-      for (let index = 0; index < 5000; index += 100) {
-        const res = await rawRequest({ method: 'POST', url: apiUrl('/PatientCareRecords/Search'), headers: headersFor(true), timeout: 30000, body: JSON.stringify({ ...q, index, count: 100, filters }) });
+      for (const span of spans) for (let index = 0; ; index += 100) {
+        if (rows.length >= 200000) { cut = true; break; }
+        const res = await rawRequest({ method: 'POST', url: apiUrl('/PatientCareRecords/Search'), headers: headersFor(true), timeout: 30000, body: JSON.stringify({ ...span, index, count: 100, filters }) });
         if (outcome(res) !== 'ok') return { error: outcome(res) === 'net' ? 'ESO did not answer. Check the signal and try again.' : `ESO refused the search: ${summarize(res)}` };
         const j = tryJSON(res.text), page = j && Array.isArray(j.data) ? j.data : [];
         rows.push(...page);
+        post('event', { name: 'listRunsAt', id: a.id, part, n: rows.length });
         if (page.length < 100) break;
       }
       return { rows };
     };
     const fs = Array.isArray(q.filters) ? q.filters : [];
-    const all = await search(fs); if (all.error) return done({ ok: false, error: all.error });
-    const locked = await search(fs.filter(f => f && f.fieldRef !== 'PCRSEARCHSTATUS').concat([{ fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [2] }])); if (locked.error) return done({ ok: false, error: locked.error });
+    const all = await search(fs, 'all'); if (all.error) return done({ ok: false, error: all.error });
+    const locked = await search(fs.filter(f => f && f.fieldRef !== 'PCRSEARCHSTATUS').concat([{ fieldRef: 'PCRSEARCHSTATUS', itemId: 6, value: [2] }]), 'locked'); if (locked.error) return done({ ok: false, error: locked.error });
+    if (cut) return done({ ok: false, error: "ESO's list for these days is longer than can be gone through at once. Check fewer days at a time." });
     const lockedIds = new Set(locked.rows.map(r => r && r.pcrId));
     const seen = new Set(), rows = [];
     for (const r of all.rows) {
       if (!r || !r.pcrId || r.deleted || seen.has(r.pcrId)) continue; seen.add(r.pcrId);
       const st = String(r.status || ''), saysOpen = /UNLOCK|DRAFT|MOBILE|PROGRESS/i.test(st), saysLocked = !saysOpen && /LOCK/i.test(st), among = lockedIds.has(r.pcrId);
-      rows.push({ pcrId: r.pcrId, incidentNumber: String(r.incidentNumber || '').trim(), incidentDateTime: r.incidentDateTime || null, unitId: r.unitId || null, state: among && !saysOpen ? 'locked' : !among && !saysLocked ? 'open' : 'unsure' });
+      // a run somebody marked for deleting (Delete or Deleted typed into its number or its patient's name): told so, and
+      // only then is the name passed on, so it can be found in ESO's list
+      const number = String(r.incidentNumber || '').trim(), name = String(r.patientName || '').trim(), del = /delet/i.test(number + ' ' + name);
+      rows.push({ pcrId: r.pcrId, incidentNumber: number, incidentDateTime: r.incidentDateTime || null, unitId: r.unitId || null, state: among && !saysOpen ? 'locked' : !among && !saysLocked ? 'open' : 'unsure', ...(del ? { del: true, patientName: name } : {}) });
     }
-    done({ ok: true, rows, from: q.startDate, to: q.endDate, more: fs.filter(f => f && f.fieldRef !== 'PCRSEARCHSTATUS').length });
+    done({ ok: true, rows, from: a.own ? a.from : q.startDate, to: a.own ? a.to : q.endDate, more: fs.filter(f => f && f.fieldRef !== 'PCRSEARCHSTATUS').length });
   }
   // The run's treatments, the patient's birthday and weight and the primary impression, as the tabs hold them now: what the
   // website's Drug Administration/Waste form asks for beside what ESO's Controlled Substances form has.
@@ -2014,7 +2057,7 @@
     const fit = (a, v) => { const n = typeof v === 'string' ? maxLen.get(a) : 0; if (!n || v.length <= n) return v; const cut = v.slice(0, n), sp = cut.lastIndexOf(' '); return (sp > n * 0.6 ? cut.slice(0, sp) : cut).trim(); };
     for (const [a, f] of Object.entries(body.fields || {})) {
       if (!f || !f.r) continue;
-      if (f.clear === true) { push({ verb: 'EDIT', address: a, fieldRef: f.r, value: null, dataType: f.t }); continue; } // a choice un-picked that is on the run: cleared as ESO's own screen clears it
+      if (f.clear === true) { push({ verb: 'EDIT', address: a, fieldRef: f.r, value: /^(string|phone|ssn)$/.test(f.t) ? '' : null, dataType: f.t }); continue; } // an answer taken off that is on the run: cleared as ESO's own screen clears it (a text box emptied is an empty text, anything else is null: seen in recorded runs)
       if (f.t === 'multiselect') {
         // choices to take off the run first (a crew member's role un-picked in the Quick PCR), then the ones to add
         for (const v of (Array.isArray(f.del) ? f.del : [])) if (v !== null && v !== '') push({ verb: 'DELETE', address: `${a}.['${v}']`, fieldRef: f.r, value: null, dataType: 'multiselect' });
@@ -2090,7 +2133,10 @@
     const extra = Array.isArray(a.extra) ? a.extra.filter(op => op && typeof op.address === 'string' && /^patient\./.test(op.address)) : [];
     const total = scopes.reduce((n, sc) => n + byScope[sc].length, 0);
     const rem = Array.isArray(a.remove) ? a.remove.filter(x => x && typeof x.root === 'string' && x.r && (x.eso || (x.id != null && x.key))) : [];
-    if (!total && !extra.length && !rem.length) return fail('The template is empty.');
+    // (0.20.13) what goes beside the fields counts as something to send: the protocols' Adult or Child and the patient's place.
+    // A send of only one of those (Adult picked after a protocol was already on the run as Child) was answered "empty" here,
+    // never reached the protocols, and was tried again every 45 seconds for nothing while the button said Sent.
+    if (!total && !extra.length && !rem.length && a.protocolAge == null && !a.place) return fail('The template is empty.');
     let done = 0, held = false; const refused = [], written = [];
     const fieldName = (op) => { const addr = op.address.replace(/\.\['[^']*'\]/g, ''); const f = ((S.catalog && S.catalog.fields) || []).find(x => x.a === addr || x.a === addr.replace(/\.[^.]+$/, '')); return f ? f.n : addr; };
     if (!a.auto) post('event', { name: 'templateProgress', recordId: a.recordId, done, total, scope: scopes[0] });
@@ -2479,6 +2525,10 @@
         else if (a.name === 'attachUpload') { uploadScan(a); }
         else if (a.name === 'cadInUse') { cadInUse(a); }
         else if (a.name === 'listGo') { listGo(a).catch(() => {}); }
+        // (0.20.10) the bar is up, it has filters, and ESO's list is on screen: if this page side has not seen ESO ask for its
+        // list at all, ESO asked before it was in (Safari: the page side is put in a moment after the page starts; in Chrome it
+        // is there first), and the list on screen is ESO's own while the bar says otherwise. Asked again, without a reload.
+        else if (a.name === 'listLate') { if (!(S.listN || 0) && listWant()) { listNote('ESO had asked before ESO Save was in: asked again'); listGo({ auto: true }).catch(() => {}); } }
         else if (a.name === 'runModels') { runModels(a); }
         else if (a.name === 'knownModels') { knownModels(a); }
         else if (a.name === 'attachRemove') { removeAttachments(a).catch(e => post('event', { name: 'attachRemoved', id: a.id, ok: false, error: String(e && e.message || e), gone: [] })); }
