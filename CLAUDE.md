@@ -590,6 +590,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
     rows. The owner sent a real screenshot only to show the look: NEVER a real employee's name, a
     real address or a real run number in a picture ("don't use that ... name ... change the
     address and the run number").
+  - *No real person in a picture or in the tests* (the owner, the same day, of an employee's name
+    that was the witness in the controlled substance pictures: "I would rather they not have a
+    real person"; "you can use me though"). The pictures were retaken with the owner as the
+    witness, and the three employees' names the tests seeded as website users were replaced with
+    made-up ones (Jordan Doe, Taylor Hale, Erin Ford). Use only made-up people, or the owner
+    (GASTON, MICHAEL), in tests, the stand-in and pictures. The old names remain in this public
+    repository's earlier commits.
 - **0.20.12: the Quick PCR sends every change, taking an answer out included** (the owner, 2026-12-16, on
   real ESO in Chrome: an answer taken back off the form stayed on the run, the button said Sent, and
   the form filled it back in the next time; "that should have always been how it worked").

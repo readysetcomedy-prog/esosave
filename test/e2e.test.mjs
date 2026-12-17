@@ -1566,11 +1566,11 @@ test('settings follow the ESO login: a row per login in the agency table; locked
 
 test('CAD import: only a run the call log shows you on may be imported', async () => {
   const seed = (table, rows) => fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table, rows }) });
-  await seed('users', [{ username: 'thocq', first_name: 'Trent', last_name: 'Hocq' }, { username: 'efear', first_name: 'Emma', last_name: 'Fear' }, { username: 'tmedic', first_name: 'Medic', last_name: 'Test' }, { username: 'cberg', first_name: 'Chad', last_name: 'Berg' }]);
+  await seed('users', [{ username: 'thale', first_name: 'Taylor', last_name: 'Hale' }, { username: 'eford', first_name: 'Erin', last_name: 'Ford' }, { username: 'tmedic', first_name: 'Medic', last_name: 'Test' }, { username: 'jdoe', first_name: 'Jordan', last_name: 'Doe' }]);
   await seed('call_log_entries', [
-    { runnumber: '260918-024', callsign: 'RM-23', crewmemberone: 'thocq', crewmembertwo: 'efear', crewmemberthree: '', cmslevel: 'ALS-E', createdat: '2026-09-18T16:21:00Z' },
-    { runnumber: '260918-017', callsign: 'RM-16', crewmemberone: 'tmedic', crewmembertwo: 'cberg', crewmemberthree: '', cmslevel: 'BLS-E', createdat: '2026-09-18T12:54:00Z' },
-    { runnumber: '260918-031', callsign: 'QRV-2', crewmemberone: 'cberg', crewmembertwo: 'tmedic', crewmemberthree: '', cmslevel: 'ALS-NE', createdat: '2026-09-18T10:07:00Z' },
+    { runnumber: '260918-024', callsign: 'RM-23', crewmemberone: 'thale', crewmembertwo: 'eford', crewmemberthree: '', cmslevel: 'ALS-E', createdat: '2026-09-18T16:21:00Z' },
+    { runnumber: '260918-017', callsign: 'RM-16', crewmemberone: 'tmedic', crewmembertwo: 'jdoe', crewmemberthree: '', cmslevel: 'BLS-E', createdat: '2026-09-18T12:54:00Z' },
+    { runnumber: '260918-031', callsign: 'QRV-2', crewmemberone: 'jdoe', crewmembertwo: 'tmedic', crewmemberthree: '', cmslevel: 'ALS-NE', createdat: '2026-09-18T10:07:00Z' },
   ]);
   const id = await freshRun();
   await app(() => window.app.openTab('Incident'));
@@ -1578,7 +1578,7 @@ test('CAD import: only a run the call log shows you on may be imported', async (
   const pick = async (incident) => { await app((n) => Array.from(document.querySelectorAll('eso-modal grid-row[data-cad]')).find(r => r.textContent.includes(n)).click(), incident); await app(() => document.querySelector('eso-modal .import').click()); };
   await app(() => document.getElementById('cadimport').click());
   await waitFor(() => app(() => !!document.querySelector('eso-modal .import')), { label: 'CAD dialog' });
-  // a run whose crew (thocq, efear) does not include TEST, MEDIC
+  // a run whose crew (thale, eford) does not include TEST, MEDIC
   await pick('260918-024');
   await waitFor(async () => /not associated with this run/.test((await box()) || ''), { label: 'told it is not their run' });
   assert.equal(await app(() => window.app.cadImports), 0, 'ESO never saw the press');
@@ -2564,8 +2564,8 @@ test('Don\'t use ESO Save: ticked at the top of Settings, it is saved to the log
 
 test('CAD import: a run number already on another run cannot be imported again; the run that holds it may take it again for updates', async () => {
   const seed = (table, rows) => fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table, rows }) });
-  await seed('users', [{ username: 'tmedic', first_name: 'Medic', last_name: 'Test' }, { username: 'cberg', first_name: 'Chad', last_name: 'Berg' }]);
-  await seed('call_log_entries', [{ runnumber: '260918-017', callsign: 'RM-16', crewmemberone: 'tmedic', crewmembertwo: 'cberg', crewmemberthree: '', cmslevel: 'BLS-E', createdat: '2026-09-18T12:54:00Z' }]);
+  await seed('users', [{ username: 'tmedic', first_name: 'Medic', last_name: 'Test' }, { username: 'jdoe', first_name: 'Jordan', last_name: 'Doe' }]);
+  await seed('call_log_entries', [{ runnumber: '260918-017', callsign: 'RM-16', crewmemberone: 'tmedic', crewmembertwo: 'jdoe', crewmemberthree: '', cmslevel: 'BLS-E', createdat: '2026-09-18T12:54:00Z' }]);
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
   const box = () => T.page.evaluate(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox'); return b ? b.textContent : null; });
   const pick = async (incident) => { await app((n) => Array.from(document.querySelectorAll('eso-modal grid-row[data-cad]')).find(r => r.textContent.includes(n)).click(), incident); await app(() => document.querySelector('eso-modal .import').click()); };
@@ -4253,7 +4253,7 @@ test('Signatures tab: ESO\'s Controlled Substances form has a Send to Ruralmed b
   const table = (name) => fetch(`${T.base}/__db/${name}`, { headers: { apikey: 'test-anon' } }).then(r => r.json());
   const seed = (name, rows) => fetch(T.base + '/__db_seed', { method: 'POST', body: JSON.stringify({ table: name, rows }) });
   const mails = () => fetch(T.base + '/__fn_mails').then(r => r.json());
-  await seed('users', [{ id: 'u-medic', username: 'tmedic', first_name: 'Medic', last_name: 'Test' }, { id: 'u-berg', username: 'cberg', first_name: 'Chad', last_name: 'Berg' }]);
+  await seed('users', [{ id: 'u-medic', username: 'tmedic', first_name: 'Medic', last_name: 'Test' }, { id: 'u-doe', username: 'jdoe', first_name: 'Jordan', last_name: 'Doe' }]);
   await seed('form_submissions', []);
   const id = await freshRun();
   await signedIn('TEST, MEDIC');
@@ -4275,7 +4275,7 @@ test('Signatures tab: ESO\'s Controlled Substances form has a Send to Ruralmed b
   const q = (sel) => shEval((s) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector(s); return el ? { text: el.textContent, r: (({ left, right, top, bottom, width, height }) => ({ left, right, top, bottom, width, height }))(el.getBoundingClientRect()) } : null; }, sel);
   assert.equal(await q('[data-waste=send]'), null, 'no button until ESO\'s form is open');
   // ESO's form: one medication with its waste, its witness and their signature; a second with no witness signature
-  await app(() => { window.app.openControlled([{ drug: 'Aspirin', amount: '1 mg', person: 'BERG, CHAD', title: 'EMT', signed: true }, { drug: 'Oxygen', amount: '', witness: 'Nurse Jones' }]); });
+  await app(() => { window.app.openControlled([{ drug: 'Aspirin', amount: '1 mg', person: 'DOE, JORDAN', title: 'EMT', signed: true }, { drug: 'Oxygen', amount: '', witness: 'Nurse Jones' }]); });
   await waitFor(async () => !!(await q('[data-waste=send]')), { label: 'the button on ESO\'s form' });
   const ok = await app(() => (({ left, right, top, bottom, height }) => ({ left, right, top, bottom, height }))(document.querySelector('controlled-substances-signatures .shelf-header-controls button').getBoundingClientRect()));
   const btn = await q('[data-waste=send]'), note = await app(() => { const n = document.querySelector('controlled-substances-signatures main .content > [data-esosave-waste-note]'), f = document.querySelector('controlled-substances-signatures shelf-panel-section'), h = document.querySelector('controlled-substances-signatures header');
@@ -4292,7 +4292,7 @@ test('Signatures tab: ESO\'s Controlled Substances form has a Send to Ruralmed b
   await waitFor(async () => (await wval('[data-w=date]')) !== null, { label: 'the check-and-send window' });
   const e0 = '[data-wentry="0"] ', e1 = '[data-wentry="1"] ';
   assert.deepEqual([await wval('[data-w=date]'), await wval('[data-w=box]'), await wval('[data-w=oldTag]'), await wval('[data-w=newTag]')], ['2026-09-15', '', '', ''], 'the day the drug was given; the drug box and the two tags are asked');
-  assert.deepEqual([await wval(e0 + '[data-we=dosage]'), await wval(e0 + '[data-we=route]'), await wval(e0 + '[data-we=time]'), await wval(e0 + '[data-we=amount]'), await wval(e0 + '[data-we=witness]')], ['4 mg', 'IV', '14:31', '1 mg', 'BERG, CHAD'], 'the last dose with its measure, the route, the time, the waste and the witness');
+  assert.deepEqual([await wval(e0 + '[data-we=dosage]'), await wval(e0 + '[data-we=route]'), await wval(e0 + '[data-we=time]'), await wval(e0 + '[data-we=amount]'), await wval(e0 + '[data-we=witness]')], ['4 mg', 'IV', '14:31', '1 mg', 'DOE, JORDAN'], 'the last dose with its measure, the route, the time, the waste and the witness');
   assert.match((await q('[data-wentry="0"]')).text, /Given more than once on this run \(14:22 2 mg; 14:31 4 mg\)/);
   assert.deepEqual([await wval(e1 + '[data-we=dosage]'), await wval(e1 + '[data-we=route]'), await wval(e1 + '[data-we=time]'), await wval(e1 + '[data-we=witness]')], ['', '', '', 'Nurse Jones'], 'a drug that is not on the Flowchart is asked about');
   assert.match((await q('[data-wentry="1"]')).text, /has not signed in ESO yet/);
@@ -4313,7 +4313,7 @@ test('Signatures tab: ESO\'s Controlled Substances form has a Send to Ruralmed b
   await waitFor(async () => (await table('form_submissions')).length === 1 && (await mails()).length === 2, { label: 'the form is on the website, the managers told' });
   const rows = await table('form_submissions'), d0 = rows[0].data;
   assert.deepEqual(rows.map(r => [r.form_id, r.form_type, r.submitted_by, r.status_flag, r.is_expiration_check, r.expiration_data, r.source]), [[null, 'drug_form', 'u-medic', 'red_alert', false, null, 'web']], 'one row, as the website\'s Forms page makes it, by the website user this ESO login is');
-  assert.deepEqual([d0.form_type, d0.date, d0.ambulance_number, d0.old_tag_number, d0.new_tag_number, d0.old_tag_missing, d0.run_number, d0.patient_weight, d0.witnessName], ['drug_form', '2026-09-15', 'DB-7', '0041877', '0041902', false, inc, '81.6', 'BERG, CHAD'], 'the box and both tags, each in its own place');
+  assert.deepEqual([d0.form_type, d0.date, d0.ambulance_number, d0.old_tag_number, d0.new_tag_number, d0.old_tag_missing, d0.run_number, d0.patient_weight, d0.witnessName], ['drug_form', '2026-09-15', 'DB-7', '0041877', '0041902', false, inc, '81.6', 'DOE, JORDAN'], 'the box and both tags, each in its own place');
   assert.deepEqual(d0.medications, [{ drug_name: 'Aspirin', drug_dosage: '4 mg', drug_route: 'IV', drug_time: '14:31', indication: 'Chest Pain', replaced: true, waste_amount: '1 mg' }, { drug_name: 'Oxygen', drug_dosage: '15 L/min', drug_route: 'IN', drug_time: '14:25', indication: 'Chest Pain', replaced: false, waste_amount: null }], 'every medication on the one form');
   assert.deepEqual([d0.drug_name, d0.drug_dosage, d0.drug_route, d0.drug_time, d0.indication, d0.replaced, d0.waste_amount], ['Aspirin', '4 mg', 'IV', '14:31', 'Chest Pain', true, '1 mg'], 'the first one repeated at the top, as the website does');
   assert.ok(Number(d0.patient_age) >= 74, 'the age, from the date of birth');
