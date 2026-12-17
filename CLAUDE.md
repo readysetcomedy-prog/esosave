@@ -560,6 +560,11 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.16: the folded-strip example shows only when Monitor Printout is chosen** (0.20.15 put it on the
+  Attach page from the start with a Hide button; the owner, told that the tip and its OK come before
+  the scanner: "that is actually better so it doesn't have to show if they haven't chosen
+  monitor"). 0.20.15 is reverted whole: the drawing is in the tip again, between the words and the
+  OK. Do not show it before Monitor Printout is chosen.
 - **0.20.14: the example of a folded monitor strip** (the owner, 2026-12-17, with two photographs of a
   real strip to show the look: "draw something similar ... put this in the attachments how to AND
   when they choose monitor and it explains that, it also shows the example"). `help/strip-fold.jpg`
