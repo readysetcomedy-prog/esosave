@@ -38,13 +38,32 @@ LIFENET. Scanning the printout (Monitor Printout, read by the AI) stays as it is
   `[u16 year][month][day][hour][minute][second]`.
 - Sections seen: 1 the device and the record (model, part and serial numbers, device name, start
   date and time, a record id of the start time and the serial); 919 software id; 920 the test log
-  (User Test, the daily self-tests); 923 the event log (an index, a date-time, milliseconds since
-  the start, an event code, not yet named); 925 the vitals log, an entry every 30 seconds with its
-  time; 927 configuration and software versions; 924 where it was sent (BLUETOOTH).
-- The one file he sent (a 7-minute power-on, nothing connected) has NO readings: every vitals
-  entry holds the same placeholder. **Which tags are heart rate, SpO2, blood pressure, EtCO2 and
-  respirations is NOT known.** It had no patient name or id in it. The owner: "No phi ever comes
-  with". The file itself is not in this repo and must not be (it carries the device's serial).
+  (User Test, the daily self-tests); 923 the event log (decoded below); 925 the vitals log, an entry every 30 seconds with its
+  time (not decoded, not needed); 927 configuration and software versions; 924 where it was sent (BLUETOOTH).
+- The first file he sent (a 7-minute power-on, nothing connected) has NO readings. It had no
+  patient name or id in it. The owner: "No phi ever comes with". No file of his is in this repo
+  and none may be (they carry the device's serial, and the later ones a real call's readings).
+- **The vitals ARE decoded (2026-12-17, two files of one real call and its printed code summary:
+  every line of the printout's event table matched).** They are in section 923, the event log,
+  of the first block; section 925 was empty in the small file. Each record of 923 is
+  `[u8 tag][u16 length]` then `[u16 index][u16 year][month][day][hour][minute][second][0]
+  [u32 ticks since power on, 500 a second][u32 500000]` and then what the tag holds:
+  - `0x14` power: one byte, 4 on, 3 off.
+  - `0x12` a Vital Signs line (the monitor's own, every 5 minutes, and one with each NIBP and
+    with Initial Rhythm): records inside it, `[u8 tag][u16 length][value]`: `0x01` heart rate
+    `[u16 value][u8 valid]`; `0x02` SpO2 `[u16 SpO2][u16 pulse rate][u8 valid]`; `0xfc` the
+    index of the event it came with (the NIBP record, the Initial Rhythm); `0x09` one byte and
+    `0x0a` six, not named; `0x11` and `0x12`, `ff …` on this call: channels that were not in
+    use, most likely EtCO2 and respirations, NOT yet told apart (needs a call with capnography).
+    A value with valid 0 printed as `---`. `0x01` is absent while there is no ECG.
+  - `0x1a` an NIBP reading: `[0]` then four of `[u16 value][u8 valid][0]`: systolic, diastolic,
+    mean, pulse rate. A `0x12` with the same time follows it and points at it with `0xfc`.
+  - `0x13` Initial Rhythm; `0x15` and, in the big file only, `0x02`: not named, not needed.
+- **Two kinds of transmission.** The vitals-only report is one block of about 4 KB with all of
+  the above: small enough to pass over BLE whole, in a second or two. The full report of the
+  same call is about 600 KB in 79 blocks (the same event log, then section 925 and the
+  waveforms): too much for BLE, and nothing the vitals need. So the crew sends the vitals-only
+  report, or the board passes on only the first block.
 
 **The plan he settled on.**
 - A small board in each truck (the ESP32 above; it has both classic Bluetooth and BLE), powered
