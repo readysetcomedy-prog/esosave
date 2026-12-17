@@ -583,6 +583,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
     Under the words, a picture of a vital with Copy and Use marked (`help/use-vs-copy.jpg`), drawn
     by `helpDraw` on a canvas (he reminded: pictures have to be done the way that shows in
     Safari). Retake it, and `vit-feed.jpg`, if the feed's cards change.
+  - *The search bar's guide picture* (`list-bar.jpg`) was retaken the same day: the first one showed
+    the stand-in's run page under the bar (destination, mileage), not a records list. The picture
+    script now dresses the stand-in's list at screenshot time to look like ESO's own (lock, date
+    and run number, UNNAMED PATIENT and an address, the provider and unit, the menu) with made-up
+    rows. The owner sent a real screenshot only to show the look: NEVER a real employee's name, a
+    real address or a real run number in a picture ("don't use that ... name ... change the
+    address and the run number").
 - **0.20.12: the Quick PCR sends every change, taking an answer out included** (the owner, 2026-12-16, on
   real ESO in Chrome: an answer taken back off the form stayed on the run, the button said Sent, and
   the form filled it back in the next time; "that should have always been how it worked").
