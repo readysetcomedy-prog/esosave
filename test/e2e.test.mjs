@@ -5709,3 +5709,51 @@ test('Quick PCR: an answer taken back off the form is taken off the run too, as 
     assert.ok(empty((await tree()).incident.response.runTypeId));
   } finally { const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__'); if (row) await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, quickAuto: false } }) }); }
 });
+
+test('Quick PCR: Adult or Child changed after a protocol is already on the run changes that protocol on the run, though the answer sets nothing by itself; the button waits on it', async () => {
+  await featuresOn();
+  { const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+    await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, quickAuto: true } }) }); }
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', reject500: null });
+  const id = await freshRun();
+  await featuresReached();
+  try {
+    await app(() => window.app.openTab('Incident'));
+    await waitFor(async () => !!(await T.storage()).catalog && ((await T.storage()).settings || {}).quickAuto === true, { label: 'catalog, and sending by itself on' });
+    const draft = async () => (await T.storage())['qpcr:' + id];
+    const prot = async () => Object.values(((await T.record(id)).tree.narrative || {}).clinicalImpression?.protocolsUsed?.items || {}).map(x => x.ageCategoryId);
+    const bub = (q, label) => shEval(([qid, l]) => { const b = Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll(`.tplwin .qq[data-q="${qid}"] .bub`)).find(x => x.textContent.trim() === l); if (!b) throw new Error(`no bubble ${qid} ${l}`); b.click(); }, [q, label]);
+    const twClick = (sel) => shEval((x) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + x); if (!el) throw new Error('no ' + x); el.click(); }, sel);
+    const btn = () => shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .tophead [data-qact=send]').dataset.state);
+    const sent = () => waitFor(async () => (await btn()) === 'sent', { label: 'Sent to ESO', timeout: 25000 });
+    await openRunCard(id); await runClick(id, 'quick');
+    await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' });
+    await bub('type', '911 call');
+    await waitFor(() => twHas('.qq[data-q="age"]'), { label: 'the patient\'s questions' });
+    await bub('age', 'Child');
+    await sent();
+    assert.deepEqual(await prot(), [], 'Adult or Child puts nothing on the run by itself');
+    // a protocol picked while it says Child: it goes on the run as a child's
+    await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qq[data-q="s:protocol"] .bub').click());
+    await waitFor(async () => (await prot()).join() === '9823', { label: 'the protocol, as a child\'s', timeout: 20000 });
+    await sent();
+    // Adult now: nothing else on the form changed, and the protocol on the run is changed all the same
+    await bub('age', 'Adult');
+    assert.equal(await btn(), 'send', 'the protocol on the run is not what the form says: Send to ESO');
+    await waitFor(async () => (await prot()).join() === '9821', { label: 'the protocol on the run is an adult\'s now', timeout: 20000 });
+    await sent();
+    assert.equal((await draft()).pushedAge, 9821);
+    // and back
+    await bub('age', 'Child');
+    await waitFor(async () => (await prot()).join() === '9823', { label: 'and a child\'s again', timeout: 20000 });
+    await sent();
+    // ---- the page of vitals, assessments and treatments says, at its very top, what Use is and what Copy is, with a picture of
+    // where each one is (drawn on a canvas, never an <img>: ESO's page decides what an image may load, and Safari's does not let ours through)
+    await twClick('.qhead [data-qact=feed]');
+    await waitFor(() => twHas('[data-feedadd]'), { label: 'the feed' });
+    assert.ok(await shEval(() => { const b = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .body'), x = b.querySelector('[data-usevscopy]'), h = b.querySelector('h2'); return !!x && (x.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0; }), 'above everything else on the page');
+    assert.match(await tw('[data-usevscopy]'), /^USE vs COPY\s+COPY is for starting a new one\.\s+USE applies another one to one that is already there\. It is the same as a copy, except it does not make a new one and it will not replace what is already in\./);
+    await waitFor(() => shEval(() => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin [data-usevscopy] canvas'); return !!c && c.width > 400 && c.height > 100 && c.style.display !== 'none'; }), { label: 'the picture of where Copy and Use are', timeout: 15000 });
+    assert.equal(await shEval(() => document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-usevscopy] img').length), 0);
+  } finally { const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__'); if (row) await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, quickAuto: false } }) }); }
+});

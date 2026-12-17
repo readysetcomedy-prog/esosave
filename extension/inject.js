@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.20.12';
+  const VERSION = '0.20.13';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -2112,7 +2112,10 @@
     const extra = Array.isArray(a.extra) ? a.extra.filter(op => op && typeof op.address === 'string' && /^patient\./.test(op.address)) : [];
     const total = scopes.reduce((n, sc) => n + byScope[sc].length, 0);
     const rem = Array.isArray(a.remove) ? a.remove.filter(x => x && typeof x.root === 'string' && x.r && (x.eso || (x.id != null && x.key))) : [];
-    if (!total && !extra.length && !rem.length) return fail('The template is empty.');
+    // (0.20.13) what goes beside the fields counts as something to send: the protocols' Adult or Child and the patient's place.
+    // A send of only one of those (Adult picked after a protocol was already on the run as Child) was answered "empty" here,
+    // never reached the protocols, and was tried again every 45 seconds for nothing while the button said Sent.
+    if (!total && !extra.length && !rem.length && a.protocolAge == null && !a.place) return fail('The template is empty.');
     let done = 0, held = false; const refused = [], written = [];
     const fieldName = (op) => { const addr = op.address.replace(/\.\['[^']*'\]/g, ''); const f = ((S.catalog && S.catalog.fields) || []).find(x => x.a === addr || x.a === addr.replace(/\.[^.]+$/, '')); return f ? f.n : addr; };
     if (!a.auto) post('event', { name: 'templateProgress', recordId: a.recordId, done, total, scope: scopes[0] });

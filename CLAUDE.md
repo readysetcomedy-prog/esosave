@@ -560,6 +560,29 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.13: Adult or Child changed after a protocol is on the run; USE vs COPY on the feed** (the owner,
+  2026-12-17, on real ESO: a protocol went on as a child's, he switched to Adult, nothing changed and
+  the button said Sent. "We need to make sure these things trigger changes when it's something that
+  needs more than one thing to trigger something").
+  - *Why*: "Adult or child?" sets no field of its own; it is the age category of every protocol.
+    A change to it alone went as a send with no fields, and the page side (`fillTemplate`) answered
+    "The template is empty" before it reached the protocols; the automatic send then tried again
+    every 45 seconds for nothing. `quickPending` did not count it either, so the button said Sent.
+  - *Now*: `fillTemplate` counts the protocols' age and the patient's place as something to send.
+    `quickBeside()` (content.js) says which of those two is not on the run yet; `quickAutoBody`
+    and `quickPending` both go by it. THE RULE: anything that goes to the run beside
+    `body.fields` / items / edits / removals must be counted in BOTH places (the page side's
+    "is there anything" check and `quickPending`), or a change to it alone is lost silently.
+  - *Looked for the same gap elsewhere*: fields worked out from several answers are in
+    `body.fields` and compared with `qk.pushed`, so they go when any answer changes. One more
+    thing is set only on entries not yet sent: which sign is the primary one (`isPrimary`, in the
+    code that adds a sign). Not changed: what he wants there has not been asked.
+  - *USE vs COPY*: a box at the very top of the Vitals / Assessments / Treatments page
+    (`[data-usevscopy]`), in his words: Copy starts a new one; Use applies another one to one
+    already there, the same as a copy except no new one and nothing already in is replaced.
+    Under the words, a picture of a vital with Copy and Use marked (`help/use-vs-copy.jpg`), drawn
+    by `helpDraw` on a canvas (he reminded: pictures have to be done the way that shows in
+    Safari). Retake it, and `vit-feed.jpg`, if the feed's cards change.
 - **0.20.12: the Quick PCR sends every change, taking an answer out included** (the owner, 2026-12-16, on
   real ESO in Chrome: an answer taken back off the form stayed on the run, the button said Sent, and
   the form filled it back in the next time; "that should have always been how it worked").

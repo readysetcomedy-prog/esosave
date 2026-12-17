@@ -1946,7 +1946,7 @@
         bmp = await createImageBitmap(new Blob([u], { type: 'image/jpeg' })); helpPics.set(file, bmp);
       }
       if (!cv.isConnected) return;
-      cv.width = bmp.width; cv.height = bmp.height; cv.getContext('2d').drawImage(bmp, 0, 0); cv.style.display = '';
+      cv.width = bmp.width; cv.height = bmp.height; cv.getContext('2d').drawImage(bmp, 0, 0); cv.style.display = 'block';
     } catch (e) { /* its words stay */ }
   }
   function helpClose() { if (helpWin) { helpWin.remove(); helpWin = null; } }
@@ -6183,6 +6183,14 @@
       multi: Object.fromEntries(Object.entries(body.fields).filter(([, f]) => f && f.t === 'multiselect' && f.r).map(([a, f]) => [a, { r: f.r, v: (Array.isArray(f.v) ? f.v : [f.v]).filter(v => v !== null && v !== '') }])) };
   }
   // what has changed since the last send and can go now; null when nothing has
+  // What goes to the run beside the fields and is not there yet: the Adult or Child of every protocol on the run (an answer that
+  // sets nothing by itself: it is a part of each protocol), and the place the zip code names. The automatic send and the button
+  // both go by this, so a change to one of them alone is sent and the button waits on it (0.20.13).
+  function quickBeside() {
+    const qk = ed.quick, pa = quickProtocolAge(), age = pa && pa.e ? pa.e.id : null, protocolAge = age != null && qk.pushedAge !== age ? age : null;
+    const zq = quickAll().find(x => x.q.zip), zip = zq && quickShown(zq.ph, zq.q) ? String(qk.ans.zip || '') : '', pl = zip.length === 5 ? qk.ans.place || null : null, place = pl && JSON.stringify(pl) !== qk.pushedPlace ? pl : null;
+    return { protocolAge, place };
+  }
   function quickAutoBody() {
     const qk = ed.quick, run = currentRun(), openIt = qk.modal && qk.modal.item != null ? ed.items[qk.modal.item] : null;
     const ready = (it) => it !== openIt && !quickEmpty(it) && !utoSet(ed.fields, it.root) && (!TIMED.includes(it.kind) || !!it.at) && !(it.bad && it.bad === snapKey(itemSnap(it)));
@@ -6196,8 +6204,7 @@
     b.fields = fields;
     const remove = (qk.gone || []).filter(g => !g.bad).concat(replaced.filter(it => it.eso).map(it => ({ root: it.root, kind: it.kind, r: it.r || rootRef(it.root), t: it.t || rootType(it.kind), eso: it.eso, n: '' })));
     const extra = (qk.fsExtra || []).slice();
-    const pa = quickProtocolAge(), age = pa && pa.e ? pa.e.id : null, protocolAge = age != null && qk.pushedAge !== age ? age : null;
-    const zq = quickAll().find(x => x.q.zip), zip = zq && quickShown(zq.ph, zq.q) ? String(qk.ans.zip || '') : '', pl = zip.length === 5 ? qk.ans.place || null : null, place = pl && JSON.stringify(pl) !== qk.pushedPlace ? pl : null;
+    const { protocolAge, place } = quickBeside();
     if (!Object.keys(fields).length && !b.items.length && !b.edits.length && !remove.length && !extra.length && protocolAge == null && !place) return null;
     const info = quickSendInfo(qk.recordId, b, remove, extra, protocolAge, place, canonOf);
     return { body: quickFinish(b, run), remove, extra, protocolAge, place, info };
@@ -6213,6 +6220,7 @@
     if (b.items.some(x => !(x.bad && x.bad === snapKey(itemSnap(x))) && !(autoOn() && TIMED.includes(x.kind) && !x.at))) return true; /* one with no time cannot go by itself: said at the top (`quickHeld`), not by a button that stays yellow */
     if ((b.edits || []).some(e => { const it = ed.items.find(x => x.eso === e.id); return !(it && it.badEdit && it.badEdit === snapKey(itemSnap(it))); })) return true;
     if ((qk.gone || []).some(g => !g.bad) || (qk.fsExtra || []).length || (qk.attGone || []).length) return true;
+    try { const x = quickBeside(); if (x.protocolAge != null || x.place) return true; } catch (e) { /* ESO's lists not seen yet: nothing beside the fields to wait on */ }
     return attOf(qk.recordId).some(d => !d.sent || d.off);
   }
   const SEND_LOOK = { send: 'background:#facc15;color:#111;border-color:#eab308', sending: 'background:#facc15;color:#111;border-color:#eab308', sent: 'background:#1d4ed8;color:#fff;border-color:#1d4ed8', refused: 'background:#dc2626;color:#fff;border-color:#dc2626' };
@@ -7138,7 +7146,12 @@
         <span style="display:flex;gap:10px;flex:none;margin-left:auto" data-feedbtns><button type="button" class="bub" data-copyitem="${i}" ${small} title="A new one like this, without its time or the numbers read off the patient">⧉ Copy</button><button type="button" class="bub" data-openitem="${i}" ${small}>Open</button><button type="button" class="bub" data-delitem="${i}" style="padding:8px 14px;min-height:40px;font-size:15px;color:#b91c1c;border-color:#fca5a5" title="Delete this one: you are asked first">Delete</button></span></div>${padHtml}
         <div class="fbody" style="align-items:center">${quickBreakdown(it).map(([n, v]) => `<span><span class="muted">${esc(n)}</span> <b>${esc(v)}</b></span>`).join('') || (missHtml ? '' : '<span class="muted">nothing entered</span>')}${missHtml}</div>${lacks ? '<div style="color:#b91c1c;font-weight:700;margin-top:6px" data-feedlacks>ESO expects more in this vital: tap a red one to put it in here.</div>' : ''}${lacks ? (() => { const from = ed.items.map((x, n) => ({ x, n })).filter(({ x }) => x.kind === 'vital' && !quickEmpty(x) && quickVitalGives(it, x).length);
           return from.length ? `<div data-usebox style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px"><b title="Take the rest from another vital: how each thing was taken and what was observed, never its numbers">Use:</b>${from.map(({ x, n }) => `<button type="button" class="bub" data-usevital="${n}" data-useto="${i}" ${small}>${esc(quickName(x))}${x.at ? ' · ' + esc(hhmm(x.at)) : ''}</button>`).join('')}</div>` : ''; })() : ''}</div>`; };
-    return `<h2>Vitals, assessments and treatments</h2><div class="muted">Add one, then pick when it was done. They stack here in the order of their times. Copy starts a new one like it, without the time or the numbers.</div>
+    // (0.20.13; the owner, 2026-12-17) at the very top, so a vital is not copied when it was only meant to be finished
+    return `<div data-usevscopy style="border:2px solid #1d4ed8;background:#eff6ff;border-radius:12px;padding:12px 16px;margin:0 0 14px;font-size:16px;line-height:1.45;color:#0f172a"><div style="font-size:20px;font-weight:800;letter-spacing:.3px;margin-bottom:4px">USE vs COPY</div>
+        <div><b>COPY</b> is for starting a <b>new</b> one.</div>
+        <div><b>USE</b> applies another one to one that is <b>already there</b>. It is the same as a copy, except it does not make a new one and it will not replace what is already in.</div>
+        <canvas data-helpimg="use-vs-copy.jpg" role="img" aria-label="Where Copy is and where Use is" width="2" height="2" style="display:none;max-width:100%;height:auto;margin-top:10px;border:1px solid #bfdbfe;border-radius:10px;background:#fff"></canvas></div>
+      <h2>Vitals, assessments and treatments</h2><div class="muted">Add one, then pick when it was done. They stack here in the order of their times. Copy starts a new one like it, without the time or the numbers.</div>
       <div class="qa feedadd" style="margin:12px 0;display:flex;gap:10px;flex-wrap:wrap" data-feedadd>${quickFeedRoots().map(r => `<button type="button" data-qadd="${esc(r)}">＋ ${FEED_NAME[catalog.items[r]]}</button>`).join('')}</div>
       ${need.length ? `<div data-feedneed style="color:#b91c1c;font-weight:700;margin:0 0 12px">Still wanted on this call: ${need.map(k => k === 'vital' ? 'two sets of vitals' : k === 'assessment' ? 'an assessment' : 'a treatment').join(', ')}.</div>` : ''}
       <div data-feed>${list.map(card).join('') || '<div class="muted">Nothing entered yet.</div>'}</div>
@@ -8674,6 +8687,7 @@
       p.v = next; renderEditor(); }));
     W.querySelectorAll('[data-feedopt]').forEach(b => b.addEventListener('click', () => { const p = qk.feedPad, it = p && ed.items[p.i]; if (!it) return; const m = memberFields(it.root).find(x => x.rel === p.rel), e = m && m.l ? listOf(m.l).find(x => String(x.id) === b.dataset.feedopt) : null; if (!e) return;
       it.fields[m.rel] = { r: m.r, t: m.t, v: e.id, l: m.l }; const left = vitalNeeds(it); qk.feedPad = left.length ? { i: p.i, rel: left[0] } : null; renderEditor(); })); // on to the next thing it lacks
+    W.querySelectorAll('canvas[data-helpimg]').forEach(cv => helpDraw(cv)); /* the picture of where Copy and Use are: drawn on a canvas, the way that shows in Safari too */
     W.querySelectorAll('[data-usevital]').forEach(b => b.addEventListener('click', () => { const T = ed.items[Number(b.dataset.useto)], S = ed.items[Number(b.dataset.usevital)]; for (const k of quickVitalGives(T, S)) T.fields[k] = JSON.parse(JSON.stringify(S.fields[k])); renderEditor(); }));
     W.querySelectorAll('[data-copyitem]').forEach(b => b.addEventListener('click', () => { const src = ed.items[Number(b.dataset.copyitem)]; if (src) quickNewItem(src.root, src); renderEditor(); }));
     W.querySelectorAll('[data-newitem]').forEach(b => b.addEventListener('click', () => { quickNewItem(qk.modal.choose); renderEditor(); }));
