@@ -13,6 +13,71 @@ The whole suite (both `dist/test` and `ESOSAVE_EXT_DIR=dist/test-inline`) is run
 the owner asks for a tablet build or says a round of work is finished: not before, and not
 "to be safe".
 
+## Monitor import from the LIFEPAK 15: PLANNED, NOT STARTED (reminder for when the boards arrive)
+
+The owner, 2026-12-17: "add this as a reminder for when I get the board, then we will tackle it
+while I have the board, the tablet, the monitor in hand." Nothing is built. Do not start until he
+says the boards are here (two ESP32-DevKitC-32E boards, ESP32-WROOM-32E module, 8 MB, USB-C,
+ordered 2026-12-17, due 2026-12-20).
+
+**The goal.** Vitals straight from the monitor (LIFEPAK 15 V2) into the Quick PCR, without Stryker's
+LIFENET. Scanning the printout (Monitor Printout, read by the AI) stays as it is and is the fallback.
+
+**What is known (from his tests and one file he sent).**
+- An iPad pairs with the monitor but no app can receive from it: the monitor speaks only classic
+  Bluetooth serial, which iPadOS gives apps no way to use (BLE, or Apple-certified accessories only).
+- On his Windows laptop the monitor's transmit WAS received: a Bluetooth serial (COM) port, Tera
+  Term, **ZMODEM receive**. So the monitor connects to a serial-port service on the receiving side
+  and sends one file by ZMODEM (the file's name comes from the ZMODEM header). With nothing
+  listening the monitor says "unable to transmit".
+- The file is not encrypted or compressed. Little-endian. It is a run of blocks, each
+  `[u16][u32 length of the block][u16]`, then sections. Section 0 is a table: after its 14-byte
+  header, 10-byte entries `[u16 id][u32 length][u32 offset]`, the offset counted from one byte past
+  the block's start. Every section is `[u16 id][u32 length][8 bytes]`, then records
+  `[u8 tag][u16 length][value]` (records nest the same way), then a 2-byte check. A date-time is
+  `[u16 year][month][day][hour][minute][second]`.
+- Sections seen: 1 the device and the record (model, part and serial numbers, device name, start
+  date and time, a record id of the start time and the serial); 919 software id; 920 the test log
+  (User Test, the daily self-tests); 923 the event log (an index, a date-time, milliseconds since
+  the start, an event code, not yet named); 925 the vitals log, an entry every 30 seconds with its
+  time; 927 configuration and software versions; 924 where it was sent (BLUETOOTH).
+- The one file he sent (a 7-minute power-on, nothing connected) has NO readings: every vitals
+  entry holds the same placeholder. **Which tags are heart rate, SpO2, blood pressure, EtCO2 and
+  respirations is NOT known.** It had no patient name or id in it. The owner: "No phi ever comes
+  with". The file itself is not in this repo and must not be (it carries the device's serial).
+
+**The plan he settled on.**
+- A small board in each truck (the ESP32 above; it has both classic Bluetooth and BLE), powered
+  from USB, no battery, no screen. Its one program does what Tera Term did: offers a Bluetooth
+  serial port, receives the monitor's file by ZMODEM, keeps it (the newest 50 or so; oldest dropped
+  first; ones the iPad has taken go before ones it has not), and offers it over BLE.
+- The iPad pulls it: Safari cannot use Bluetooth, the ESO Save APP can. "Monitor import" in the
+  Quick PCR; first try it through the native handler with nothing on screen (as the text reader
+  runs); if iPadOS will not allow Bluetooth there, the same hop to the app and back as the
+  scanner. ESO Save decodes the file (so a wrong reading is fixed in ESO Save, not on the boards),
+  shows the readings to confirm, and they go to ESO as vitals do now. This needs an iPad build.
+- Each board is told apart by the monitor's serial in the file / the board's name; which monitor
+  rides on which truck is set once.
+
+**Considered and set aside** (do not re-propose unless he asks): a cheap Android phone as the
+receiver sending through the database (the RuralMed app, a receiver login with one page that never
+logs out); Samsara's vehicle Wi-Fi (on for his fleet, 500 MB a month a gateway, and seven gateways
+were already out of data from other devices on it); a $10 data SIM (1NCE); the iPad's hotspot (it
+stops showing once the iPad leaves the truck). He chose the board because nothing on it updates,
+logs out or needs a plan, and because the crews cannot troubleshoot and he cannot be there.
+
+**When he says the boards are here, in this order.**
+1. A transmission from a record WITH readings (on himself or a simulator, not a patient) and its
+   CODE SUMMARY printout: map the vitals tags against the paper. If the readings are not in the
+   file, stop: the board is not worth building.
+2. The board's program. The ZMODEM receiving can be tested here first, against a standard sender
+   (`sz`), with the protocol code kept separate from the Bluetooth code; only the Bluetooth link to
+   the monitor is then untried. He loads it over USB (a driver may be asked for the first time).
+3. Pair a board with a monitor (no screen: a fixed code), transmit, and see that the board has the
+   file. NOT known: whether the monitor pairs with it and treats it as a place to transmit to.
+4. The iPad side (BLE from the ESO Save app), then the decoding and the confirm screen.
+None of this has been tried on a board or an iPad; every step above is a plan.
+
 ## Settings: locked or open
 
 Every setting (`ALL_SETTINGS` / `SETTING_DEFS` in `extension/content.js`) is either **locked**
