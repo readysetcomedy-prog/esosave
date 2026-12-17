@@ -967,56 +967,100 @@
   //    the crew should have done: `incomplete_run_status` upserted (call_log_entry_id, user_id) with marked_done true
   //    (IncompletePage.handleToggleDone) and the highlight's cleared_from_incomplete_at set (handleClearFromIncomplete). The
   //    red stays on the Billers page, where a run marked done blinks for the biller.
-  const BILL_SKIP_LEVELS = ['Giveaway', 'Cancelled by Sender', 'Cancelled by 911', 'Decline No Ambulance', 'Declined Payor']; // the website leaves these out of its own check
+  // The owner's rules of 2026-12-17, which go further:
+  //  - not locked, and yellow or red there already: left alone, unless its crew marked it done. Marked done but not locked:
+  //    the done marks are taken off (IncompletePage's manager clear: marked_done false, marked_done_at null) and a message
+  //    goes into the run's thread (`incomplete_run_messages`, in the user's name; the website pushes it to the crew).
+  //  - locked and red there: marked done and cleared, as before. Locked and yellow: cleared; where nobody marked it done,
+  //    with a message in the run's thread saying so (it was fixed and not marked, or sent back without being unlocked).
+  //  - a run with Delete or Deleted typed into its number or its patient's name is listed for deleting in ESO and takes no
+  //    part in anything else; a run number on more than one ESO run is listed as a duplicate and nothing is marked on it.
+  //  - with the user's own days, the call log of those days is read too: an entry that needs a report (`billNoReport`) and
+  //    is on no run in ESO is listed, and can be marked incomplete (never ticked to start with).
+  // No report is needed (the owner's rules; the website's constants/callLogOptions.ts has the values): the levels below; a
+  // cancelled call whose crew never went en route; a transfer (MT, SD, LD, SLD) never transported; a call type that is not
+  // a call (Maintenance, Event, Coroner, Stand-By, a post). Says why, or '' where a report is needed.
+  const BILL_NO_REPORT_LEVELS = ['Assisting', 'Stand-By', 'Giveaway', 'External Posting', 'Received Posting', 'Decline No Ambulance', 'Declined Payor'];
+  const BILL_DISTANCE = ['MT', 'SD', 'LD', 'SLD'];
+  const BILL_REPORT_TYPES = /^(911|PL) |^(External Aid|Mutual Aid|Intercept|Intercept Internal|Intercept External)$/;
+  const billNoReport = (e) => {
+    const lv = String(e.cmslevel || '').trim(), ct = String(e.calltype || '').trim(), has = (v) => v != null && String(v).trim() !== '';
+    if (BILL_NO_REPORT_LEVELS.includes(lv)) return lv;
+    if (/^cancelled/i.test(lv)) return has(e.enroute) ? '' : 'cancelled before en route';
+    if (BILL_DISTANCE.includes(ct)) return has(e.transport) ? '' : 'transfer never transported';
+    if (ct && !BILL_REPORT_TYPES.test(ct)) return ct;
+    return '';
+  };
+  const BILL_MSG_OPEN = 'Automated: this run was marked done, but it is still not locked in ESO. Please lock it in ESO, then mark it done again.';
+  const BILL_MSG_LOCKED = 'Automated: not marked done, but the run was locked in ESO, so it was cleared. If this run is not fixed, please resend it, but make sure it is unlocked in ESO first.';
   const BILL_COLORS = { R: 'red', Y: 'yellow', G: 'green', P: 'purple', X: 'grey', B: 'blue' };
-  const bill = { from: '', to: '', own: false, busy: false, rows: null, error: '', at: 0, range: null, pick: {}, said: '' };
+  const bill = { from: '', to: '', own: false, busy: false, rows: null, cad: null, del: [], dups: [], skip: null, error: '', at: 0, range: null, pick: {}, said: '' };
   const isoOf = (mdy) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(mdy || ''); return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : ''; };
-  const mdyOfIso = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${m[2]}/${m[3]}/${m[1]}` : ''; };
+  const mdyOfIso = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ''); return m ? `${m[2]}/${m[3]}/${m[1]}` : ''; };
   const agencyWrite = async (method, path, body, prefer) => {
     const r = await fetch(`${AGENCY_DB.url}/${path}`, { method, headers: { apikey: AGENCY_DB.key, Authorization: 'Bearer ' + AGENCY_DB.key, 'Content-Type': 'application/json', Prefer: prefer || 'return=minimal' }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error('table ' + r.status);
   };
-  // what is to be done with a call log entry of a run: `red` (mark incomplete), `done` (mark done and clear), or nothing;
-  // ticked to start with only where it is plain
+  // what is to be done with a call log entry of a run: `red` (mark incomplete), `done` (clear from the Incomplete page:
+  // `mark` marks it done first, `note` leaves the message), `undone` (take the done marks off and tell the crew), or
+  // nothing; ticked to start with only where it is plain. `row.state` 'none' is an entry on no run in ESO.
   const billPlan = (row, e) => {
     const h = e.hl, c = h && h.highlight_color, active = (c === 'R' || c === 'Y') && !h.cleared_from_incomplete_at;
+    if (row.dup) return { act: null, say: '' };
+    if (row.state === 'none') return active ? { act: null, say: '' } : { act: 'red', tick: false, say: row.delOnly ? 'only on a run marked Delete' : 'not in ESO' };
     if (row.state === 'open') {
-      if (active) return { act: null, say: c === 'R' ? 'already incomplete' : 'already needs corrections' };
-      if (BILL_SKIP_LEVELS.includes(e.cmslevel || '') || e.calltype === 'Stand-By') return { act: 'red', tick: false, say: `${BILL_SKIP_LEVELS.includes(e.cmslevel || '') ? e.cmslevel : 'Stand-By'} in the call log` };
+      if (active) return e.done ? { act: 'undone', tick: true, say: `${c === 'R' ? 'red' : 'yellow'}, marked done but not locked` } : { act: null, say: c === 'R' ? 'already incomplete' : 'already needs corrections' };
+      const no = billNoReport(e);
+      if (no) return { act: 'red', tick: false, say: `no report needed: ${no}` };
       if (c) return { act: 'red', tick: false, say: `a biller has it ${BILL_COLORS[c] || c}` };
       return { act: 'red', tick: true, say: 'not on the Incomplete page' };
     }
-    if (row.state === 'locked' && active) return c === 'R' ? { act: 'done', tick: true, say: e.done ? 'marked done, not cleared' : 'still red, never marked done' } : { act: 'done', tick: false, say: 'yellow: needs corrections' };
+    if (row.state === 'locked' && active) {
+      if (c === 'R') return { act: 'done', tick: true, mark: true, say: e.done ? 'marked done, not cleared' : 'still red, never marked done' };
+      return e.done ? { act: 'done', tick: true, say: 'yellow, marked done' } : { act: 'done', tick: true, note: true, say: 'yellow, never marked done: cleared with a note' };
+    }
     return { act: null, say: '' };
   };
-  const billTicked = (act) => (bill.rows || []).flatMap(r => r.entries.map(e => ({ r, e, p: billPlan(r, e) })).filter(x => x.p.act === act && bill.pick[x.e.id]));
+  const billAll = () => (bill.rows || []).concat(bill.cad || []);
+  const billTicked = (act) => billAll().flatMap(r => r.entries.map(e => ({ r, e, p: billPlan(r, e) })).filter(x => x.p.act === act && bill.pick[x.e.id]));
   function billingUi() {
     const lf = lastStatus && lastStatus.listFilter, own = bill.own || !lf;
     if (!bill.from) { const d = new Date(), iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; bill.to = iso(d); d.setDate(d.getDate() - 7); bill.from = iso(d); }
     const rows = bill.rows || [];
     const when = (t) => { const d = t ? new Date(t) : null; return d && !isNaN(d) ? `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : ''; };
     const crew = (e) => [e.crewmemberone, e.crewmembertwo, e.crewmemberthree].filter(Boolean).join(', ');
-    const line = (act) => ({ r, e, p }) => `<label class="slk" data-billrun="${esc(r.incidentNumber)}" data-billentry="${esc(e.id)}" data-billact="${act}" style="cursor:pointer"><span><input type="checkbox" data-billpick="${esc(e.id)}" ${bill.pick[e.id] ? 'checked' : ''} ${bill.busy ? 'disabled' : ''} style="margin-right:8px"><b>${esc(r.incidentNumber)}</b> <span class="muted">· ${esc(when(r.incidentDateTime))}${r.unitId ? ' · ' + esc(r.unitId) : ''}${crew(e) ? ' · ' + esc(crew(e)) : ''}</span></span><span class="pill ${p.tick ? (act === 'red' ? 'bad' : 'good') : 'warn'}">${esc(p.say)}</span></label>`;
+    const about = (r, e) => r.state === 'none' ? [mdyOfIso(e.date), e.callsign, [e.calltype, e.cmslevel].filter(Boolean).join(' '), crew(e)] : [when(r.incidentDateTime), r.unitId, crew(e)];
+    const line = (act) => ({ r, e, p }) => `<label class="slk" data-billrun="${esc(r.incidentNumber)}" data-billentry="${esc(e.id)}" data-billact="${act}" style="cursor:pointer"><span><input type="checkbox" data-billpick="${esc(e.id)}" ${bill.pick[e.id] ? 'checked' : ''} ${bill.busy ? 'disabled' : ''} style="margin-right:8px"><b>${esc(r.incidentNumber)}</b> <span class="muted">${about(r, e).filter(Boolean).map(x => '· ' + esc(x)).join(' ')}</span></span><span class="pill ${p.tick ? (act === 'done' ? 'good' : 'bad') : 'warn'}">${esc(p.say)}</span></label>`;
     const plans = rows.flatMap(r => r.entries.map(e => ({ r, e, p: billPlan(r, e) })));
-    const red = plans.filter(x => x.p.act === 'red'), done = plans.filter(x => x.p.act === 'done');
-    const nRed = billTicked('red').length, nDone = billTicked('done').length;
+    const red = plans.filter(x => x.p.act === 'red'), done = plans.filter(x => x.p.act === 'done'), undone = plans.filter(x => x.p.act === 'undone');
+    const cad = (bill.cad || []).flatMap(r => r.entries.map(e => ({ r, e, p: billPlan(r, e) }))), missing = cad.filter(x => x.p.act === 'red'), cadThere = cad.length - missing.length;
+    const nRed = billTicked('red').length, nDone = billTicked('done').length, nUn = billTicked('undone').length;
     const open = rows.filter(r => r.state === 'open'), locked = rows.filter(r => r.state === 'locked'), unsure = rows.filter(r => r.state === 'unsure');
-    const already = plans.filter(x => x.r.state === 'open' && !x.p.act).length, noLog = rows.filter(r => !r.entries.length);
+    const already = plans.filter(x => x.r.state === 'open' && !x.p.act && !x.r.dup).length, noLog = rows.filter(r => !r.entries.length);
+    const skip = bill.skip ? Object.entries(bill.skip).sort((a, b) => b[1] - a[1]) : [], nSkip = skip.reduce((n, x) => n + x[1], 0);
+    const st = (r) => r.state === 'locked' ? 'locked' : r.state === 'open' ? 'not locked' : 'unclear';
     const what = own ? '' : `ESO's records list as it was last filtered: <b>${esc(lf.from)} to ${esc(lf.to)}</b>${lf.more ? `, with ${lf.more} more filter${lf.more === 1 ? '' : 's'} (a provider, a unit…)` : ''}.`;
     return `<div class="run mgmt bill"><div class="lock">Billing is ${isAdmin() ? 'yours; give it to someone under Management, Managers ("Billing tab")' : `what ${esc(ADMIN.name)} granted you`}.</div>
       <div class="msec"><div class="mh">Check ESO's list against the website</div>
-        <div class="muted">Every run ESO's records list shows is looked up by run number in the call log, and the website is brought in line both ways: a run <b>not locked</b> in ESO is marked incomplete (the red R: it goes onto the Incomplete page and its crew is told), and a run <b>locked</b> in ESO that is still red there is marked done and cleared from it (it then blinks for the billers).</div>
+        <div class="muted">Every run ESO's records list shows is looked up by run number in the call log, and the website is brought in line. <b>Not locked</b> in ESO: marked incomplete (the red R: it goes onto the Incomplete page and its crew is told), unless it is there already; one its crew marked done without locking it has the done mark taken off, and the crew is told. <b>Locked</b> in ESO and still on the Incomplete page: cleared from it (a red one is marked done first; a yellow one nobody marked done gets a note in its thread). Runs marked Delete and run numbers on more than one run are listed. With your own days, the call log's runs that are on no run in ESO are listed too.</div>
         ${own ? `<div class="mgradd" style="flex-wrap:wrap"><label class="s" style="margin:0">From <input type="date" data-billdate="from" value="${esc(bill.from)}"></label><label class="s" style="margin:0">to <input type="date" data-billdate="to" value="${esc(bill.to)}"></label>${lf ? '<button class="a sec" data-act="bill-eso">Use ESO\'s list as filtered</button>' : ''}</div><div class="muted" data-billsrc>Every run of these days.${lf ? '' : ' To check a provider\'s or a unit\'s runs, filter ESO\'s own records list first; it is used as it is filtered.'}</div>`
           : `<div data-billsrc style="margin:8px 0 4px">${what} <button class="a sec" data-act="bill-own" style="margin-left:6px">Use my own days</button></div>`}
         <div class="actions" style="margin:6px 0"><button class="a" data-act="bill-find" ${bill.busy ? 'disabled' : ''}>${bill.busy === 'find' ? 'Checking…' : 'Check against the website'}</button></div>
         ${bill.error ? `<div class="muted" data-billerr style="color:#b91c1c">${esc(bill.error)}</div>` : ''}
         ${bill.said ? `<div data-billsaid style="margin:8px 0;font-weight:700;color:#166534">${esc(bill.said)}</div>` : ''}
-        ${bill.rows ? `<div data-billsum style="margin:8px 0 4px"><b>${rows.length} run${rows.length === 1 ? '' : 's'}</b> in ESO, ${esc(bill.range || '')}: ${locked.length} locked, ${open.length} not locked${unsure.length ? `, ${unsure.length} ESO was not clear about (left alone)` : ''}.</div>
+        ${bill.rows ? `<div data-billsum style="margin:8px 0 4px"><b>${rows.length} run${rows.length === 1 ? '' : 's'}</b> in ESO, ${esc(bill.range || '')}: ${locked.length} locked, ${open.length} not locked${unsure.length ? `, ${unsure.length} ESO was not clear about (left alone)` : ''}${bill.del.length ? `, and ${bill.del.length} marked Delete` : ''}.</div>
           <div class="tlsec" data-billhead="red">Not locked in ESO: mark incomplete (${red.length})</div>${red.length ? red.map(line('red')).join('') : '<div class="muted">None to mark.</div>'}
           ${already ? `<div class="muted">${already} more not locked ${already === 1 ? 'is' : 'are'} on the Incomplete page already.</div>` : ''}
-          <div class="tlsec" data-billhead="done" style="margin-top:10px">Locked in ESO, still on the Incomplete page: mark done and clear (${done.length})</div>${done.length ? done.map(line('done')).join('') : '<div class="muted">None: nothing locked is still waiting there.</div>'}
+          ${undone.length ? `<div class="tlsec" data-billhead="undone" style="margin-top:10px">Marked done, but not locked in ESO: take the done mark off and tell the crew (${undone.length})</div>${undone.map(line('undone')).join('')}` : ''}
+          <div class="tlsec" data-billhead="done" style="margin-top:10px">Locked in ESO, still on the Incomplete page: clear (${done.length})</div>${done.length ? done.map(line('done')).join('') : '<div class="muted">None: nothing locked is still waiting there.</div>'}
+          <div class="tlsec" data-billhead="cad" style="margin-top:10px">In the call log, on no run in ESO${bill.cad ? ` (${missing.length})` : ''}</div>${!bill.cad ? '<div class="muted" data-billnocad>Not looked for: that needs every run of the days. Press Use my own days.</div>'
+            : (missing.length ? missing.map(line('red')).join('') : '<div class="muted">None: every run of the call log that needs a report is in ESO.</div>')
+              + (cadThere ? `<div class="muted">${cadThere} more ${cadThere === 1 ? 'is' : 'are'} on the Incomplete page already.</div>` : '')
+              + (nSkip ? `<div class="muted" data-billskip>Left out, no report needed (${nSkip}): ${esc(skip.map(([k, n]) => `${n} ${k}`).join(', '))}.</div>` : '')}
+          <div class="tlsec" data-billhead="del" style="margin-top:10px">Marked Delete in ESO (${bill.del.length})</div>${bill.del.length ? bill.del.map(r => `<div class="slk" data-billdel="${esc(r.pcrId)}"><span><b>${esc(r.incidentNumber || '(no number)')}</b> <span class="muted">${[when(r.incidentDateTime), r.unitId, r.patientName].filter(Boolean).map(x => '· ' + esc(x)).join(' ')}</span></span><span class="pill warn">${st(r)}</span></div>`).join('') : '<div class="muted">None.</div>'}
+          <div class="tlsec" data-billhead="dup" style="margin-top:10px">The same run number on more than one run in ESO (${bill.dups.length})</div>${bill.dups.length ? bill.dups.map(g => `<div class="slk" data-billdup="${esc(g.number)}"><span><b>${esc(g.number)}</b> <span class="muted">· ${g.runs.length} runs: ${esc(g.runs.map(r => [when(r.incidentDateTime), r.unitId, st(r)].filter(Boolean).join(' ')).join('; '))}</span></span><span class="pill warn">nothing marked</span></div>`).join('') : '<div class="muted">None.</div>'}
           ${noLog.length ? `<div class="muted" data-billnolog style="margin-top:8px">Not in the call log, so nothing to mark (${noLog.length}): ${esc(noLog.map(r => r.incidentNumber || '(no number)').join(', '))}.</div>` : ''}
-          <div class="actions" style="margin-top:10px"><button class="a" data-act="bill-mark" ${(nRed || nDone) && !bill.busy ? '' : 'disabled'}>${bill.busy === 'mark' ? 'Updating…' : `Update the website: ${nRed} incomplete, ${nDone} done`}</button></div>` : ''}
+          <div class="actions" style="margin-top:10px"><button class="a" data-act="bill-mark" ${(nRed || nDone || nUn) && !bill.busy ? '' : 'disabled'}>${bill.busy === 'mark' ? 'Updating…' : `Update the website: ${nRed} incomplete, ${nDone} cleared${nUn ? `, ${nUn} not done after all` : ''}`}</button></div>` : ''}
       </div></div>`;
   }
   async function billFind(keep) {
@@ -1026,18 +1070,43 @@
     if (own && (!from || !to || bill.from > bill.to)) { bill.error = 'Pick the first day and the last day (the first not after the last).'; renderPanel(); return; }
     bill.busy = 'find'; bill.error = ''; if (!keep) bill.said = ''; renderPanel();
     try {
-      const r = await pageAsk('listRuns', own ? { own: true, from, to } : {}, 240000);
+      const r = await pageAsk('listRuns', own ? { own: true, from, to, pad: true } : {}, 240000);
       if (!r || !r.ok) { bill.error = (r && r.error) || 'ESO did not answer.'; return; }
-      const nums = [...new Set(r.rows.map(x => x.incidentNumber).filter(Boolean))], byNum = new Map(), byId = new Map();
+      // with the user's own days a day more was asked on each side: those runs only count as "in ESO" for the call log
+      const dayOf = (t) => { const d = t ? new Date(t) : null; return d && !isNaN(d) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` : ''; };
+      const inDays = (x) => { const d = own ? dayOf(x.incidentDateTime) : ''; return !d || (d >= bill.from && d <= bill.to); };
+      const live = r.rows.filter(x => !x.del), marked = r.rows.filter(x => x.del), shown = live.filter(inDays);
+      const count = new Map(); for (const x of live) if (x.incidentNumber) count.set(x.incidentNumber.toUpperCase(), (count.get(x.incidentNumber.toUpperCase()) || 0) + 1);
+      const nums = [...new Set(shown.map(x => x.incidentNumber).filter(Boolean))], byNum = new Map(), byId = new Map(), SEL = 'id,date,runnumber,cmslevel,calltype,callsign,enroute,transport,crewmemberone,crewmembertwo,crewmemberthree';
       const each = async (list, fn) => { for (let i = 0; i < list.length; i += 40) await fn(list.slice(i, i + 40).map(encodeURIComponent).join(',')); };
+      const take = (c) => { if (byId.has(String(c.id))) return byId.get(String(c.id)); const k = String(c.runnumber == null ? '' : c.runnumber).trim(), e = { ...c, hl: null, done: false }; if (k) { if (!byNum.has(k)) byNum.set(k, []); byNum.get(k).push(e); } byId.set(String(c.id), e); return e; };
+      const days = [];
       try {
-        await each(nums, async (q) => { for (const c of await agencyGet(`call_log_entries?runnumber=in.(${q})&select=id,runnumber,cmslevel,calltype,crewmemberone,crewmembertwo,crewmemberthree`) || []) { const k = String(c.runnumber).trim(), e = { ...c, hl: null, done: false, mine: null }; if (!byNum.has(k)) byNum.set(k, []); byNum.get(k).push(e); byId.set(String(c.id), e); } });
+        await each(nums, async (q) => { for (const c of await agencyGet(`call_log_entries?runnumber=in.(${q})&select=${SEL}`) || []) take(c); });
+        if (own) for (let off = 0; off < 20000; off += 1000) { const page = await agencyGet(`call_log_entries?date=gte.${bill.from}&date=lte.${bill.to}&select=${SEL}&order=id&limit=1000&offset=${off}`) || []; for (const c of page) days.push(take(c)); if (page.length < 1000) break; }
         const ids = [...byId.keys()];
         await each(ids, async (q) => { for (const h of await agencyGet(`biller_row_highlights?call_log_entry_id=in.(${q})&select=call_log_entry_id,highlight_color,focused,cleared_from_incomplete_at`) || []) { const e = byId.get(String(h.call_log_entry_id)); if (e) e.hl = h; } });
         await each(ids, async (q) => { for (const st of await agencyGet(`incomplete_run_status?call_log_entry_id=in.(${q})&select=call_log_entry_id,user_id,marked_done,not_mine`) || []) { const e = byId.get(String(st.call_log_entry_id)); if (e) { if (st.marked_done) e.done = true; (e.statuses = e.statuses || []).push(st); } } });
-      } catch (e) { bill.error = 'The website\'s tables could not be read (no signal, or they are away). Nothing can be marked until they can.'; bill.rows = null; return; }
-      bill.rows = r.rows.map(x => ({ ...x, entries: byNum.get(x.incidentNumber) || [] })).sort((a, b) => String(a.incidentDateTime || '').localeCompare(String(b.incidentDateTime || '')));
-      bill.pick = {}; for (const row of bill.rows) for (const e of row.entries) if (billPlan(row, e).tick) bill.pick[e.id] = true;
+      } catch (e) { bill.error = 'The website\'s tables could not be read (no signal, or they are away). Nothing can be marked until they can.'; bill.rows = null; bill.cad = null; return; }
+      const byWhen = (a, b) => String(a.incidentDateTime || '').localeCompare(String(b.incidentDateTime || ''));
+      bill.rows = shown.map(x => ({ ...x, dup: !!x.incidentNumber && count.get(x.incidentNumber.toUpperCase()) > 1, entries: byNum.get(x.incidentNumber) || [] })).sort(byWhen);
+      bill.del = marked.filter(inDays).sort(byWhen);
+      bill.dups = [...new Set(shown.filter(x => x.incidentNumber && count.get(x.incidentNumber.toUpperCase()) > 1).map(x => x.incidentNumber.toUpperCase()))].map(k => ({ number: k, runs: live.filter(x => x.incidentNumber.toUpperCase() === k).sort(byWhen) }));
+      // the call log of the days: what needs a report and is on no run in ESO (a run marked Delete does not count as one)
+      bill.cad = null; bill.skip = null;
+      if (own) {
+        bill.cad = []; bill.skip = {};
+        const tally = (why) => { bill.skip[why] = (bill.skip[why] || 0) + 1; };
+        for (const e of days) {
+          const k = String(e.runnumber == null ? '' : e.runnumber).trim();
+          if (!k) { tally('with no run number'); continue; }
+          if (count.has(k.toUpperCase())) continue;
+          const no = billNoReport(e); if (no) { tally(no); continue; }
+          bill.cad.push({ incidentNumber: k, state: 'none', delOnly: marked.some(x => (x.incidentNumber || '').toUpperCase().includes(k.toUpperCase())), entries: [e] });
+        }
+        bill.cad.sort((a, b) => String(a.entries[0].date || '').localeCompare(String(b.entries[0].date || '')) || a.incidentNumber.localeCompare(b.incidentNumber));
+      }
+      bill.pick = {}; for (const row of billAll()) for (const e of row.entries) if (billPlan(row, e).tick) bill.pick[e.id] = true;
       bill.at = Date.now(); bill.range = `${r.from} to ${r.to}${r.more ? ` (${r.more} more filter${r.more === 1 ? '' : 's'})` : ''}`;
     } finally { bill.busy = false; if (panelOpen) renderPanel(); }
   }
@@ -1050,18 +1119,21 @@
   }
   async function billMark() {
     if (!can('billing') || bill.busy || !bill.rows) return;
-    const red = billTicked('red'), done = billTicked('done'), total = red.length + done.length;
+    const red = billTicked('red'), done = billTicked('done'), un = billTicked('undone'), total = red.length + done.length + un.length;
     if (!total) return;
-    const say = [red.length ? `${red.length} run${red.length === 1 ? ' goes' : 's go'} onto the website's Incomplete page as red, in your name, and the website tells each one's crew (an alert and a push notification), exactly as the red R on the Billers page does: ${red.map(x => x.r.incidentNumber).join(', ')}.` : '',
-      done.length ? `${done.length} run${done.length === 1 ? ' is' : 's are'} marked done in your name and cleared from the Incomplete page; the red stays on the Billers page, blinking for the billers: ${done.map(x => x.r.incidentNumber).join(', ')}.` : ''].filter(Boolean).join(' ');
+    const notes = done.filter(x => x.p.note).length, names = (l) => l.map(x => x.r.incidentNumber).join(', ');
+    const say = [red.length ? `${red.length} run${red.length === 1 ? ' goes' : 's go'} onto the website's Incomplete page as red, in your name, and the website tells each one's crew (an alert and a push notification), exactly as the red R on the Billers page does: ${names(red)}.` : '',
+      un.length ? `${un.length} run${un.length === 1 ? ' was' : 's were'} marked done but ${un.length === 1 ? 'is' : 'are'} not locked in ESO: the done mark is taken off and a message goes into the run's thread, in your name, telling the crew to lock it and mark it done again: ${names(un)}.` : '',
+      done.length ? `${done.length} run${done.length === 1 ? ' is' : 's are'} locked in ESO and cleared from the Incomplete page (a red one nobody marked done is marked done in your name first; the colour stays on the Billers page, blinking for the billers)${notes ? `; ${notes} yellow one${notes === 1 ? '' : 's'} nobody marked done get${notes === 1 ? 's' : ''} a message in the run's thread saying so` : ''}: ${names(done)}.` : ''].filter(Boolean).join(' ');
     const yes = await askChoice('Update the website?', say, [['Yes, update it', true], ['No', false]]);
     if (!yes) return;
     bill.busy = 'mark'; bill.error = ''; bill.said = ''; renderPanel();
-    let n = 0, nr = 0, nd = 0;
+    let n = 0, nr = 0, nd = 0, nu = 0;
     try {
       let who = null;
       try { who = await billWho(); } catch (e) { who = null; }
       if (!who) { bill.error = `Nothing was changed: the website has no one user that matches the ESO login ${user || ''} (its users table, by first and last name), and a mark has to be in someone's name.`; return; }
+      const tell = (e, text) => agencyWrite('POST', 'incomplete_run_messages', { call_log_entry_id: e.id, sender_id: who.id, message_text: text, reply_to_message_id: null });
       for (const { e } of red) {
         const now = new Date().toISOString(), h = e.hl;
         await agencyWrite('POST', 'biller_highlight_history', { call_log_entry_id: e.id, previous_color: (h && h.highlight_color) || null, new_color: 'R', previous_focused: !!(h && h.focused), new_focused: !!(h && h.focused), changed_by: who.id });
@@ -1070,16 +1142,22 @@
         n++; nr++;
       }
       if (red.length) await agencyWrite('PATCH', 'biller_highlight_history?undone=eq.true', { undone: false }).catch(() => {});
-      for (const { e } of done) {
+      for (const { e } of un) { // the message first: a done mark is never taken off without the crew being told why
+        await tell(e, BILL_MSG_OPEN);
+        await agencyWrite('PATCH', `incomplete_run_status?call_log_entry_id=eq.${encodeURIComponent(e.id)}`, { marked_done: false, marked_done_at: null });
+        n++; nu++;
+      }
+      for (const { e, p } of done) {
         const now = new Date().toISOString(), mine = (e.statuses || []).find(x => String(x.user_id) === String(who.id));
-        if (!e.done) await agencyWrite('POST', 'incomplete_run_status?on_conflict=call_log_entry_id,user_id', { call_log_entry_id: e.id, user_id: who.id, not_mine: !!(mine && mine.not_mine), marked_done: true, marked_done_at: now }, 'resolution=merge-duplicates,return=minimal');
+        if (p.mark && !e.done) await agencyWrite('POST', 'incomplete_run_status?on_conflict=call_log_entry_id,user_id', { call_log_entry_id: e.id, user_id: who.id, not_mine: !!(mine && mine.not_mine), marked_done: true, marked_done_at: now }, 'resolution=merge-duplicates,return=minimal');
+        if (p.note) await tell(e, BILL_MSG_LOCKED);
         await agencyWrite('PATCH', `biller_row_highlights?call_log_entry_id=eq.${encodeURIComponent(e.id)}`, { cleared_from_incomplete_at: now });
         n++; nd++;
       }
     } catch (err) { bill.error = `Stopped after ${n} of ${total}: the website's table did not take the next one (${err.message}). Check again to see where things stand.`; }
     finally {
       bill.busy = false;
-      if (n) { bill.said = [nr ? `${nr} marked incomplete` : '', nd ? `${nd} marked done and cleared` : ''].filter(Boolean).join(', ') + ' on the website.'; await billFind(true); }
+      if (n) { bill.said = [nr ? `${nr} marked incomplete` : '', nu ? `${nu} sent back to be locked` : '', nd ? `${nd} cleared` : ''].filter(Boolean).join(', ') + ' on the website.'; await billFind(true); }
       else if (panelOpen) renderPanel();
     }
   }
@@ -1409,7 +1487,7 @@
     const tid = el.closest('[data-tid]') && el.closest('[data-tid]').dataset.tid;
     if (act === 'bill-find') { billFind(); return; }
     if (act === 'bill-mark') { billMark(); return; }
-    if (act === 'bill-own' || act === 'bill-eso') { bill.own = act === 'bill-own'; bill.rows = null; bill.said = ''; bill.error = ''; renderPanel(); return; }
+    if (act === 'bill-own' || act === 'bill-eso') { bill.own = act === 'bill-own'; bill.rows = null; bill.cad = null; bill.del = []; bill.dups = []; bill.skip = null; bill.said = ''; bill.error = ''; renderPanel(); return; }
     try {
       if (act === 'mgr-add') {
         if (!isAdmin()) return;

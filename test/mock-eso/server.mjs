@@ -83,7 +83,7 @@ const records = new Map();
   const control = { loggedOut: false, rejectValue: null, failAutosaves: 0, refuseAutosaves: 0, failAttachments: 0, faxStatus: 'SUCCESS', userName: 'TEST, MEDIC', userId: 'person-1', dbDown: false, scanner: false, log: [] };
   // a stand-in for the extension's settings table (Supabase's REST shape): one row per ESO login
   const dbUsers = new Map();
-  const dbTables = { facilities: [], eso_sync_settings: [], call_log_entries: [], users: [], ambulances: [], biller_row_highlights: [], biller_highlight_history: [], incomplete_run_status: [], form_submissions: [], esosave_run_checks: [], extensions: [] }; // the agency's own tables, seeded by tests
+  const dbTables = { facilities: [], eso_sync_settings: [], call_log_entries: [], users: [], ambulances: [], biller_row_highlights: [], biller_highlight_history: [], incomplete_run_status: [], incomplete_run_messages: [], form_submissions: [], esosave_run_checks: [], extensions: [] }; // the agency's own tables, seeded by tests
   const dbTpl = { esosave_templates: new Map(), esosave_template_shares: [] }; // the crew's templates
   const faxHistory = []; // agency-wide, like ESO's Fax History
   const emails = [];
@@ -538,6 +538,7 @@ const records = new Map();
         if ('locked' in b) { r.locked = !!b.locked; r.state = r.locked ? 'locked' : 'draft'; }
         if (b.incidentDateTime) r.incidentDateTime = new Date(b.incidentDateTime);
         if (b.incidentNumber) r.incidentNumber = b.incidentNumber; // as a CAD import sets it on the real record
+        if ('patientName' in b) r.listName = b.patientName; // the name ESO's list shows for the run
         if ('deleted' in b) r.deleted = !!b.deleted;
         if (Array.isArray(b.crew)) { r.crew = b.crew.map(c => ({ itemId: randomUUID(), firstName: null, lastName: null, rank: 0, ...c })); for (const c of r.crew) r.knownKeys.add(c.itemId); }
         return send(200, { ok: true });
@@ -658,15 +659,17 @@ const records = new Map();
       if (path === '/__fn_pcs') return send(200, control.pcsCalls || []);
       if (path === '/__db_seed' && req.method === 'POST') { const b = JSON.parse(body || '{}'); dbTables[b.table] = b.rows || []; return send(200, { ok: true }); }
       // the agency's tables, read the way Supabase's REST answers: ?col=eq.v, ?col=in.(a,b)
-      { const m = /^\/__db\/(facilities|eso_sync_settings|call_log_entries|users|ambulances|biller_row_highlights|biller_highlight_history|incomplete_run_status|form_submissions|esosave_run_checks|extensions)$/.exec(path);
+      { const m = /^\/__db\/(facilities|eso_sync_settings|call_log_entries|users|ambulances|biller_row_highlights|biller_highlight_history|incomplete_run_status|incomplete_run_messages|form_submissions|esosave_run_checks|extensions)$/.exec(path);
         if (m) {
           if (control.dbDown) { res.writeHead(503); return res.end(); }
           if (req.headers.apikey !== 'test-anon') return send(401, { message: 'No API key found in request' });
           let rows = dbTables[m[1]].slice();
           for (const [k, v] of u.searchParams) {
-            if (['select', 'order', 'limit', 'on_conflict'].includes(k)) continue;
-            const eq = /^eq\.(.*)$/.exec(v), inn = /^in\.\((.*)\)$/.exec(v), il = /^ilike\.(.*)$/.exec(v);
+            if (['select', 'order', 'limit', 'offset', 'on_conflict'].includes(k)) continue;
+            const eq = /^eq\.(.*)$/.exec(v), inn = /^in\.\((.*)\)$/.exec(v), il = /^ilike\.(.*)$/.exec(v), ge = /^gte\.(.*)$/.exec(v), le = /^lte\.(.*)$/.exec(v);
             if (eq) rows = rows.filter(r => String(r[k]) === eq[1]);
+            else if (ge) rows = rows.filter(r => r[k] != null && String(r[k]) >= ge[1]);
+            else if (le) rows = rows.filter(r => r[k] != null && String(r[k]) <= le[1]);
             else if (il) rows = rows.filter(r => String(r[k] || '').toLowerCase() === il[1].toLowerCase());
             else if (inn) { const set = inn[1].split(',').map(x => decodeURIComponent(x)); rows = rows.filter(r => set.includes(String(r[k]))); }
           }
@@ -677,7 +680,7 @@ const records = new Map();
             if (hit) Object.assign(hit, r); else dbTables[m[1]].push({ id: randomUUID(), ...r }); res.writeHead(201); return res.end(); }
           if (req.method === 'POST') { if (control.dbRefuse === m[1]) return send(400, { message: 'refused' }); const r = JSON.parse(body || '{}'); if (m[1] === 'form_submissions' && r.source != null && !['app', 'web'].includes(r.source)) return send(400, { message: 'violates check constraint form_submissions_source_check' }); /* as the live table has it (seen 2026-12-07) */ dbTables[m[1]].push({ id: randomUUID(), ...(m[1] === 'biller_highlight_history' ? { undone: false } : {}), ...r }); res.writeHead(201); return res.end(); }
           if (req.method === 'PATCH') { if (control.dbRefuse === m[1]) return send(400, { message: 'refused' }); const r = JSON.parse(body || '{}'); for (const row of rows) Object.assign(row, r); res.writeHead(204); return res.end(); }
-          const lim = Number(u.searchParams.get('limit')); if (lim) rows = rows.slice(0, lim);
+          const off = Number(u.searchParams.get('offset')) || 0, lim = Number(u.searchParams.get('limit')); if (off) rows = rows.slice(off); if (lim) rows = rows.slice(0, lim);
           return send(200, rows);
         } }
       if (path === '/__db_set' && req.method === 'POST') { const r = JSON.parse(body || '{}'); dbUsers.set(r.name, { settings: {}, ...r, updated_at: r.updated_at || new Date().toISOString() }); return send(200, { ok: true }); }
@@ -792,7 +795,7 @@ const records = new Map();
         const only = (q.filters || []).find(f => f.fieldRef === 'MOCKONLYRUNS'); // a stand-in for ESO's other filters (a provider, a unit...): only these run numbers
         const rows = [...records.values()].filter(r => (!from || r.incidentDateTime >= from) && (!to || r.incidentDateTime <= to) && (r.locked ? wantLocked : wantOpen) && (!only || only.value.includes(r.incidentNumber)) && more(r))
           .sort((a, b) => b.incidentDateTime - a.incidentDateTime)
-          .map(r => ({ status: r.locked ? 'REPORT_LOCKED' : 'REPORT_UNLOCKED', incidentDateTime: r.incidentDateTime.toISOString(), incidentNumber: r.incidentNumber, unitId: null, sceneLocation: null, patientName: 'TEST, PATIENT', leadProviderNonCrewName: null, leadProviderAgencyPersonId: null, cardiacAttachmentCount: 0, otherAttachmentCount: 0, pcrId: r.id, incidentUnitId: null, destinationName: r.destination ? r.destination.name : null, fax: null, deleted: !!r.deleted, callNature: null }));
+          .map(r => ({ status: r.locked ? 'REPORT_LOCKED' : 'REPORT_UNLOCKED', incidentDateTime: r.incidentDateTime.toISOString(), incidentNumber: r.incidentNumber, unitId: null, sceneLocation: null, patientName: r.listName || 'TEST, PATIENT', leadProviderNonCrewName: null, leadProviderAgencyPersonId: null, cardiacAttachmentCount: 0, otherAttachmentCount: 0, pcrId: r.id, incidentUnitId: null, destinationName: r.destination ? r.destination.name : null, fax: null, deleted: !!r.deleted, callNature: null }));
         const index = Number(q.index) || 0, count = Number(q.count) || 100;
         return send(200, { callNatureIsActive: false, data: rows.slice(index, index + count), meta: null, responseStatus: null });
       }

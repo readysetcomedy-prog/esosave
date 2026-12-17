@@ -560,6 +560,25 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.17: the Billing check goes further** (the owner's rules, 2026-12-17; the Billing section below has the
+  earlier ones, which still hold where these do not change them). `billPlan` now gives: not locked and already red
+  or yellow there → left alone, unless its crew marked it done, then act `undone` (the message `BILL_MSG_OPEN` into
+  `incomplete_run_messages` first, then every done mark off: `incomplete_run_status` PATCH `marked_done` false,
+  `marked_done_at` null); locked and red → `done` with `mark` (marked done, cleared, as before); locked and yellow →
+  `done`, cleared only, with `note` (`BILL_MSG_LOCKED` in the thread) where nobody marked it done, and now ticked
+  (it was the user's call before). A message's `sender_id` is the website user of the ESO login (`billWho`), and the
+  website's own trigger pushes it to the crew. `listRuns` marks a run `del` where `/delet/i` meets its number or its
+  patient's name, and only then passes the name on: those are listed (`bill.del`) and take no part in anything else.
+  A run number on more than one live run is `dup`: listed (`bill.dups`), nothing marked. With the user's own days
+  `listRuns` is asked with `pad` (a day more each side, so a run ESO dates past midnight still counts as in ESO; the
+  tab drops those from every list) and the call log of the days is read (`date` gte/lte, 1000 at a time): an entry
+  with a run number, needing a report, on no live run in ESO becomes a row of `bill.cad` (`state: 'none'`), never
+  ticked to start with. **What needs no report is `billNoReport`, the owner's rule**: levels Assisting, Stand-By,
+  Giveaway, External/Received Posting, Decline No Ambulance, Declined Payor; any Cancelled level without an en
+  route time (the website takes the call type off a call cancelled by the sender, so the level is all there is to
+  go by); MT/SD/LD/SLD without a transport time; a call type that is not a call. Intercepts, External Aid, Internal
+  Aid and Refusal are taken to need one (not yet confirmed by the owner). The same rule leaves a not-locked run of
+  such a call unticked. Not seen on real ESO or the live tables yet.
 - **0.20.16: the folded-strip example shows only when Monitor Printout is chosen** (0.20.15 put it on the
   Attach page from the start with a Hide button; the owner, told that the tip and its OK come before
   the scanner: "that is actually better so it doesn't have to show if they haven't chosen

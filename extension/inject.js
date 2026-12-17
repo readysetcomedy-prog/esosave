@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.20.16';
+  const VERSION = '0.20.17';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1802,7 +1802,10 @@
   async function listRuns(a) {
     const done = (r) => post('event', { name: 'listRuns', id: a.id, ...r });
     if (!S.xsrf) return done({ ok: false, error: 'Open any ESO page first so the extension can see your session.' });
-    const q = a.own ? { startDate: a.from, endDate: a.to, filters: [] } : S.listQuery;
+    // `pad` (own days only): a day more is asked on each side, so a run of the call log's last day that ESO dates just past
+    // midnight is still found by its number; the tab leaves those outside its days out of everything but that match
+    const widen = (mdy, n) => { const m = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(String(mdy || '')); if (!m) return mdy; const d = new Date(+m[3], +m[1] - 1, +m[2] + n), two = (x) => String(x).padStart(2, '0'); return `${two(d.getMonth() + 1)}/${two(d.getDate())}/${d.getFullYear()}`; };
+    const q = a.own ? { startDate: a.pad ? widen(a.from, -1) : a.from, endDate: a.pad ? widen(a.to, 1) : a.to, filters: [] } : S.listQuery;
     if (!q) return done({ ok: false, error: "ESO's records list has not been seen yet: open it and set its filters, or use your own days." });
     const search = async (filters) => {
       const rows = [];
@@ -1823,9 +1826,12 @@
     for (const r of all.rows) {
       if (!r || !r.pcrId || r.deleted || seen.has(r.pcrId)) continue; seen.add(r.pcrId);
       const st = String(r.status || ''), saysOpen = /UNLOCK|DRAFT|MOBILE|PROGRESS/i.test(st), saysLocked = !saysOpen && /LOCK/i.test(st), among = lockedIds.has(r.pcrId);
-      rows.push({ pcrId: r.pcrId, incidentNumber: String(r.incidentNumber || '').trim(), incidentDateTime: r.incidentDateTime || null, unitId: r.unitId || null, state: among && !saysOpen ? 'locked' : !among && !saysLocked ? 'open' : 'unsure' });
+      // a run somebody marked for deleting (Delete or Deleted typed into its number or its patient's name): told so, and
+      // only then is the name passed on, so it can be found in ESO's list
+      const number = String(r.incidentNumber || '').trim(), name = String(r.patientName || '').trim(), del = /delet/i.test(number + ' ' + name);
+      rows.push({ pcrId: r.pcrId, incidentNumber: number, incidentDateTime: r.incidentDateTime || null, unitId: r.unitId || null, state: among && !saysOpen ? 'locked' : !among && !saysLocked ? 'open' : 'unsure', ...(del ? { del: true, patientName: name } : {}) });
     }
-    done({ ok: true, rows, from: q.startDate, to: q.endDate, more: fs.filter(f => f && f.fieldRef !== 'PCRSEARCHSTATUS').length });
+    done({ ok: true, rows, from: a.own ? a.from : q.startDate, to: a.own ? a.to : q.endDate, more: fs.filter(f => f && f.fieldRef !== 'PCRSEARCHSTATUS').length });
   }
   // The run's treatments, the patient's birthday and weight and the primary impression, as the tabs hold them now: what the
   // website's Drug Administration/Waste form asks for beside what ESO's Controlled Substances form has.

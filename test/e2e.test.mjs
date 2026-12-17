@@ -4379,26 +4379,36 @@ test('Billing: a tab of the card for the owner and whoever they give it to; ESO\
   await setAgency({ ...(await agencyRow()), managers: {} });
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
   const ids = {};
-  for (const k of ['a', 'b', 'd', 'e']) ids[k] = await freshRun(); // left unlocked
+  for (const k of ['a', 'b', 'd', 'e', 'i', 'y', 'k', 'm1', 'm2']) ids[k] = await freshRun(); // left unlocked
   await signedIn('TEST, MEDIC');
   await openPanel();
   assert.ok(!(await tabs()).includes('billing'), 'not for the crew');
-  for (const k of ['c', 'f', 'g', 'h']) { // locked
+  for (const k of ['c', 'f', 'g', 'h', 'j']) { // locked
     ids[k] = await freshRun();
     await app(() => window.app.edit('incident', 'incident.scene.manualAddress.locationName', 'A St'));
     await waitFor(async () => ((await T.run(ids[k])) || {}).batches?.length >= 1, { label: 'a save' });
     await app(() => window.app.lock());
     await waitFor(async () => (await T.record(ids[k])).state === 'locked', { label: 'locked ' + k });
   }
+  // k has Delete typed into its patient's name; m1 and m2 carry one run number between them
+  await T.shape(ids.k, { patientName: 'DELETE, PLEASE' }); await T.shape(ids.m1, { incidentNumber: 'DUP-1' }); await T.shape(ids.m2, { incidentNumber: 'DUP-1' });
   const n = {}; for (const k of Object.keys(ids)) n[k] = (await T.record(ids[k])).incidentNumber;
   // the website: a not locked, in the call log, nothing on it; b not in the call log; d not locked, a biller has it green; e not locked, red already;
-  // c locked but still red and never marked done; f locked, yellow; g locked, red, marked done by its crew but never cleared; h locked, nothing outstanding
-  await seed('call_log_entries', ['a', 'c', 'd', 'e', 'f', 'g', 'h'].map(k => ({ id: 'cl-' + k, runnumber: n[k], callsign: 'M1', cmslevel: 'ALS', calltype: 'Emergency', crewmemberone: 'jdoe', crewmembertwo: 'asmith', createdat: '2026-09-15T14:00:00Z' })).concat([{ id: 'cl-x', runnumber: 'OTHER-1', callsign: 'M2', createdat: '2026-09-15T16:00:00Z' }]));
+  // y not locked, yellow already; i not locked, red, but its crew marked it done; c locked but still red and never marked done; f locked, yellow, never
+  // marked done; j locked, yellow, marked done; g locked, red, marked done by its crew but never cleared; h locked, nothing outstanding
+  // and the call log's own days: CAD-1 a 911 on no run in ESO; CAD-2 a transfer never transported; CAD-3 a transfer that was; CAD-4 a 911 cancelled
+  // before anyone went en route; CAD-5 cancelled with the crew en route; a post with no run number; CAD-7 an assist; CAD-8 another year's
+  const call = (id, runnumber, more) => ({ id, runnumber, date: '2026-09-15', callsign: 'RM-1', cmslevel: 'ALS-E', calltype: '911 Effingham', enroute: '14:02:00', transport: '14:30:00', crewmemberone: 'jdoe', crewmembertwo: 'asmith', createdat: '2026-09-15T14:00:00Z', ...more });
+  await seed('call_log_entries', ['a', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'y', 'k'].map(k => call('cl-' + k, n[k])).concat([call('cl-m', 'DUP-1'), { id: 'cl-x', runnumber: 'OTHER-1', callsign: 'RM-2', createdat: '2026-09-15T16:00:00Z' },
+    call('cl-n1', 'CAD-1'), call('cl-n2', 'CAD-2', { calltype: 'MT', cmslevel: 'BLS-NE', transport: null }), call('cl-n3', 'CAD-3', { calltype: 'MT', cmslevel: 'BLS-NE' }),
+    call('cl-n4', 'CAD-4', { calltype: '911 Fayette', cmslevel: 'Cancelled by 911', enroute: null, transport: null }), call('cl-n5', 'CAD-5', { calltype: null, cmslevel: 'Cancelled by Sender', transport: null }),
+    call('cl-n6', null, { calltype: 'Effingham Post', cmslevel: null }), call('cl-n7', 'CAD-7', { calltype: null, cmslevel: 'Assisting' }), call('cl-n8', 'CAD-8', { date: '2019-01-01' })]));
   await seed('biller_row_highlights', [{ id: 'h-d', call_log_entry_id: 'cl-d', highlight_color: 'G', focused: true, highlighted_by: 'u-biller', cleared_from_incomplete_at: '2026-09-16T00:00:00Z' },
-    ...['e', 'c', 'g'].map(k => ({ id: 'h-' + k, call_log_entry_id: 'cl-' + k, highlight_color: 'R', focused: false, highlighted_by: 'u-biller', cleared_from_incomplete_at: null })),
-    { id: 'h-f', call_log_entry_id: 'cl-f', highlight_color: 'Y', focused: false, highlighted_by: 'u-biller', cleared_from_incomplete_at: null }]);
+    ...['e', 'c', 'g', 'i'].map(k => ({ id: 'h-' + k, call_log_entry_id: 'cl-' + k, highlight_color: 'R', focused: false, highlighted_by: 'u-biller', cleared_from_incomplete_at: null })),
+    ...['f', 'j', 'y'].map(k => ({ id: 'h-' + k, call_log_entry_id: 'cl-' + k, highlight_color: 'Y', focused: false, highlighted_by: 'u-biller', cleared_from_incomplete_at: null }))]);
   await seed('biller_highlight_history', [{ id: 'old', call_log_entry_id: 'cl-e', previous_color: null, new_color: 'R', changed_by: 'u-biller', undone: true }]);
-  await seed('incomplete_run_status', [{ id: 's-g', call_log_entry_id: 'cl-g', user_id: 'u-crew', not_mine: false, marked_done: true, marked_done_at: '2026-09-16T01:00:00Z' }]);
+  await seed('incomplete_run_status', ['g', 'i', 'j'].map(k => ({ id: 's-' + k, call_log_entry_id: 'cl-' + k, user_id: 'u-crew', not_mine: false, marked_done: true, marked_done_at: '2026-09-16T01:00:00Z' })));
+  await seed('incomplete_run_messages', []);
   await seed('users', [{ id: 'u-owner', username: 'mgaston', first_name: 'Michael', last_name: 'Gaston' }, { id: 'u-biller', username: 'bill', first_name: 'Bill', last_name: 'Er' }]);
   // ---- the owner has it
   await T.control(OWNER);
@@ -4421,6 +4431,7 @@ test('Billing: a tab of the card for the owner and whoever they give it to; ESO\
   const lines = () => sh(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.panel .bill [data-billentry]')).map(r => { const c = r.querySelector('[data-billpick]'); return [r.dataset.billrun, r.dataset.billact, r.querySelector('.pill').textContent, c.checked ? 'ticked' : 'unticked']; }));
   assert.match(await bq('[data-billsum]'), /^2 runs in ESO, 01\/01\/2020 to 12\/31\/2030 \(1 more filter\): 1 locked, 1 not locked\.$/);
   assert.deepEqual((await lines()).sort(), [[n.a, 'red', 'not on the Incomplete page', 'ticked'], [n.c, 'done', 'still red, never marked done', 'ticked']].sort(), 'only the runs of the filtered list, each the right way round');
+  assert.match(await bq('[data-billnocad]'), /needs every run of the days/, 'the call log is only gone through with days of their own');
   // ---- every run of some days instead
   await bclick('[data-act=bill-own]');
   await waitFor(() => sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-billdate=to]')), { label: 'the days of their own' });
@@ -4430,45 +4441,74 @@ test('Billing: a tab of the card for the owner and whoever they give it to; ESO\
   { const f = await lines(), of = (x) => f.find(y => y[0] === x);
     assert.deepEqual(of(n.a).slice(1), ['red', 'not on the Incomplete page', 'ticked'], 'not locked, nothing on it yet: to be marked incomplete');
     assert.deepEqual(of(n.d).slice(1), ['red', 'a biller has it green', 'unticked'], 'a run a biller coloured is left for the user to tick');
-    assert.equal(of(n.e), undefined, 'not locked and red already: nothing to do'); assert.match(await bq('.muted:not([data-billsrc])') + (await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill').textContent)), /1 more not locked is on the Incomplete page already/);
+    assert.equal(of(n.e), undefined, 'not locked and red already: nothing to do'); assert.equal(of(n.y), undefined, 'not locked and sent back for corrections (yellow): left alone');
+    const all = await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill').textContent);
+    assert.match(all, /2 more not locked are on the Incomplete page already/);
+    assert.deepEqual(of(n.i).slice(1), ['undone', 'red, marked done but not locked', 'ticked'], 'marked done by its crew but never locked: the done mark comes off');
+    assert.deepEqual(of(n.j).slice(1), ['done', 'yellow, marked done', 'ticked'], 'yellow, locked and marked done: cleared');
+    // a run marked Delete: listed with its number and the name as typed, and it does not count as that call's run: the call log has the
+    // call, so it shows as one ESO has only a run marked Delete for
+    assert.deepEqual(of(n.k).slice(1), ['red', 'only on a run marked Delete', 'unticked']); assert.match(await bq(`[data-billdel="${ids.k}"]`), new RegExp(n.k + '.*DELETE, PLEASE.*not locked')); assert.match(await bq('[data-billsum]'), /, and 1 marked Delete\.$/);
+    // one run number on two runs: listed, and nothing is marked on it
+    assert.equal(of('DUP-1'), undefined); assert.match(await bq('[data-billdup="DUP-1"]'), /2 runs: .*not locked; .*not locked/);
+    // the call log of the days: what needs a report and is on no run in ESO, never ticked to start with; the rest is counted with its reason
+    assert.deepEqual(of('CAD-1').slice(1), ['red', 'not in ESO', 'unticked']); assert.deepEqual(of('CAD-3').slice(1), ['red', 'not in ESO', 'unticked'], 'a transfer that was transported');
+    assert.deepEqual(of('CAD-5').slice(1), ['red', 'not in ESO', 'unticked'], 'cancelled, but the crew went en route');
+    for (const k of ['CAD-2', 'CAD-4', 'CAD-7', 'CAD-8', 'OTHER-1']) assert.equal(of(k), undefined, k + ' needs no report, or is not of these days');
+    { const sk = await bq('[data-billskip]'); assert.match(sk, /^Left out, no report needed \(4\): /); for (const w of ['1 transfer never transported', '1 cancelled before en route', '1 with no run number', '1 Assisting']) assert.ok(sk.includes(w), w); }
+    assert.match(await bq('[data-billentry="cl-n1"]'), /09\/15\/2026.*RM-1.*911 Effingham ALS-E.*jdoe, asmith/, 'a call log run is shown by its day, truck, call and crew');
     assert.deepEqual(of(n.c).slice(1), ['done', 'still red, never marked done', 'ticked'], 'locked but never marked done: marked done and cleared');
     assert.deepEqual(of(n.g).slice(1), ['done', 'marked done, not cleared', 'ticked'], 'marked done by its crew but still on the page: cleared');
-    assert.deepEqual(of(n.f).slice(1), ['done', 'yellow: needs corrections', 'unticked'], 'a run corrections were asked for is the user\'s call');
+    assert.deepEqual(of(n.f).slice(1), ['done', 'yellow, never marked done: cleared with a note', 'ticked'], 'yellow and locked but never marked done: cleared, with a note in its thread');
     assert.equal(of(n.h), undefined, 'locked with nothing outstanding: nothing to do');
     assert.equal(of(n.b), undefined); assert.match(await bq('[data-billnolog]'), new RegExp(n.b), 'not in the call log: named, nothing to mark');
     assert.match(await bq('[data-entry], [data-billentry="cl-a"]'), /jdoe, asmith/, 'the crew of the call, so it can be checked'); }
-  assert.equal(await bq('[data-act=bill-mark]'), 'Update the website: 1 incomplete, 2 done');
-  // the green one too; the question says what will happen before anything is written
-  await sh(() => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.panel .bill [data-billpick="cl-d"]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
-  await waitFor(async () => (await bq('[data-act=bill-mark]')) === 'Update the website: 2 incomplete, 2 done', { label: 'ticked' });
+  assert.equal(await bq('[data-act=bill-mark]'), 'Update the website: 1 incomplete, 4 cleared, 1 not done after all');
+  // the green one too, and one the call log has and ESO does not; the question says what will happen before anything is written
+  for (const id of ['cl-d', 'cl-n1']) { await sh((i) => { const c = document.getElementById('esosave-host').shadowRoot.querySelector(`.panel .bill [data-billpick="${i}"]`); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); }, id);
+    await waitFor(() => sh((i) => { const c = document.getElementById('esosave-host').shadowRoot.querySelector(`.panel .bill [data-billpick="${i}"]`); return !!c && c.checked; }, id), { label: 'ticked ' + id }); }
+  await waitFor(async () => (await bq('[data-act=bill-mark]')) === 'Update the website: 3 incomplete, 4 cleared, 1 not done after all', { label: 'ticked' });
   await bclick('[data-act=bill-mark]');
   await waitFor(() => sh(() => /Update the website\?/.test((document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox') || {}).textContent || '')), { label: 'asked first' });
-  { const q = await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox').textContent); assert.match(q, /2 runs go onto the website's Incomplete page as red.*tells each one's crew/); assert.match(q, /2 runs are marked done in your name and cleared from the Incomplete page.*blinking for the billers/); }
+  { const q = await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox').textContent); assert.match(q, /3 runs go onto the website's Incomplete page as red.*tells each one's crew/);
+    assert.match(q, /1 run was marked done but is not locked in ESO: the done mark is taken off and a message goes into the run's thread/);
+    assert.match(q, /4 runs are locked in ESO and cleared from the Incomplete page.*blinking for the billers\); 1 yellow one nobody marked done gets a message in the run's thread saying so/); }
   await askChoose('No');
   await sleep(600);
-  assert.equal((await table('biller_highlight_history')).length, 1, 'No writes nothing'); assert.equal((await table('incomplete_run_status')).length, 1);
+  assert.equal((await table('biller_highlight_history')).length, 1, 'No writes nothing'); assert.equal((await table('incomplete_run_status')).length, 3); assert.equal((await table('incomplete_run_messages')).length, 0);
   await bclick('[data-act=bill-mark]');
   await waitFor(() => sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.veil .askbox')), { label: 'asked again' });
   await askChoose('Yes, update it');
-  await waitFor(async () => /2 marked incomplete, 2 marked done and cleared on the website\./.test((await bq('[data-billsaid]')) || ''), { label: 'updated', timeout: 20000 });
-  { const hl = await table('biller_row_highlights'), hist = await table('biller_highlight_history'), st = await table('incomplete_run_status'), H = (k) => hl.find(x => x.call_log_entry_id === 'cl-' + k);
+  await waitFor(async () => /3 marked incomplete, 1 sent back to be locked, 4 cleared on the website\./.test((await bq('[data-billsaid]')) || ''), { label: 'updated', timeout: 20000 });
+  { const hl = await table('biller_row_highlights'), hist = await table('biller_highlight_history'), st = await table('incomplete_run_status'), msgs = await table('incomplete_run_messages'), H = (k) => hl.find(x => x.call_log_entry_id === 'cl-' + k);
+    // the call log's run that ESO never had: red like any other
+    assert.equal(H('n1').highlight_color, 'R'); assert.equal(H('n1').highlighted_by, 'u-owner'); assert.equal(H('n3'), undefined, 'the ones not ticked are left');
+    // marked done but not locked: every done mark off, and the crew told why in the run's own thread, in the user's name
+    assert.deepEqual(st.filter(x => x.call_log_entry_id === 'cl-i').map(x => [x.user_id, x.marked_done, x.marked_done_at]), [['u-crew', false, null]]); assert.equal(H('i').cleared_from_incomplete_at, null, 'it stays on the Incomplete page');
+    assert.deepEqual(msgs.filter(x => x.call_log_entry_id === 'cl-i').map(x => [x.sender_id, /^Automated: this run was marked done, but it is still not locked in ESO\. Please lock it in ESO, then mark it done again\.$/.test(x.message_text)]), [['u-owner', true]]);
+    // yellow and locked: cleared; the one nobody marked done with a note, and no done mark invented for it
+    assert.match(H('f').cleared_from_incomplete_at, /^\d{4}-/); assert.equal(H('f').highlight_color, 'Y'); assert.equal(st.filter(x => x.call_log_entry_id === 'cl-f').length, 0);
+    assert.deepEqual(msgs.filter(x => x.call_log_entry_id === 'cl-f').map(x => [x.sender_id, /^Automated: not marked done, but the run was locked in ESO, so it was cleared\. If this run is not fixed, please resend it, but make sure it is unlocked in ESO first\.$/.test(x.message_text)]), [['u-owner', true]]);
+    assert.match(H('j').cleared_from_incomplete_at, /^\d{4}-/); assert.deepEqual(st.filter(x => x.call_log_entry_id === 'cl-j').map(x => [x.user_id, x.marked_done]), [['u-crew', true]]);
+    assert.equal(msgs.length, 2, 'a message only where one is called for');
+    assert.equal(H('y').cleared_from_incomplete_at, null, 'not locked and yellow: not touched'); assert.equal(H('k'), undefined, 'the run marked Delete, not ticked: nothing'); assert.equal(H('m'), undefined, 'the doubled run number: nothing');
     // incomplete: written as the website's Billers page writes a red R
     assert.equal(H('a').highlight_color, 'R'); assert.equal(H('a').focused, false); assert.equal(H('a').highlighted_by, 'u-owner'); assert.match(H('a').last_incomplete_at, /^\d{4}-\d\d-\d\dT/);
     assert.equal(H('d').highlight_color, 'R'); assert.equal(H('d').highlighted_by, 'u-owner'); assert.equal(H('d').cleared_from_incomplete_at, null, 'back on the Incomplete page'); assert.equal(H('d').focused, true, 'what else the row held is kept'); assert.equal(H('d').id, 'h-d', 'the same row, changed');
     const mine = hist.filter(x => x.changed_by === 'u-owner').map(x => [x.call_log_entry_id, x.previous_color, x.new_color, x.previous_focused, x.new_focused]);
-    assert.deepEqual(mine.sort(), [['cl-a', null, 'R', false, false], ['cl-d', 'G', 'R', true, true]]);
+    assert.deepEqual(mine.sort(), [['cl-a', null, 'R', false, false], ['cl-d', 'G', 'R', true, true], ['cl-n1', null, 'R', false, false]]);
     assert.ok(hist.every(x => x.undone === false), 'the redo marks are cleared, as the website does after a change');
     // done: marked done in the user's name where nobody had, and cleared from the Incomplete page; the red itself stays for the billers
     assert.equal(H('c').highlight_color, 'R'); assert.match(H('c').cleared_from_incomplete_at, /^\d{4}-/); assert.equal(H('c').highlighted_by, 'u-biller', 'the colour is not touched');
     assert.deepEqual(st.filter(x => x.call_log_entry_id === 'cl-c').map(x => [x.user_id, x.marked_done, x.not_mine, /^\d{4}-/.test(x.marked_done_at)]), [['u-owner', true, false, true]]);
     assert.match(H('g').cleared_from_incomplete_at, /^\d{4}-/); assert.deepEqual(st.filter(x => x.call_log_entry_id === 'cl-g').map(x => x.user_id), ['u-crew'], 'already marked done by its crew: only cleared');
-    assert.equal(H('f').cleared_from_incomplete_at, null, 'the yellow one, not ticked, is left'); assert.equal(H('e').highlighted_by, 'u-biller', 'the one already red was not touched');
-    assert.equal(hl.length, 6); }
-  // the list is read again: nothing left to do but the two left unticked
-  await waitFor(async () => (await lines()).map(x => x[1] + ':' + x[0]).sort().join() === ['done:' + n.f].join(), { label: 'the list after' });
+    assert.equal(H('e').highlighted_by, 'u-biller', 'the one already red was not touched');
+    assert.equal(hl.length, 10); }
+  // the list is read again: nothing left to do but the two call log runs left unticked
+  await waitFor(async () => (await lines()).map(x => x[1] + ':' + x[0]).sort().join() === ['red:CAD-3', 'red:CAD-5', 'red:' + n.k].sort().join(), { label: 'the list after' });
   // ---- a login the website has no one user for: nothing is written
   await setAgency({ ...(await agencyRow()), managers: { 'person-1': { name: 'TEST, MEDIC', perms: { billing: true } } } });
-  await seed('biller_row_highlights', []); await seed('biller_highlight_history', []); await seed('incomplete_run_status', []);
+  await seed('biller_row_highlights', []); await seed('biller_highlight_history', []); await seed('incomplete_run_status', []); await seed('incomplete_run_messages', []);
   await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
   await freshRun(); await signedIn('TEST, MEDIC');
   await openPanel();
@@ -4486,7 +4526,7 @@ test('Billing: a tab of the card for the owner and whoever they give it to; ESO\
   await waitFor(async () => /Nothing was changed: the website has no one user that matches the ESO login TEST, MEDIC/.test((await bq('[data-billerr]')) || ''), { label: 'refused for want of a name' });
   assert.equal((await table('biller_row_highlights')).length, 0); assert.equal((await table('biller_highlight_history')).length, 0);
   await setAgency({ ...(await agencyRow()), managers: {} });
-  for (const t of ['call_log_entries', 'users', 'biller_row_highlights', 'biller_highlight_history', 'incomplete_run_status']) await seed(t, []);
+  for (const t of ['call_log_entries', 'users', 'biller_row_highlights', 'biller_highlight_history', 'incomplete_run_status', 'incomplete_run_messages']) await seed(t, []);
 });
 
 test('only for this organization: with the requirement on (Management, the owner\'s), a sign-in to another organization gets "ESO Save cannot be used with your organization" and nothing more; the owner is never shut out and can turn it off', async () => {
