@@ -579,6 +579,16 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.24: a vital shows what ESO itself still requires of that vital** (the owner: a 12-lead read off the
+  monitor made a vital with no blood pressure; "it looks like eso requires them… but on the vitals on the quick pcr
+  it turns blue and isn't requiring them"). `vitalNeeds` only knew a fixed list (AVPU, Glasgow, respirations, and a
+  pressure's other half). It now also takes, for a vital that is on the run, every field ESO's own validation
+  says that row requires (`qk.valRows`, which now carry the row's ids and the reason; only "Required" ones, never
+  the time), unless it has been put in here since or its group is marked Unable to obtain. The page side gives
+  each issue's rows by ESO's ids AND by the ids the entries were sent under (`rowIds`, from the run's `keyMap`):
+  the form knows an entry it just sent only by the id it sent. The feed is redrawn when what ESO wants of a row
+  changes. So nothing is guessed about what ESO requires of a 12-lead: ESO says, per vital. NOT seen on real ESO:
+  which fields it names for such a vital is not known here (the stand-in was told to require a pressure).
 - **0.20.23: "Attaching… Page 3 of 3" no longer stays over ESO's page** (the owner's iPad: "this is never ending.
   However, when i refresh the page, the attachments are all there"). With sending by itself on, shutting the form
   (or leaving its Attach page) sends the paperwork in the background (`quickAttAuto`). That went through

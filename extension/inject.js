@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.20.23';
+  const VERSION = '0.20.24';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -1972,6 +1972,13 @@
   }
   // ESO's issues for the Quick PCR. An entry's issue is told with the entry's time; where the tab that holds the entry
   // has not been read since it was put there, it is read first (a moment, and never waited on for long).
+  // the rows an issue of ESO's names, by ESO's own ids and by the ids the entries were sent under (ESO gives a new entry an id
+  // of its own, kept in the run's keyMap; the Quick PCR knows an entry it just sent only by the id it sent)
+  function rowIds(run, ids) {
+    const out = Array.isArray(ids) ? ids.map(String) : [], map = (run && run.keyMap) || {};
+    for (const [mine, theirs] of Object.entries(map)) if (out.includes(String(theirs)) && !out.includes(String(mine))) out.push(String(mine));
+    return out;
+  }
   async function valIssuesFor(a) {
     try {
       const run = S.runs[a.recordId];
@@ -1980,7 +1987,7 @@
       if (run && list) { const views = [...new Set(list.filter(i => Array.isArray(i.ids) && i.ids.length && issueWhen(run, i) == null).map(i => RUN_VIEWS[String(i.address || '').split('.')[0]]).filter(Boolean))];
         if (views.length) await Promise.race([Promise.all(views.map(v => currentModel(run, v).catch(() => null))), new Promise(r => setTimeout(r, 2500))]); }
     } catch (e) { /* told without the times */ }
-    post('event', { name: 'valIssues', id: a.id, incidentNumber: (S.runs[a.recordId] || {}).incidentNumber || null, issues: VAL.issues && VAL.recordId === a.recordId ? VAL.issues.filter(i => i && i.fieldRef).map(i => ({ ref: String(i.fieldRef).toUpperCase(), err: i.severityId === 1, when: issueWhen(S.runs[a.recordId], i), msg: `${i.label || ((S.catalog && S.catalog.fields.find(f => f.r === String(i.fieldRef).toUpperCase())) || {}).n || String(i.address || i.fieldRef).split('.').pop()}: ${String(i.summary || i.description || '')}`, row: Array.isArray(i.ids) && i.ids.length > 0 })) : null });
+    post('event', { name: 'valIssues', id: a.id, incidentNumber: (S.runs[a.recordId] || {}).incidentNumber || null, issues: VAL.issues && VAL.recordId === a.recordId ? VAL.issues.filter(i => i && i.fieldRef).map(i => ({ ref: String(i.fieldRef).toUpperCase(), err: i.severityId === 1, when: issueWhen(S.runs[a.recordId], i), msg: `${i.label || ((S.catalog && S.catalog.fields.find(f => f.r === String(i.fieldRef).toUpperCase())) || {}).n || String(i.address || i.fieldRef).split('.').pop()}: ${String(i.summary || i.description || '')}`, row: Array.isArray(i.ids) && i.ids.length > 0, ids: rowIds(S.runs[a.recordId], i.ids), why: String(i.summary || '') })) : null });
   }
   function takeValidation(run, text) {
     const j = tryJSON(text);

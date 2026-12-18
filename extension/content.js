@@ -6986,7 +6986,10 @@
   }
   const limitOk = (v, max, re) => v === '' || ((!re || new RegExp(re).test(v)) && isFinite(Number(v)) && (max === '' || max == null || Number(v) <= Number(max)));
   // what ESO's validation asks of every vital (its summary, captured 2026-12-01): AVPU, the three Glasgow scores and a respiration rate, each
-  // unless it is marked Unable to obtain; and once there is one pressure, the other and the method
+  // unless it is marked Unable to obtain; and once there is one pressure, the other and the method.
+  // And, once the vital is on the run, whatever ESO's own validation says THAT vital still requires (the owner, 2026-12-18: a
+  // 12-lead read off the monitor made a vital with no blood pressure; ESO required more of it, and the form showed it done).
+  // ESO names the row and the field (`valRows`); a field filled here since, or marked Unable to obtain, is no longer asked.
   function vitalNeeds(it) {
     const F = it.fields || {}; const has = (rel) => !!F[rel]; const uto = (...k) => k.some(x => F[x + 'PertinentNegativeId']);
     const out = [];
@@ -6996,7 +6999,13 @@
     const sys = has('bloodPressure.bloodPressureSystolic'), dia = has('bloodPressure.bloodPressureDiastolic');
     if (sys && !dia) out.push('bloodPressure.bloodPressureDiastolic'); if (dia && !sys) out.push('bloodPressure.bloodPressureSystolic');
     if ((sys || dia) && !has('bloodPressure.bloodPressureMethodId')) out.push('bloodPressure.bloodPressureMethodId');
-    const known = new Set(memberFields(it.root).map(m => m.rel));
+    const M = memberFields(it.root), known = new Set(M.map(m => m.rel));
+    const rows = it.eso && ed && ed.quick ? (ed.quick.valRows || []).filter(x => /requir/i.test(x.why || '') && (x.ids || []).includes(String(it.eso))) : [];
+    for (const x of rows) {
+      const m = M.find(y => String(y.r || '').toUpperCase() === x.ref); if (!m || /DateTime$/.test(m.rel) || has(m.rel) || out.includes(m.rel)) continue;
+      const grp = m.rel.split('.')[0].toLowerCase(); if (Object.keys(F).some(k => /PertinentNegative/i.test(k) && k.toLowerCase().startsWith(grp))) continue; // marked Unable to obtain
+      out.push(m.rel);
+    }
     return out.filter(rel => known.has(rel));
   }
   const setByName = (it, m, name) => { if (!m) return; const multi = m.t === 'multiselect'; const e = m.l ? listOf(m.l).find(x => (name instanceof RegExp ? name.test(x.n) : String(x.n).trim().toLowerCase() === String(name).toLowerCase())) : null; if (m.l && !e) return; it.fields[m.rel] = { r: m.r, t: m.t, v: m.l ? (multi ? [e.id] : e.id) : name, ...(m.l ? { l: m.l } : {}) }; };
@@ -8580,13 +8589,16 @@
     const r = await pageAsk('valIssues', { recordId: qk.recordId, fresh: !!fresh }, fresh ? 20000 : 8000);
     if (!r || !Array.isArray(r.issues) || !ed || ed.quick !== qk) return;
     const val = {}; for (const i of r.issues) { const cur = val[i.ref]; if (!cur || (i.err && !cur.err)) val[i.ref] = { err: i.err, msg: i.msg, row: i.row }; }
-    qk.val = val; qk.valRows = r.issues.filter(i => i.err && i.row).map(i => ({ ref: i.ref, msg: i.msg, when: i.when || null }));
+    const before = JSON.stringify(qk.valRows || []);
+    qk.val = val; qk.valRows = r.issues.filter(i => i.err && i.row).map(i => ({ ref: i.ref, msg: i.msg, when: i.when || null, ids: i.ids || [], why: i.why || '' }));
     // asked for on opening the form: drawn at once. Heard of later (ESO validated again after a send or a save): taken in,
     // and drawn only on the review, where the list is, and never under a finger that is typing
     if (!tplWin) return;
     if (!quiet) { renderEditor(); return; }
     const act = shadow && shadow.activeElement, typing = !!act && /^(INPUT|TEXTAREA|SELECT)$/.test(act.tagName);
     if ((qk.view || 'form') === 'form' && !qk.modal && !qk.more && !typing && tplView === 'edit') renderEditor(); // the review is on the one page now
+    // the feed too, where what ESO wants of an entry changed: a vital's card shows what ESO still requires of that vital
+    else if (qk.view === 'feed' && !qk.modal && !qk.more && !qk.feedPad && !typing && tplView === 'edit' && JSON.stringify(qk.valRows) !== before) renderEditor();
   }
   // done is green, wanted by ESO and not done is red, the rest not done yet is yellow: at a glance, on the page and in an entry's
   // window. A box that is typed in is judged by what is in it now, so it turns as the medic types and turns back when it is erased.
@@ -8799,7 +8811,7 @@
     // a vital: a value entered or cleared can bring in, or take away, what depends on it
     const openIt = qk.modal && qk.modal.item != null ? ed.items[qk.modal.item] : null;
     // what ESO asks of every vital is outlined until it is there
-    if (openIt && openIt.kind === 'vital') for (const rel of vitalNeeds(openIt)) { const row = W.querySelector(`.qcard .tf[data-key="${qk.modal.item}|${rel}"]`); if (row) { row.classList.add('need'); row.title = 'ESO expects this in every vital'; } }
+    if (openIt && openIt.kind === 'vital') for (const rel of vitalNeeds(openIt)) { const row = W.querySelector(`.qcard .tf[data-key="${qk.modal.item}|${rel}"]`); if (row) { row.classList.add('need'); row.title = 'ESO expects this in this vital'; } }
     if (openIt && openIt.kind === 'vital') { const was = vitalVis(openIt); W.querySelectorAll('.qcard [data-in]').forEach(inp => inp.addEventListener('change', () => setTimeout(() => { if (ed && ed.quick && ed.items.includes(openIt) && vitalVis(openIt) !== was) renderEditor(); }, 0))); }
     W.querySelectorAll('[data-utoopen]').forEach(b => b.addEventListener('click', () => { qk.modal.uto = !qk.modal.uto; renderEditor(); }));
     W.querySelectorAll('[data-utoall]').forEach(b => b.addEventListener('click', () => { const it = ed.items[Number(b.closest('.item').dataset.item)]; if (it) quickUtoAll(it, b.dataset.utoall); renderEditor(); }));

@@ -5851,6 +5851,52 @@ test('Quick PCR sending by itself: paperwork scanned in the app goes onto the ru
   }
 });
 
+test('Quick PCR: a vital on the run shows what ESO itself still requires of that vital (a 12-lead read off the monitor, with no blood pressure): red on its card until it is put in or marked Unable to obtain', async () => {
+  await featuresOn();
+  { const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+    await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, quickAuto: true } }) }); }
+  // this ESO requires a blood pressure of every set of vitals, unless it is marked Unable to obtain
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', reject500: null, vitalWants: [{ fieldRef: 'BLOODPRESSURESYSTOLIC', rel: 'bloodPressure.bloodPressureSystolic', pn: 'bloodPressurePertinentNegativeId', label: 'Systolic' }] });
+  const id = await freshRun();
+  await featuresReached();
+  try {
+    await app(() => window.app.openTab('Incident'));
+    await waitFor(async () => !!(await T.storage()).catalog && ((await T.storage()).settings || {}).quickAuto === true, { label: 'catalog, and sending by itself on' });
+    const sh = (fn, arg) => shEval(fn, arg);
+    const twClick = (sel) => sh((x) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + x); if (!el) throw new Error('no ' + x); el.click(); }, sel);
+    const twType = (sel, v) => sh(([x, val]) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + x); if (!el) throw new Error('no ' + x); el.focus(); el.value = val; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, v]);
+    const items = async () => ((await T.storage())['qpcr:' + id] || {}).items || [];
+    const vitals = async () => Object.values(((await T.record(id)).tree.vitals || {}).vitalSigns || {});
+    await openRunCard(id); await runClick(id, 'quick');
+    await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' });
+    await twClick('.qhead [data-qact=feed]'); await waitFor(() => twHas('[data-feedadd]'), { label: 'the feed' });
+    await twClick('[data-qadd="vitals.vitalSigns"]'); await sleep(300); if (await twHas('[data-newitem]')) await twClick('[data-newitem]');
+    await waitFor(() => twHas('.qmodal .qcard[data-item]'), { label: 'a vital, open' });
+    const vi = await sh(() => document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin .qmodal .qcard[data-item]').dataset.item);
+    await twType(`.qcard .tf[data-key="${vi}|pulse.pulseRate"] [data-in]`, '88');
+    await twType('.qcard [data-itemtime]', '1420'); await sleep(300);
+    await twClick('.qcard [data-qact=closeitem]'); await waitFor(async () => !(await twHas('.qmodal')), { label: 'shut' });
+    // ---- before ESO has seen it: only what is asked of every vital; a blood pressure is not
+    const BP = 'bloodPressure.bloodPressureSystolic', miss = (rel) => `[data-feeditem] [data-feedmiss="${rel}"]`;
+    await waitFor(() => twHas('[data-feeditem] [data-feedmiss]'), { label: 'what every vital is asked' });
+    assert.ok(!(await twHas(miss(BP))), 'no blood pressure asked yet');
+    // ---- it goes onto the run by itself; ESO validates the run and names this vital: now its card asks for the pressure, in red
+    await waitFor(async () => (await vitals()).length === 1, { label: 'on the run by itself', timeout: 30000 });
+    await waitFor(() => twHas(miss(BP)), { label: 'what ESO requires of this vital, on its card', timeout: 30000 });
+    assert.ok(await twHas('[data-feed] .feed.vital.lacks'), 'the card is not shown as done');
+    // ---- put in on the card: no longer asked (and, as with any pressure, the other one and the method now are)
+    await twClick(miss(BP));
+    await waitFor(() => twHas(`[data-feedpad="${BP}"] .npad`), { label: 'the number pad' });
+    for (const k of ['1', '2', '0']) await twClick(`[data-feedkey="${k}"]`);
+    await twClick('[data-feedkey="done"]');
+    await waitFor(async () => ((((await items()).find(it => it.kind === 'vital') || {}).fields || {})[BP] || {}).v === '120', { label: 'on the vital' });
+    await waitFor(async () => !(await twHas(miss(BP))) && (await twHas(miss('bloodPressure.bloodPressureDiastolic'))), { label: 'the systolic is no longer asked; the diastolic is' });
+  } finally {
+    await T.control({ vitalWants: null });
+    const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__'); if (row) { const { quickAuto, ...rest } = row.settings || {}; await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: rest }) }); }
+  }
+});
+
 test('Quick PCR: Adult or Child changed after a protocol is already on the run changes that protocol on the run, though the answer sets nothing by itself; the button waits on it', async () => {
   await featuresOn();
   { const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
