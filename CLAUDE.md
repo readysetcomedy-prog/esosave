@@ -579,6 +579,16 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **The iPad app, 2026-12-18 (no extension change): no reading in the app, and the way back in big letters.** The
+  owner: "the scanner is reading the facesheet with apple, then the ai reads it when you go back, we do not want
+  the apple part anymore as the ai is significantly better", and "in big letters and an arrow pointing up to where
+  you go back into safari". `ios-app/App.js` no longer reads a facesheet (no `esosave-ocr`, no `facesheet.js`, no
+  "Read from the facesheet" screen, no combine): every paper is scanned and handed over the same way. The callout
+  under iOS's "◀ Safari" link is now `Corner`: an arrow drawn from views (the old one was the character ⬉, which
+  may not be in the iPad's font), bobbing, with "TAP ◀ Safari UP HERE" at 38 pt beside it, on every end screen.
+  Checked only by bundling the app (`npx expo export --platform ios`) and a drawn mock: not seen on an iPad.
+  LEFT AS IT WAS: in the extension, with the `aiPaper` feature off, a facesheet is still read by the app's text
+  reader through the native `ocr` message (`attReadFacesheet`); with it on, only the AI reads.
 - **0.20.22: a person's signature (and every setting of theirs) stays in the table** (the owner: his signature
   "stays in chrome but when i look in safari it was gone… why is it just browser based?"). It is not browser
   based: it is in his row. Two things were wrong. **(1) It was wiped.** The list's search bar reads the login off
