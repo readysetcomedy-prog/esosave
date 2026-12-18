@@ -9146,6 +9146,15 @@
     }
   }
   setInterval(blockNewRecord, 700);
+  // `disabled` stops a click and nothing else. On a tablet ESO's page answers the touch itself, and a disabled button still
+  // gets touches, so on the iPad the greyed-out button made a run all the same (the owner, 2026-12-18; Chrome with a mouse
+  // was dead as meant). Everything a tap is made of is stopped on its way down to a blocked button, before ESO's page
+  // hears any of it: these listen on the window, first, from before the page's own code is in.
+  for (const type of ['touchstart', 'touchend', 'touchcancel', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click']) window.addEventListener(type, (ev) => {
+    const t = ev.target, b = t && t.closest ? t.closest('[data-esosave-blocked]') : null;
+    if (!b) return;
+    ev.stopImmediatePropagation(); if (ev.cancelable) ev.preventDefault();
+  }, { capture: true, passive: false });
   // a question or a notice in our own overlay: [label, value] buttons; the value goes to the callback
   function askBox(title, text, buttons, cb) {
     hideVeil();

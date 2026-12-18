@@ -579,6 +579,12 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.20: the greyed-out New Record button is dead on the iPad too** (the owner: greyed out on both, but on
+  Safari a tap still started a run, "which defeats the whole point"). `blockNewRecord` only set `disabled`, which
+  stops a click; on a tablet ESO's page answers the touch itself and a disabled button still gets touches. Now
+  every part of a tap (touch, pointer, mouse, click) aimed at a `[data-esosave-blocked]` button is stopped at the
+  window, in the capture phase, before the page hears it. The stand-in's New Record now answers `touchend` as a
+  tap, as a tablet page does; the test failed on that before the fix. Not seen on the iPad yet (needs a build).
 - **The whole suite, 2026-12-17, at 0.20.19, and iPad build 21** (asked for with the build). 95 of 96 on both
   builds; the one failure, on both, was the Billing test's new copy check, a slip of the test: in a whole run an
   earlier test's run is also "not in the call log", and the check pressed the first number of that line. It now

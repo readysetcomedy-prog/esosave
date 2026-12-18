@@ -490,6 +490,9 @@
   app.cads = [{ cadId: 1, dt: '09/18/2026 @16:21:00', incidentNumber: '260918-024', unit: '23' }, { cadId: 2, dt: '09/18/2026 @12:54:00', incidentNumber: '260918-017', unit: '16' }, { cadId: 3, dt: '09/18/2026 @10:07:00', incidentNumber: '260918-031', unit: 'NT02' }, { cadId: 4, dt: '09/17/2026 @11:53:00', incidentNumber: '260917-099', unit: '23' }];
   app.newPcrClicks = 0;
   document.getElementById('newpcr').addEventListener('click', () => { app.newPcrClicks++; });
+  // on a tablet ESO's page answers the touch itself, as AngularJS's touch handling does: the end of a touch on the button is
+  // a tap, whether or not the button is disabled (a disabled button still gets touches; the owner's iPad, 2026-12-18)
+  document.getElementById('newpcr').addEventListener('touchend', () => { app.newPcrClicks++; });
   app.cadImports = 0;
   document.getElementById('cadimport').addEventListener('click', () => {
     const m = document.createElement('eso-modal'); m.setAttribute('modal-type', 'modal');

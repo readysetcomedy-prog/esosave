@@ -2612,6 +2612,10 @@ test('New Record: ESO\'s button is greyed out and dead for everyone, the owner i
     assert.deepEqual(await state(), { disabled: true, title: 'Turned off by the agency: import your run from CAD.', dim: true });
     await app(() => document.getElementById('newpcr').click());
     assert.equal(await app(() => window.app.newPcrClicks), 0, 'a tap does nothing');
+    // a finger on a tablet: the touch itself never reaches ESO's page (it answers touches, and "disabled" does not stop those)
+    const touch = () => app(() => { const b = document.getElementById('newpcr'); for (const t of ['touchstart', 'touchend', 'pointerdown', 'pointerup', 'mousedown', 'mouseup']) b.dispatchEvent(new Event(t, { bubbles: true, cancelable: true })); });
+    await touch();
+    assert.equal(await app(() => window.app.newPcrClicks), 0, 'a touch does nothing either');
     // the owner too
     await T.control({ userName: 'GASTON, MICHAEL', userId: 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0' });
     await freshRun();
@@ -2626,6 +2630,8 @@ test('New Record: ESO\'s button is greyed out and dead for everyone, the owner i
     await waitFor(async () => !(await state()).disabled, { label: 'the button works for the manager' });
     await app(() => document.getElementById('newpcr').click());
     assert.equal(await app(() => window.app.newPcrClicks), 1, 'and ESO sees the tap');
+    await touch();
+    assert.equal(await app(() => window.app.newPcrClicks), 2, 'and a touch');
     // the agency turns the block off: everyone has it
     await setAgency({ ...base, managers: {}, newRecordOff: false });
     await T.control({ userName: 'SMITH, JANE', userId: 'person-j' });
