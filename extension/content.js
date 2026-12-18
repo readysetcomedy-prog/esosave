@@ -4237,11 +4237,16 @@
   // ---- sending: every document not on the run yet is marked to go, then they go one at a time. One that gets no answer
   // (no signal) stays marked and goes by itself when ESO answers again, from whichever ESO page is open; one ESO refuses is
   // shown as refused and is not tried again by itself.
-  async function quickAttSend(recordId) {
+  // `quiet`: going by itself, in the background (the form shut, or its Attach page left, with sending by itself on). Only a
+  // send the crew pressed puts "Attaching… Page 2 of 3" over the page, because only that one takes it down again when it
+  // is done: the quiet one used to put it up too, and it stayed for good with the pages already on the run (the owner's
+  // iPad, 2026-12-18).
+  async function quickAttSend(recordId, quiet) {
     await attLoad();
     const list = attWaiting(recordId); if (!list.length) return null;
     for (const d of list) { d.queued = true; d.failed = false; delete d.error; }
     await attStore();
+    if (quiet) return attPump();
     attFore = true;
     try { return await attPump(); } finally { attFore = false; }
   }
@@ -6580,7 +6585,7 @@
   }
   setInterval(() => { cadTimesCheck(); }, 30000);
   // the paperwork goes by itself too: when the Attachments page is left and when the form is shut
-  function quickAttAuto(recordId) { if (!autoOn() || !recordId) return; quickAttSend(recordId).then(() => quickAttOff(recordId)).catch(() => { /* it stays queued */ }); }
+  function quickAttAuto(recordId) { if (!autoOn() || !recordId) return; quickAttSend(recordId, true).then(() => quickAttOff(recordId)).catch(() => { /* it stays queued */ }); }
   function quickBody() {
     const fields = {}; for (const [a, f] of Object.entries(ed.fields)) if (fieldShown(a, ed.fields)) fields[a] = f;
     // an all-that-apply answer that went to ESO and has been un-picked since: ESO's own delete of that choice goes with the send,

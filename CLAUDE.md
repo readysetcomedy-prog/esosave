@@ -579,6 +579,13 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.23: "Attaching… Page 3 of 3" no longer stays over ESO's page** (the owner's iPad: "this is never ending.
+  However, when i refresh the page, the attachments are all there"). With sending by itself on, shutting the form
+  (or leaving its Attach page) sends the paperwork in the background (`quickAttAuto`). That went through
+  `quickAttSend`, which marks the send as the crew's own (`attFore`), so each page's progress put the message over
+  the page; but only the pressed Send takes it down when done, and the background one never did. Now
+  `quickAttSend(recordId, quiet)`: the background send puts nothing over the page. The pages were always going
+  onto the run. A new test (scanned pages, the form shut) failed on the left-over message before the fix.
 - **The iPad app, 2026-12-18 (no extension change): no reading in the app, and the way back in big letters.** The
   owner: "the scanner is reading the facesheet with apple, then the ai reads it when you go back, we do not want
   the apple part anymore as the ai is significantly better", and "in big letters and an arrow pointing up to where

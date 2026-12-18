@@ -5807,6 +5807,50 @@ test('Quick PCR: an answer taken back off the form is taken off the run too, as 
   } finally { const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__'); if (row) await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, quickAuto: false } }) }); }
 });
 
+test('Quick PCR sending by itself: paperwork scanned in the app goes onto the run when the form is shut, in the background: no "Attaching…" message is put over ESO\'s page, and none is left there', async () => {
+  await fetch(T.base + '/__native_reset', { method: 'POST' });
+  await featuresOn();
+  { const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+    await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, quickAuto: true } }) }); }
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', scanner: true, ocrText: null, failAttachments: 0 });
+  try {
+    const id = await freshRun();
+    await featuresReached();
+    const inc = (await T.record(id)).incidentNumber;
+    await app(() => window.app.openTab('Incident'));
+    await waitFor(async () => !!(await T.storage()).catalog && ((await T.storage()).settings || {}).quickAuto === true, { label: 'catalog, and sending by itself on' });
+    const sh = (fn, arg) => shEval(fn, arg);
+    const twClick = (sel) => sh((x) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + x); if (!el) throw new Error('no ' + x); el.click(); }, sel);
+    const docs = async () => ((await T.storage()).qpcrAtt || {})[id] || [];
+    const native = () => fetch(T.base + '/__native_dump').then(r => r.json());
+    const page = () => T.page.evaluate(() => { const c = document.createElement('canvas'); c.width = 850; c.height = 1100; const g = c.getContext('2d'); g.fillStyle = '#fafafa'; g.fillRect(0, 0, 850, 1100); g.fillStyle = '#222'; for (let i = 0; i < 14; i++) g.fillRect(120, 160 + i * 50, 520, 8); return c.toDataURL('image/jpeg', 0.8).split(',')[1]; });
+    await openRunCard(id); await runClick(id, 'quick');
+    await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' });
+    await twClick('.qhead [data-qact=att]');
+    await waitFor(() => twHas('[data-atttypes]'), { label: 'Attach' });
+    await twClick('[data-atttype="Med List"]');
+    await waitFor(async () => (await native()).opened.length === 1, { label: 'the app, opened' });
+    await fetch(T.base + '/__native_seed', { method: 'POST', body: JSON.stringify({ scans: [{ id: 'scan-a', type: 'Med List', record: id, incident: inc, at: Date.now(), pages: [await page(), await page(), await page()] }] }) });
+    await waitFor(async () => { const d = (await docs()).find(x => x.type === 'Med List'); return !!d && d.n === 3; }, { label: 'three pages, back from the app', timeout: 20000 });
+    // every message put over the page from here on is kept: on the owner's iPad "Attaching… Page 3 of 3" came up and stayed
+    // for good, with the pages already on the run (2026-12-18)
+    const veils = [];
+    const watch = setInterval(() => sh(() => { const v = document.getElementById('esosave-host').shadowRoot.querySelector('.veil'); return v ? v.textContent : ''; }).then(t => { if (t) veils.push(t); }).catch(() => {}), 100);
+    try {
+      await twClick('.tophead [data-qact=close]');
+      await waitFor(async () => (await T.record(id)).attachments.length === 3, { label: 'three pages on the run by themselves', timeout: 40000 });
+      await waitFor(async () => { const d = (await docs()).find(x => x.type === 'Med List'); return !!d && !!d.sent; }, { label: 'known here as sent' });
+      await sleep(2000);
+    } finally { clearInterval(watch); }
+    assert.ok(!(await sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.veil'))), 'nothing covers the page once they are on the run');
+    assert.deepEqual(veils.filter(t => /Attaching/.test(t)), [], 'and nothing covered it while they went');
+    assert.ok((await T.record(id)).attachments.every(a => /Med List$/.test(a.description || '')), 'each page carries the name of the paper');
+  } finally {
+    await T.control({ scanner: false }); await fetch(T.base + '/__native_reset', { method: 'POST' });
+    const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__'); if (row) { const { quickAuto, ...rest } = row.settings || {}; await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: rest }) }); }
+  }
+});
+
 test('Quick PCR: Adult or Child changed after a protocol is already on the run changes that protocol on the run, though the answer sets nothing by itself; the button waits on it', async () => {
   await featuresOn();
   { const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
