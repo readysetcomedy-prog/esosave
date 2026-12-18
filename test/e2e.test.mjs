@@ -2599,6 +2599,46 @@ test('CAD import: a run number already on another run cannot be imported again; 
   await app(() => document.querySelector('eso-modal button').click());
 });
 
+test('a person\'s signature stays in the table: a tablet that reads the login off ESO\'s list before any run has told it their id does not wipe it, and a setting changed on another tablet is not written over by a change made here', async () => {
+  const db = () => fetch(T.base + '/__db_dump').then(r => r.json());
+  const rowOf = async (n) => (await db()).find(r => r.name === n);
+  const set = (row) => fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify(row) });
+  const sig = { pid: 'person-1', strokes: [[0, 0, 0.2, -0.05, 0.4, 0]], auto: true, at: 1 };
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1' });
+  await freshRun();
+  const was = await waitFor(() => rowOf('TEST, MEDIC'), { label: 'their row' });
+  await set({ name: 'TEST, MEDIC', person_id: 'person-1', settings: { ...was.settings, signature: sig, quickHistory: true } });
+  // ---- ESO opens on its records list: the name is on the page, and no run has said who this is by id yet
+  await T.page.goto(T.url);
+  await waitFor(() => T.page.evaluate(() => !!window.__esosave && !!window.app && !!window.app.list), { label: 'the page' });
+  await app(() => window.app.openList());
+  await waitFor(async () => ((await T.storage()).settings || {}).quickHistory === true && (await T.storage()).user === 'TEST, MEDIC', { label: 'the row read, with the login from the page' , timeout: 20000 });
+  await sleep(2500);
+  assert.deepEqual((await rowOf('TEST, MEDIC')).settings.signature, sig, 'still in the table');
+  assert.deepEqual((await T.storage()).settings.signature, sig, 'and on this tablet');
+  assert.equal((await rowOf('TEST, MEDIC')).person_id, 'person-1', 'the row keeps their id');
+  // ---- a run opens (now the id is known): the signature is theirs and shows as saved under Settings
+  await freshRun();
+  await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('.bar [data-act=open]').click());
+  await waitFor(() => T.page.evaluate(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-act=settings]')), { label: 'panel' });
+  await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-act=settings]').click());
+  await waitFor(() => T.page.evaluate(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('#qhistory')), { label: 'settings open' });
+  assert.match(await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel').textContent), /Signature\s*saved · filled in automatically/);
+  // ---- another tablet saves a new signature while this one is open; then a setting is changed here: only that setting goes to
+  // the table, and the other tablet's signature comes back with it
+  const sig2 = { pid: 'person-1', strokes: [[0, 0, 0.3, -0.1], [0.4, 0, 0.5, -0.02]], auto: false, at: 2 };
+  await set({ ...(await rowOf('TEST, MEDIC')), settings: { ...(await rowOf('TEST, MEDIC')).settings, signature: sig2 } });
+  await T.page.evaluate(() => { const i = document.getElementById('esosave-host').shadowRoot.querySelector('#qhistory'); i.checked = false; i.dispatchEvent(new Event('change', { bubbles: true })); });
+  await waitFor(async () => (await rowOf('TEST, MEDIC')).settings.quickHistory === false, { label: 'the change reached the row' });
+  assert.deepEqual((await rowOf('TEST, MEDIC')).settings.signature, sig2, 'the signature saved elsewhere was not written over');
+  await waitFor(async () => ((await T.storage()).settings.signature || {}).at === 2, { label: 'and it is on this tablet now' });
+  assert.deepEqual((await T.storage()).settings.signature, sig2);
+  // ---- taken off here on purpose: that does go
+  await T.page.evaluate(() => { const i = document.getElementById('esosave-host').shadowRoot.querySelector('#qhistory'); i.checked = true; i.dispatchEvent(new Event('change', { bubbles: true })); });
+  await waitFor(async () => (await rowOf('TEST, MEDIC')).settings.quickHistory === true, { label: 'put back' });
+  await set({ ...(await rowOf('TEST, MEDIC')), settings: { ...(await rowOf('TEST, MEDIC')).settings, signature: null } });
+});
+
 test('New Record: ESO\'s button is greyed out and dead for everyone, the owner included; a manager given New Record keeps it; the agency can turn the block off', async () => {
   const agencyRow = async () => ((await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || {}).settings || {};
   const setAgency = (settings) => fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings }) });

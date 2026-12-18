@@ -210,6 +210,7 @@
     wasteSent = Object.fromEntries(Object.entries(data.all.wasteSent || {}).filter(([, at]) => Date.now() - at < 7 * 86400000));
     catalog = data.all.catalog || null;
     tpls = data.all.tpls || tpls;
+    syncBase = data.all.syncBase && typeof data.all.syncBase === 'object' && data.all.syncBase.s ? data.all.syncBase : null;
     renderBar();
     await purgeLocked(settings);
     await sremove(['fieldDefs', 'knownViews']).catch(() => {}); // superseded keys from earlier versions
@@ -1310,38 +1311,57 @@
     return row;
   }
   const personRow = (who, pid, extra) => ({ name: who, ...(pid ? { person_id: pid } : {}), ...extra });
-  // A login just seen on this tablet: take their settings from the table (a new tablet gets what
-  // they chose elsewhere); a login not yet in the table gets a row with what this tablet has.
+  // The person's own settings and their row are brought together the same way every time, whether a login was just seen or
+  // something was changed here: the row is read, what was changed on this tablet since the two last agreed is laid over it,
+  // and only then is anything written. So a tablet never writes its old copy over what another one saved (the owner,
+  // 2026-12-18: his signature, saved in Chrome, was gone on the iPad and from the table).
+  // `syncBase` is what the two last agreed on, and whose it is. It is kept with the tablet's own things, so a change made
+  // just before the page is loaded again (the list's filters, where only a reload works) is still known as one after it.
+  // With none for this login (someone new to the tablet), the row stands as it is, and a login the table has never seen
+  // gets the agency defaults: not whatever the last person chose.
+  // The signature is never dropped for want of an id: ESO's list shows the name before any run has said the id, and the
+  // old check against an id not yet known emptied the signature here and then in the row. It is checked against the id
+  // this tablet knows or, failing that, the row's own.
+  let syncBase = null, syncChain = Promise.resolve();
+  // the same things, whatever order their names come in (the table and the tablet each keep their own order)
+  const stable = (v) => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, key) => { o[key] = x[key]; return o; }, {}) : x);
+  function reconcile() { const p = syncChain.then(reconcileNow, reconcileNow); syncChain = p.catch(() => {}); return p; }
+  async function reconcileNow() {
+    const who = user, pid = userId;
+    const row = await findPerson(who, pid), has = !!(row && row.settings && typeof row.settings === 'object');
+    const theirs = openSettings(has ? row.settings : DEFAULT_SETTINGS), mine = openSettings(settings), same = !!(syncBase && syncBase.who === who);
+    const next = { ...theirs };
+    if (same) { for (const k of Object.keys(mine)) if (stable(mine[k]) !== stable(syncBase.s[k])) next[k] = mine[k]; } // changed here since
+    else { // a login new to this page: nothing of the last person's stays
+      if (!('signature' in next)) next.signature = null;
+      if (!(has && row.settings.listPref && typeof row.settings.listPref === 'object')) next.listPref = {}; /* the list's filters are this person's */
+    }
+    const own = pid || (row && row.person_id) || null;
+    if (next.signature && own && next.signature.pid !== own) next.signature = null; // never someone else's
+    if (listPending) { next.listPref = listPending; listPending = null; } /* changed on the list page before ESO had said who is signed in: that is the later word */
+    Object.assign(settings, next);
+    await sset({ settings }); toPage('settings', settings); layoutQuick();
+    const out = openSettings(settings);
+    if (!has || stable(out) !== stable(openSettings(row.settings))) await dbPut(personRow(who, pid, { settings: out }));
+    syncBase = { who, s: JSON.parse(JSON.stringify(out)) }; await sset({ syncBase });
+  }
+  // A login just seen on this tablet: their settings come from the table (a new tablet gets what they chose elsewhere).
   async function syncUser() {
     const who = user; if (!who) return;
     syncLastTry = Date.now();
     await syncAgency();
     if (orgBlocked()) return; // another organization's sign-in: nothing of theirs is kept in this agency's table
-    try {
-      const pid = userId;
-      if (settings.signature && settings.signature.pid !== pid) settings.signature = null; // never the last person's
-      const row = await findPerson(who, pid);
-      // their row, or, for a login the table has never seen, the agency defaults: not whatever the
-      // last person on this tablet chose
-      Object.assign(settings, openSettings(row && row.settings && typeof row.settings === 'object' ? row.settings : DEFAULT_SETTINGS));
-      if (settings.signature && settings.signature.pid !== pid) settings.signature = null;
-      if (!(row && row.settings && typeof row.settings === 'object' && row.settings.listPref && typeof row.settings.listPref === 'object')) settings.listPref = {}; /* the list's filters are this person's: never the last person's on this tablet */
-      if (listPending) { settings.listPref = listPending; listPending = null; } /* changed on the list page before ESO had said who is signed in: that is the later word */
-      await sset({ settings }); toPage('settings', settings); layoutQuick();
-      await dbPut(personRow(who, pid, { settings: openSettings(settings) }));
-      syncedUser = who; syncDirty = false;
-    } catch (e) { syncDirty = true; } // no signal or the table is away: this tablet's settings stand, and the row is written later
+    try { await reconcile(); syncedUser = who; syncDirty = false; }
+    catch (e) { syncDirty = true; } // no signal or the table is away: this tablet's settings stand, and the row is written later
     usePull(); // the agency's counts of what is picked most, ready for when the Quick PCR is opened
     renderBar(); if (panelOpen) renderPanel();
   }
-  // Something of theirs changed here: write the row.
+  // Something of theirs changed here: it goes to the row, and what changed elsewhere comes back with it.
   async function pushUser() {
     const who = user; if (!who || orgBlocked()) return;
     syncLastTry = Date.now();
-    try {
-      await dbPut(personRow(who, userId, { settings: openSettings(settings) }));
-      syncedUser = who; syncDirty = false;
-    } catch (e) { syncDirty = true; }
+    try { const before = stable(openSettings(settings)); await reconcile(); syncedUser = who; syncDirty = false; if (panelOpen && stable(openSettings(settings)) !== before) renderPanel(); }
+    catch (e) { syncDirty = true; }
   }
   // the page side is told whether this ESO is another organization's, whenever that changes; the card follows
   function orgSync() { const b = orgBlocked(); if (b === orgSent) return; orgSent = b; toPage('orgBlock', { blocked: b }); try { renderBar(); if (panelOpen) renderPanel(); layoutQuick(); } catch (e) { /* not drawn yet */ } }

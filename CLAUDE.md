@@ -579,6 +579,19 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.22: a person's signature (and every setting of theirs) stays in the table** (the owner: his signature
+  "stays in chrome but when i look in safari it was gone… why is it just browser based?"). It is not browser
+  based: it is in his row. Two things were wrong. **(1) It was wiped.** The list's search bar reads the login off
+  ESO's page (`listWhoEl`) and calls `syncUser` before any run has told the tablet the person's id (the page side
+  only learns the id from a run's own answer). `syncUser` checked the signature against that unknown id, emptied
+  it, and wrote the emptied settings to the row: opening ESO on its records list took the signature out of the
+  table (the new test did exactly that before the fix). **(2) A tablet wrote its whole copy over the row** on any
+  change, so one open since the morning undid what another saved at noon. Now `reconcile` does both jobs
+  (`syncUser` and `pushUser` call it, one at a time): the row is read, what was changed here since the two last
+  agreed (`syncBase`, kept in the tablet's storage with whose it is, so a change made just before a reload is still one after it) is laid over it, the result is kept here and written only if it
+  differs from the row. The signature is checked against the id the tablet knows or, failing that, the row's own,
+  and is never dropped for want of an id. **Rule: nothing of a person's is ever written to their row without the
+  row being read first.**
 - **0.20.21: the guides' pictures on the iPad, the real cause** (the owner, on build 21: "pics still are not
   showing in the how to"). Build 21's own bundle was opened: **the iPad build has no folders.** Xcode puts every
   file of `ios-app/targets/esosave/assets` at the top of the extension's bundle (the folder does not exist yet when
