@@ -662,6 +662,7 @@
       bar.className = 'bar collapsed off';
       bar.title = orgBlocked() ? 'ESO Save cannot be used with your organization.' : `ESO Save is off for ${user || 'this login'} ("Don't use ESO Save", under Settings). Tap to open Settings and turn it back on.`;
       bar.innerHTML = `<img src="${api.runtime.getURL('icons/logo.png')}" alt="ESO Save"><span class="ring"></span>`;
+      logoFlat(bar);
       return;
     }
     if (settings.cardCollapsed) {
@@ -670,6 +671,7 @@
       bar.className = 'bar collapsed ' + st.cls;
       bar.title = st.title + (st.msg ? ' · ' + st.msg : '') + ' (tap to expand)';
       bar.innerHTML = `<img src="${api.runtime.getURL('icons/logo.png')}" alt="ESO Save"><span class="ring"></span>${rejected ? '<span class="pip">!</span>' : held ? `<span class="pip">${held}</span>` : ''}`;
+      logoFlat(bar);
       return;
     }
     bar.className = 'bar ' + st.cls;
@@ -9135,6 +9137,8 @@
     } catch (e) { alert("ESO Save: could not set the unit's level. " + (e && e.message ? e.message : '')); }
     endVeil(); quickBusy = false; layoutQuick();
   }, 700);
+  // the logo of the folded card: in its folder (Chrome), or at the top where the iPad build puts every file
+  function logoFlat(bar) { const im = bar.querySelector('img'); if (im) im.addEventListener('error', () => { im.src = api.runtime.getURL('logo.png'); }, { once: true }); }
   // ESO's New Record button (on its records list): greyed out and dead while the agency has it so,
   // for everyone but a manager given New Record; a run is made from a CAD import instead
   function blockNewRecord() {

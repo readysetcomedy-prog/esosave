@@ -27,8 +27,10 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.type !== 'helpImg') return;
   if (!/^[a-z0-9-]+\.jpg$/.test(String(msg.file || ''))) { sendResponse({ data: null }); return; }
-  fetch(api.runtime.getURL('help/' + msg.file)).then(r => r.ok ? r.arrayBuffer() : null).then(buf => {
-    if (!buf) { sendResponse({ data: null }); return; }
+  // in its folder (Chrome), or at the top where the iPad build puts every file (its bundle has no folders; scripts/build.mjs)
+  const get = (path) => fetch(api.runtime.getURL(path)).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+  get('help/' + msg.file).then(buf => buf && buf.byteLength ? buf : get(msg.file)).then(buf => {
+    if (!buf || !buf.byteLength) { sendResponse({ data: null }); return; }
     const u = new Uint8Array(buf); let bin = ''; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
     sendResponse({ data: btoa(bin) });
   }).catch(() => sendResponse({ data: null }));

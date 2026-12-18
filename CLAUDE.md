@@ -579,6 +579,17 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   fields. Do not add either, and do not raise it again unless he does. Whether any rule
   requires an attestation was not established here: he was told that is a question for his
   compliance contact.
+- **0.20.21: the guides' pictures on the iPad, the real cause** (the owner, on build 21: "pics still are not
+  showing in the how to"). Build 21's own bundle was opened: **the iPad build has no folders.** Xcode puts every
+  file of `ios-app/targets/esosave/assets` at the top of the extension's bundle (the folder does not exist yet when
+  the project is generated, so no sub-folder is kept as one), so `help/vit-feed.jpg` was `vit-feed.jpg` and
+  `icons/icon48.png` was `icon48.png`: the pictures, the icons and the folded card's logo were all looked for where
+  they were not. The canvases of 0.20.11 were not the cure (whether ESO's page also stops extension `<img>`s in
+  Safari was never shown; canvases stay). Now `scripts/build.mjs` makes the Safari build flat on purpose
+  (`flatten`: files moved up, the manifest's icons and resources renamed to match), `test-inline` is flat too so
+  the suite runs that layout (the How to use test failed on it before the fix), the background looks for a picture
+  in `help/` and then at the top, and the logo falls back the same way (`logoFlat`). **Rule: never count on a
+  folder inside the iPad build.** Not seen on the iPad yet (needs a build).
 - **0.20.20: the greyed-out New Record button is dead on the iPad too** (the owner: greyed out on both, but on
   Safari a tap still started a run, "which defeats the whole point"). `blockNewRecord` only set `disabled`, which
   stops a click; on a tablet ESO's page answers the touch itself and a disabled button still gets touches. Now
