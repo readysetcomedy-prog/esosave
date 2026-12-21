@@ -48,6 +48,9 @@ PlatformIO's registry, which this environment reaches).
   to, not doubled. A transmission whose first line is more than 36 hours from every date of the call is refused (the
   monitor keeps old records and sends whichever is picked). What was put in, left out or had no place is said on the
   page (`monitorBox`). The app needs `NSBluetoothAlwaysUsageDescription` (in `app.json`), or iOS kills it.
+- **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
+  module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
+  Connect himself (the Apple key Expo holds was not read; he said "no worries").
 - **Not tried on a tablet or a board**: the Quick PCR side passes on the stand-in (a made-up transmission seeded as
   the app would leave it); the Swift was type-checked against stand-ins for Apple's frameworks only. Next: the build;
   he tries it with the board; then receiving (old Bluetooth serial + ZMODEM, from his laptop's Tera Term); then the
