@@ -13,7 +13,30 @@ The whole suite (both `dist/test` and `ESOSAVE_EXT_DIR=dist/test-inline`) is run
 the owner asks for a tablet build or says a round of work is finished: not before, and not
 "to be safe".
 
-## Monitor import from the LIFEPAK 15: PLANNED, NOT STARTED (reminder for when the boards arrive)
+## Monitor import from the LIFEPAK 15: the board is STARTED (2026-12-21); the monitor and the iPad side are not
+
+**Where it stands (2026-12-21).** The owner has the two plain boards, no monitor with him, and said "Start the board".
+Everything for the board is in `board/` (a PlatformIO project; `pio run` in it builds; the tools are fetched from
+PlatformIO's registry, which this environment reaches).
+- `board/src/main.cpp`, program 0.1.0: BLE only. A device named "ESO Save XXXX", one service (`7e5a0001-…`): INFO
+  (read: a line of text), CTRL (write 0x01 = send the newest), DATA (notify: a start frame with id, size and crc32,
+  numbered pieces sized to the connection, an end frame). It holds one made-up transmission (`src/sample_file.h`, made
+  by `tools/make_sample.py`: invented readings in the monitor's own layout). No pairing on the link yet. It uses the
+  chip's Bluedroid stack (the Arduino BLE library), NOT NimBLE, because the next step adds old Bluetooth
+  (BluetoothSerial) beside it and only Bluedroid does both. Built for 4 MB of flash (`huge_app.csv`), so one file
+  fits every board he has. 1.1 MB of the 3 MB there is.
+- `board/release/esosave-board-0.1.0.bin`: the one file to load at address 0x0 (bootloader, partitions and program
+  merged with esptool's `merge_bin`). He loads it from Chrome with Espressif's web page (esptool-js); nothing here
+  can load a board.
+- `board/tools/lifepak.mjs` reads the vitals out of a transmission (checked against his real files, privately, and
+  the printout); `board/tools/link.mjs` is the tablet's side of the link (`pull`, `collector`); `node
+  board/tools/check.mjs` checks both against frames made the way the board makes them. `board/release/board-test.html`
+  (made by `tools/make_page.mjs`) is those two in one page for Chrome on a computer: find the board, pull, show vitals.
+- **NOT run on a board yet**: the program compiles and the tablet's side passes against a stand-in; nobody has
+  loaded it. Next, in order: he loads it and tries the page; receiving (old Bluetooth serial + ZMODEM, tried from his
+  laptop's Tera Term); Bluetooth in the iPad app and the Quick PCR filling vitals; then the monitor.
+
+## Monitor import: what was planned and learned before the boards came
 
 The owner, 2026-12-17: "add this as a reminder for when I get the board, then we will tackle it
 while I have the board, the tablet, the monitor in hand." Nothing is built. Do not start until he

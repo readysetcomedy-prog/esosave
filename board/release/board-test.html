@@ -1,0 +1,139 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ESO Save board test</title>
+<style>
+body{font:16px/1.45 system-ui,Segoe UI,Arial,sans-serif;margin:0;background:#f1f5f9;color:#0f172a}
+main{max-width:860px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:26px;margin:0 0 6px} p{margin:8px 0}
+button{font:inherit;font-weight:700;font-size:18px;background:#15803d;color:#fff;border:0;border-radius:10px;padding:14px 26px;cursor:pointer;margin:14px 0}
+button:disabled{opacity:.5;cursor:default}
+#say{font-weight:700;margin:10px 0;min-height:24px} #say.bad{color:#b91c1c} #say.good{color:#15803d}
+.box{background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:14px 16px;margin:14px 0}
+table{border-collapse:collapse;width:100%} th,td{text-align:left;padding:6px 10px;border-bottom:1px solid #e2e8f0;white-space:nowrap} th{font-size:13px;color:#475569}
+.muted{color:#64748b;font-size:14px} code{background:#e2e8f0;border-radius:4px;padding:1px 5px}
+</style></head><body><main>
+<h1>ESO Save board test</h1>
+<p>Plug the board into power, then press the button and pick the device named <b>ESO Save</b> with four letters or numbers after it.</p>
+<button id="go">Find the board</button>
+<div id="say"></div>
+<div class="box" id="info" hidden></div>
+<div class="box" id="out" hidden></div>
+<p class="muted">Use Chrome or Edge on a computer with Bluetooth. Safari and iPads do not give a web page Bluetooth, so this page cannot work there.</p>
+</main><script>
+// Reads the vitals out of a LIFEPAK 15 transmission (the layout is in CLAUDE.md, "Monitor import from the LIFEPAK 15").
+// Only the first block's event log (section 923) is read: that is where the monitor's own Vital Signs lines and its NIBP
+// readings are, in the vitals-only report and in the full one alike. Nothing is guessed: a value the monitor marked as
+// not valid (its "---") comes back as null, and bytes that do not fit the layout end the reading with what was read so far.
+function decodeVitals(input) {
+  const d = input instanceof Uint8Array ? input : new Uint8Array(input);
+  const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
+  const u16 = (o) => v.getUint16(o, true), u32 = (o) => v.getUint32(o, true);
+  if (d.length < 24) return { ok: false, error: 'too short to be a transmission', rows: [] };
+  const blockLen = u32(2), tableLen = u32(10);
+  if (u16(8) !== 0 || tableLen < 16 || 8 + tableLen > d.length) return { ok: false, error: 'not a transmission: no table of sections', rows: [] };
+  let sec = null;
+  for (let o = 22; o + 10 <= 8 + tableLen - 2; o += 10) { const id = u16(o), len = u32(o + 2), off = u32(o + 6); if (id === 923 && len >= 16 && off + 1 + len <= d.length) sec = { at: off + 1, len }; }
+  if (!sec) return { ok: false, error: 'no event log in it', rows: [], blockLen };
+  const end = sec.at + sec.len - 2, two = (n) => String(n).padStart(2, '0');
+  // one level of [tag][u16 length][value]
+  const tlvs = (from, to) => { const out = []; let o = from; while (o + 3 <= to) { const len = u16(o + 1); if (o + 3 + len > to) break; out.push({ tag: d[o], at: o + 3, len }); o += 3 + len; } return out; };
+  const val = (o, okAt) => d[okAt] ? u16(o) : null;
+  const events = [];
+  for (const r of tlvs(sec.at + 14, end)) {
+    if (r.len < 18 || ![0x12, 0x13, 0x14, 0x1a].includes(r.tag)) continue;
+    const o = r.at, e = { tag: r.tag, index: u16(o), time: `${u16(o + 2)}-${two(d[o + 4])}-${two(d[o + 5])}T${two(d[o + 6])}:${two(d[o + 7])}:${two(d[o + 8])}`, at: o + 18, end: o + r.len };
+    if (u16(o + 2) < 2000 || u16(o + 2) > 2100 || d[o + 4] < 1 || d[o + 4] > 12 || d[o + 6] > 23 || d[o + 7] > 59) continue; // not a date: not one of these
+    events.push(e);
+  }
+  const nibpAt = new Map();
+  for (const e of events) if (e.tag === 0x1a && e.end - e.at >= 17) { const o = e.at + 1; nibpAt.set(e.index, { sys: val(o, o + 2), dia: val(o + 4, o + 6), mean: val(o + 8, o + 10), pulse: val(o + 12, o + 14) }); }
+  const firstRhythm = new Set(events.filter(e => e.tag === 0x13).map(e => e.index));
+  const rows = [];
+  let start = null, stop = null;
+  for (const e of events) {
+    if (e.tag === 0x14) { if (d[e.at] === 4 && !start) start = e.time; if (d[e.at] === 3) stop = e.time; continue; }
+    if (e.tag !== 0x12) continue;
+    const row = { time: e.time, kind: 'Vital Signs', hr: null, spo2: null, pulse: null, bp: null };
+    for (const t of tlvs(e.at, e.end)) {
+      if (t.tag === 0x01 && t.len >= 3) row.hr = val(t.at, t.at + 2);
+      else if (t.tag === 0x02 && t.len >= 5) { row.spo2 = val(t.at, t.at + 4); row.pulse = val(t.at + 2, t.at + 4); }
+      else if (t.tag === 0xfc && t.len >= 2) { const ref = u16(t.at); if (nibpAt.has(ref)) { row.bp = nibpAt.get(ref); row.kind = 'NIBP'; } else if (firstRhythm.has(ref)) row.kind = 'Initial Rhythm'; }
+    }
+    rows.push(row);
+  }
+  return { ok: true, start, stop, rows, blockLen };
+}
+
+// The tablet's side of the link to the ESO Save board (the board's side, and the frames, are in src/main.cpp).
+const UUIDS = { svc: '7e5a0001-0947-411f-9225-84a1af6b1f7c', info: '7e5a0002-0947-411f-9225-84a1af6b1f7c', ctrl: '7e5a0003-0947-411f-9225-84a1af6b1f7c', data: '7e5a0004-0947-411f-9225-84a1af6b1f7c' };
+function crc32(u8) {
+  let c = 0xffffffff;
+  for (let i = 0; i < u8.length; i++) { c ^= u8[i]; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); }
+  return (~c) >>> 0;
+}
+// Takes the board's frames one at a time and puts the transmission back together. feed() answers nothing until it is
+// over, then { file } or { error }: a piece out of turn, a size or a check that does not match, is an error, never a guess.
+function collector() {
+  let head = null, parts = [], got = 0, next = 0;
+  const u32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+  return {
+    feed(b) {
+      if (!b || !b.length) return null;
+      if (b[0] === 0x7f) return { error: b[1] === 1 ? 'The board holds no transmission.' : 'The board could not send it.' };
+      if (b[0] === 0x01 && b.length >= 13) { head = { id: u32(b, 1), size: u32(b, 5), crc: u32(b, 9) }; parts = []; got = 0; next = 0; return null; }
+      if (!head) return null; // a piece of something whose start was not heard: waited out
+      if (b[0] === 0x02 && b.length >= 3) {
+        const n = b[1] | (b[2] << 8);
+        if (n !== next) return { error: `A piece went missing on the way (piece ${next} of the transmission). Try again.` };
+        next++; parts.push(b.slice(3)); got += b.length - 3; return null;
+      }
+      if (b[0] === 0x03 && b.length >= 3) {
+        const file = new Uint8Array(got); let o = 0; for (const p of parts) { file.set(p, o); o += p.length; }
+        if ((b[1] | (b[2] << 8)) !== next || got !== head.size) return { error: `Only ${got} of ${head.size} bytes came across. Try again.` };
+        if (crc32(file) !== head.crc) return { error: 'What came across does not match what the board sent. Try again.' };
+        return { file, id: head.id };
+      }
+      return null;
+    },
+  };
+}
+// Asks a connected board (a Web Bluetooth GATT server) for its newest transmission. Answers { info, file, id }.
+async function pull(server, wait = 20000) {
+  const svc = await server.getPrimaryService(UUIDS.svc);
+  const info = new TextDecoder().decode(await (await svc.getCharacteristic(UUIDS.info)).readValue());
+  const data = await svc.getCharacteristic(UUIDS.data), ctrl = await svc.getCharacteristic(UUIDS.ctrl), c = collector();
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => { data.removeEventListener('characteristicvaluechanged', on); reject(new Error('The board did not send anything.')); }, wait);
+    const on = (e) => { const v = e.target.value, r = c.feed(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); if (!r) return; clearTimeout(t); data.removeEventListener('characteristicvaluechanged', on); if (r.error) reject(new Error(r.error)); else resolve({ info, ...r }); };
+    data.addEventListener('characteristicvaluechanged', on);
+    data.startNotifications().then(() => ctrl.writeValue(new Uint8Array([0x01]))).catch((e) => { clearTimeout(t); reject(e); });
+  });
+}
+
+const $ = (id) => document.getElementById(id), say = (t, cls) => { $('say').textContent = t; $('say').className = cls || ''; };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const show = (x) => x == null ? '---' : x;
+$('go').addEventListener('click', async () => {
+  if (!navigator.bluetooth) { say('This browser gives a web page no Bluetooth. Use Chrome or Edge on a computer.', 'bad'); return; }
+  $('go').disabled = true; $('info').hidden = true; $('out').hidden = true;
+  let device = null;
+  try {
+    say('Looking for the board…');
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [UUIDS.svc] }] });
+    say('Connecting to ' + (device.name || 'the board') + '…');
+    const server = await device.gatt.connect();
+    say('Asking for its newest transmission…');
+    const t0 = performance.now(), r = await pull(server), ms = Math.round(performance.now() - t0);
+    $('info').hidden = false; $('info').innerHTML = '<b>' + esc(device.name || 'The board') + '</b> says: ' + esc(r.info) + '<div class="muted">' + r.file.length.toLocaleString() + ' bytes came across in ' + (ms / 1000).toFixed(1) + ' seconds, and match what the board sent.</div>';
+    const v = decodeVitals(r.file);
+    if (!v.ok) { say('It came across whole, but it could not be read as a transmission: ' + v.error, 'bad'); return; }
+    $('out').hidden = false;
+    $('out').innerHTML = '<div class="muted">Monitor on ' + esc((v.start || '').replace('T', ' ')) + (v.stop ? ', off ' + esc(v.stop.replace('T', ' ')) : '') + '</div><table><tr><th>Time</th><th>Event</th><th>HR</th><th>SpO2</th><th>Pulse</th><th>Blood pressure</th></tr>'
+      + v.rows.map((x) => '<tr><td>' + esc(x.time.slice(11)) + '</td><td>' + esc(x.kind) + '</td><td>' + show(x.hr) + '</td><td>' + show(x.spo2) + '</td><td>' + show(x.pulse) + '</td><td>' + (x.bp ? (x.bp.sys == null ? '--' : x.bp.sys) + '/' + (x.bp.dia == null ? '--' : x.bp.dia) + ' (' + show(x.bp.mean) + ')' : '') + '</td></tr>').join('') + '</table>';
+    say(v.rows.length + ' lines of vitals read from the board.', 'good');
+  } catch (e) {
+    say(e && e.name === 'NotFoundError' ? 'No board was picked.' : 'It did not work: ' + (e && e.message ? e.message : e), 'bad');
+  } finally {
+    try { if (device && device.gatt.connected) device.gatt.disconnect(); } catch (e) { /* gone already */ }
+    $('go').disabled = false;
+  }
+});
+</script></body></html>
