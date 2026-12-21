@@ -602,7 +602,7 @@ const records = new Map();
       // the ESO Save app's side of the iPad scanner, as the Safari extension handler would answer
       if (path === '/__native' && req.method === 'POST') {
         const m = JSON.parse(body || '{}');
-        if (m.type === 'ping') return send(200, { ok: true, native: true, scanner: control.scanner !== false });
+        if (m.type === 'ping') return send(200, { ok: true, native: true, scanner: control.scanner !== false, monitor: !!control.monitor }); // `monitor`: an app that can reach the ESO Save board
         // the app's text reader, as the handler answers for a picture: the text the test has set (none: nothing could be read)
         if (m.type === 'ocr') { native.ocr = (native.ocr || 0) + 1; return send(200, m.image ? { ok: true, text: control.ocrText || null } : { ok: false }); }
         // a claim is a lease: a scan claimed but not consumed within the lease is listed again

@@ -13,7 +13,8 @@
       "buildNumber": "5",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "ESO Save uses the camera to scan paperwork (facesheets, certifications, med lists, monitor printouts) onto the run open in Safari."
+        "NSCameraUsageDescription": "ESO Save uses the camera to scan paperwork (facesheets, certifications, med lists, monitor printouts) onto the run open in Safari.",
+        "NSBluetoothAlwaysUsageDescription": "ESO Save uses Bluetooth to take the vitals from the cardiac monitor through the ESO Save board."
       },
       "entitlements": {
         "com.apple.security.application-groups": [

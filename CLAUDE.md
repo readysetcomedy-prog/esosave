@@ -32,9 +32,26 @@ PlatformIO's registry, which this environment reaches).
   the printout); `board/tools/link.mjs` is the tablet's side of the link (`pull`, `collector`); `node
   board/tools/check.mjs` checks both against frames made the way the board makes them. `board/release/board-test.html`
   (made by `tools/make_page.mjs`) is those two in one page for Chrome on a computer: find the board, pull, show vitals.
-- **NOT run on a board yet**: the program compiles and the tablet's side passes against a stand-in; nobody has
-  loaded it. Next, in order: he loads it and tries the page; receiving (old Bluetooth serial + ZMODEM, tried from his
-  laptop's Tera Term); Bluetooth in the iPad app and the Quick PCR filling vitals; then the monitor.
+- He loaded 0.1.0 onto a plain board the same day (the loader's log: 1,187,152 bytes at 0x0, hash verified). Whether
+  anything SEES it over Bluetooth is not known yet: the iPad's Settings never lists such a device, and he had no
+  scanner app. He asked to go straight to ESO Save ("let's just build, it needs built anyway").
+- **In ESO Save, 0.20.25 (2026-12-21), the feature `monitorImport` ("Vitals from the monitor"), off for everyone until
+  the owner turns it on.** The Quick PCR's vitals page has "📡 Vitals from the monitor" when the feature is on AND the
+  app says it can reach the board (`ping` answers `monitor: true`: `nativeMonitor`). `monitorStart` opens
+  `esosave://monitor?record=…&incident=…&back=…`, the scanner's hop. The app (`App.js`, `runMonitor`) finds the nearest
+  board (`modules/esosave-ble`, Swift, CoreBluetooth: the strongest of the boards that answer in 1.2 s), takes the
+  transmission (the same frames and checks as `board/tools/link.mjs`), and leaves it in the shared container as a scan
+  with no pages, the bytes in `monitor` (base64) and the board's name. `scanPollNow` takes it (`monitorTake`),
+  `monitorPut` reads it (`extension/lifepak.js`, the one reader: the board's tools and test page load the same file)
+  and makes vitals by the printout's rule: ONLY a line with a blood pressure; at the monitor's own date and time;
+  heart rate off the ECG, else the pulse the SpO₂ probe counted; a line already on the form for that minute is added
+  to, not doubled. A transmission whose first line is more than 36 hours from every date of the call is refused (the
+  monitor keeps old records and sends whichever is picked). What was put in, left out or had no place is said on the
+  page (`monitorBox`). The app needs `NSBluetoothAlwaysUsageDescription` (in `app.json`), or iOS kills it.
+- **Not tried on a tablet or a board**: the Quick PCR side passes on the stand-in (a made-up transmission seeded as
+  the app would leave it); the Swift was type-checked against stand-ins for Apple's frameworks only. Next: the build;
+  he tries it with the board; then receiving (old Bluetooth serial + ZMODEM, from his laptop's Tera Term); then the
+  monitor. Still to do before real use: pairing on the link, and tying a board to its truck.
 
 ## Monitor import: what was planned and learned before the boards came
 

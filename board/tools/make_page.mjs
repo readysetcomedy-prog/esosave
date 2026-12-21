@@ -25,7 +25,8 @@ table{border-collapse:collapse;width:100%} th,td{text-align:left;padding:6px 10p
 <div class="box" id="out" hidden></div>
 <p class="muted">Use Chrome or Edge on a computer with Bluetooth. Safari and iPads do not give a web page Bluetooth, so this page cannot work there.</p>
 </main><script>
-${src('lifepak.mjs')}
+${readFileSync(join(here, '..', '..', 'extension', 'lifepak.js'), 'utf8')}
+const { decodeVitals } = ESOSAVE_LIFEPAK;
 ${src('link.mjs')}
 const $ = (id) => document.getElementById(id), say = (t, cls) => { $('say').textContent = t; $('say').className = cls || ''; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

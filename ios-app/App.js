@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { Animated, Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import DocumentScanner, { ResponseType } from 'react-native-document-scanner-plugin';
 import { Directory, File, Paths } from 'expo-file-system';
+import EsosaveBle from './modules/esosave-ble';
 
 // The app carries the ESO Save extension for Safari, and lends it a document scanner: the
 // extension opens esosave://scan?type=…&record=…&incident=…&pages=N from ESO's Attachments
@@ -11,6 +12,10 @@ import { Directory, File, Paths } from 'expo-file-system';
 // The app reads nothing off a page any more (the owner, 2026-12-18): it used to read a facesheet with the iPad's own
 // text recognition and show what it found, and then the AI read it again back in ESO, far better. A facesheet is now
 // scanned and handed over like any other paper.
+// It also fetches the cardiac monitor's vitals (the owner, 2026-12-21): the extension opens esosave://monitor?record=…,
+// the app finds the ESO Save board over Bluetooth (Safari has none), takes the transmission the monitor sent it, and
+// leaves it in the same shared container, as a scan with no pages and the transmission in `monitor`. The extension
+// reads the vitals out of it and puts them on the run when Safari is back. The app does not read it.
 const APP_GROUP = 'group.com.ruralmedems.esosave';
 const SCANS_DIR = 'scans';
 
@@ -33,17 +38,25 @@ function pruneOld() {
   } catch (e) { /* nothing to prune */ }
 }
 function parseScanUrl(url) {
-  const m = /^esosave:\/\/scan\??(.*)$/i.exec(url || '');
+  const m = /^esosave:\/\/(scan|monitor)\??(.*)$/i.exec(url || '');
   if (!m) return null;
   const q = {};
-  for (const part of m[1].split('&')) {
+  for (const part of m[2].split('&')) {
     if (!part) continue;
     const i = part.indexOf('=');
     const k = decodeURIComponent(i < 0 ? part : part.slice(0, i)), v = i < 0 ? '' : decodeURIComponent(part.slice(i + 1).replace(/\+/g, ' '));
     q[k] = v;
   }
   const back = /^https:\/\/(www\.)?esosuite\.net\//i.test(q.back || '') ? q.back : 'https://www.esosuite.net/ehr/';
+  if (m[1].toLowerCase() === 'monitor') return { monitor: true, type: 'Monitor Import', record: q.record || '', incident: q.incident || '', pages: 0, back };
   return { type: q.type || 'Other', record: q.record || '', incident: q.incident || '', pages: Math.max(1, Math.min(20, Number(q.pages) || 1)), back };
+}
+// the monitor's transmission, left for the extension the way a scan is: no pages, the bytes in `monitor`
+function saveMonitor(req, got) {
+  const dir = scansDir();
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  new File(dir, id + '.json').write(JSON.stringify({ id, type: 'Monitor Import', record: req.record, incident: req.incident, at: Date.now(), pages: [], monitor: got.file, board: got.name || '' }));
+  return id;
 }
 function saveScan(req, pages) {
   const dir = scansDir();
@@ -89,6 +102,7 @@ export default function App() {
   const [state, setState] = useState('idle'); // idle | scanning | done | cancelled | error
   const [count, setCount] = useState(0);
   const [error, setError] = useState('');
+  const [board, setBoard] = useState(''); // the board the monitor's vitals came from
   const busy = useRef(false);
   const savedId = useRef(null);
 
@@ -108,14 +122,63 @@ export default function App() {
       setError(String((e && e.message) || e)); setState('error');
     } finally { busy.current = false; }
   }
+  // the monitor's vitals: found, asked for and left for the extension; what went wrong is said in words
+  async function runMonitor(req) {
+    if (busy.current) return;
+    busy.current = true;
+    setScan(req); setState('scanning'); setError(''); setBoard('');
+    try {
+      if (!EsosaveBle) throw new Error('This version of the app cannot reach the board.');
+      const got = await EsosaveBle.pull(25);
+      if (!got || !got.file) throw new Error('The board handed nothing over.');
+      if (savedId.current) dropScan(savedId.current);
+      savedId.current = saveMonitor(req, got);
+      setBoard(got.name || '');
+      setState('done');
+    } catch (e) {
+      setError(String((e && e.message) || e)); setState('error');
+    } finally { busy.current = false; }
+  }
   useEffect(() => {
     pruneOld();
-    const handle = (url) => { const req = parseScanUrl(url); if (req) { savedId.current = null; runScanner(req); } };
+    const handle = (url) => { const req = parseScanUrl(url); if (req) { savedId.current = null; if (req.monitor) runMonitor(req); else runScanner(req); } };
     Linking.getInitialURL().then(handle).catch(() => {});
     const sub = Linking.addEventListener('url', (e) => handle(e.url));
     return () => sub.remove();
   }, []);
 
+  if (scan && scan.monitor) {
+    return (
+      <View style={styles.scanPage}>
+        <StatusBar style="light" />
+        <Image source={require('./assets/icon.png')} style={styles.logo} />
+        <Text style={styles.scanTitle}>ESO Save</Text>
+        {state === 'scanning' && (
+          <>
+            <Text style={styles.scanLead}>Getting the vitals from the monitor{scan.incident ? ` for ${scan.incident}` : ''}…</Text>
+            <Text style={styles.scanHint}>Keep the iPad near the ESO Save board. This takes a few seconds.</Text>
+          </>
+        )}
+        {state === 'done' && (
+          <>
+            <Corner>to go back to ESO</Corner>
+            <Text style={styles.scanLead}>The monitor's vitals came across{board ? ` from ${board}` : ''}.</Text>
+            <Text style={styles.scanBig}>Tap ◀ Safari in the top-left corner</Text>
+            <Text style={styles.scanHint}>That takes you back to the run, and the vitals are put on the form there.</Text>
+            <Pressable style={styles.linkBtn} onPress={() => runMonitor(scan)}><Text style={styles.linkText}>Get them again instead</Text></Pressable>
+          </>
+        )}
+        {state === 'error' && (
+          <>
+            <Corner>to go back to ESO</Corner>
+            <Text style={styles.scanLead}>The vitals could not be got. {error}</Text>
+            <Pressable style={styles.bigBtn} onPress={() => runMonitor(scan)}><Text style={styles.bigBtnText}>Try again</Text></Pressable>
+            <Text style={styles.scanHint}>Send the vitals from the monitor first (Transmit), with the board plugged in. Or tap ◀ Safari in the top-left corner to go back to ESO.</Text>
+          </>
+        )}
+      </View>
+    );
+  }
   if (scan) {
     return (
       <View style={styles.scanPage}>

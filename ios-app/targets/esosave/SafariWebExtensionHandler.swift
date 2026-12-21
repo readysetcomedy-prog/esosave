@@ -4,7 +4,7 @@ import UIKit
 import os.log
 
 // The extension's native side. The page script asks, through the background script:
-//   ping                -> is the app here, does it scan
+//   ping                -> is the app here, does it scan, can it reach the ESO Save board
 //   scans               -> the pages the app scanned and left in the shared container
 //                          (a facesheet also carries the text read off its pages)
 //   consume {id}        -> that scan has been attached; drop it
@@ -21,7 +21,7 @@ class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         var reply: [String: Any] = ["ok": true]
         switch type {
         case "ping":
-            reply = ["ok": true, "scanner": true, "app": Bundle.main.bundleIdentifier ?? ""]
+            reply = ["ok": true, "scanner": true, "monitor": true, "app": Bundle.main.bundleIdentifier ?? ""] // monitor: this app can reach the ESO Save board
         case "scans":
             reply = ["ok": true, "scans": Scans.list()]
         case "claim":

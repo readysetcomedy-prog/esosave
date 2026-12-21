@@ -124,7 +124,7 @@
   const can = (perm) => isAdmin() || !!(myManager() && myManager().perms && myManager().perms[perm]);
   // New features are off for the crews until the owner turns each on under Management (`features` in the agency row);
   // off, a feature is there only for the owner and for a manager given "Try new features", so it can be tried before it is released
-  const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs'], ['ai', 'AI check and narrative', 'Check PCR before Narrative and Generate narrative (D-CHART-MS), in the Quick PCR and in ESO\'s own narrative box; the check list goes to the billers'], ['cadTimes', 'Call times from the call log', 'the times of the call (dispatched, which is also ESO\'s PSAP call and call received; en route, on scene, left scene, at destination, call closed), its scene and its destination go onto the open run from the call log by themselves, with no CAD pull, when the call log\'s run number is the run\'s incident number; a time changed in ESO by hand is left alone'], ['aiPaper', 'AI paperwork', 'in the Quick PCR: a facesheet, PCS or monitor printout is read as soon as it is attached and put on the form, with the tip that explains it (each paper read costs money; with this off, papers are only read when a narrative is being made)']];
+  const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs'], ['ai', 'AI check and narrative', 'Check PCR before Narrative and Generate narrative (D-CHART-MS), in the Quick PCR and in ESO\'s own narrative box; the check list goes to the billers'], ['cadTimes', 'Call times from the call log', 'the times of the call (dispatched, which is also ESO\'s PSAP call and call received; en route, on scene, left scene, at destination, call closed), its scene and its destination go onto the open run from the call log by themselves, with no CAD pull, when the call log\'s run number is the run\'s incident number; a time changed in ESO by hand is left alone'], ['aiPaper', 'AI paperwork', 'in the Quick PCR: a facesheet, PCS or monitor printout is read as soon as it is attached and put on the form, with the tip that explains it (each paper read costs money; with this off, papers are only read when a narrative is being made)'], ['monitorImport', 'Vitals from the monitor', 'a button on the Quick PCR\'s vitals page that takes the vitals from the monitor through the ESO Save board (an iPad with the ESO Save app; nothing shows anywhere else)']];
   // Who has a feature (the owner, 2026-12-11, after the website's own access list): it is off for everyone or on for everyone,
   // and a person named in its list is the exception (`features.people[<feature>][<person id>] = { on, name }`): on for them
   // while it is off for everyone, off for them while it is on. THE OWNER HAS NOTHING BY BEING THE OWNER: off for everyone is
@@ -3773,6 +3773,7 @@
   const docLabel = (run, type) => `${(run && run.incidentNumber) || 'run'}:${type}`;
   const NATIVE_APP = 'com.ruralmedems.esosave';
   let nativeOcr = false; // the ESO Save app's text reader answers (an iPad carrying the app): a facesheet can be read
+  let nativeMonitor = false; // the app can reach the ESO Save board over Bluetooth (see `monitorStart`)
   let nativeScanner = false, pendingScan = null, scanPoll = null, pollingScans = false; // the app's document scanner, and a scan that left for it (see `scanStart`)
   async function nativeCall(msg) {
     try {
@@ -3784,6 +3785,7 @@
     const r = await nativeCall({ type: 'ping' });
     nativeOcr = !!(r && r.native);
     nativeScanner = !!(r && r.native && r.scanner);
+    nativeMonitor = !!(r && r.native && r.monitor);
   }
   probeNative();
   const askChoice = (title, text, buttons) => new Promise(res => askBox(title, text, buttons, res));
@@ -4089,6 +4091,76 @@
     if (ON_ESO) location.href = url; else nativeCall({ type: 'open', url });
     scanWatch();
   }
+  // ---- vitals from the monitor (the owner, 2026-12-21). The monitor sends its transmission to the ESO Save board over old
+  // Bluetooth; the board hands it to the ESO Save app over new Bluetooth (Safari itself has none); the app leaves it in the
+  // shared container the way it leaves a scan, and it is taken here when Safari is back. The same hop as the scanner.
+  const monitorOn = () => nativeMonitor && featureOn('monitorImport');
+  async function monitorStart() {
+    const qk = ed.quick, run = currentRun();
+    pendingScan = { recordId: qk.recordId, type: 'Monitor Import', monitor: true, at: Date.now(), quick: true };
+    await sset({ pendingScan });
+    qk.monitorSaid = null; renderEditor();
+    const url = `esosave://monitor?record=${encodeURIComponent(qk.recordId)}&incident=${encodeURIComponent((run && run.incidentNumber) || qk.incident || '')}&back=${encodeURIComponent(location.href)}`;
+    if (ON_ESO) location.href = url; else nativeCall({ type: 'open', url });
+    scanWatch();
+  }
+  // The monitor's lines become sets of vitals by the printout's own rule (the owner, 2026-12-10): only a line with a blood
+  // pressure, because the monitor writes a line every five minutes whatever is going on. Each goes in at the monitor's own
+  // time. A transmission of another day than the call's is refused: the monitor keeps old records and sends whichever is picked.
+  function monitorPut(bytes) {
+    const qk = ed.quick, L = typeof ESOSAVE_LIFEPAK !== 'undefined' ? ESOSAVE_LIFEPAK : null;
+    const r = L ? L.decodeVitals(bytes) : { ok: false, error: 'the reader is missing from this version' };
+    if (!r.ok) return { error: `What the board handed over could not be read as a transmission (${r.error}).` };
+    const root = Object.keys(catalog.items || {}).find(x => catalog.items[x] === 'vital'), VM = root ? memberFields(root) : [], vm = (rel) => VM.find(m => m.rel === rel);
+    if (!root) return { error: 'This ESO has no vitals for the form to put them in.' };
+    const stamp = (t) => { const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(t || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], 0, 0).getTime() : null; };
+    // the call's own day, from its times: a record of another day is not this call's
+    const run = currentRun(), days = Object.values((run && run.dates) || {}).map(x => /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(x || '')).filter(Boolean).map(d => new Date(+d[3], +d[1] - 1, +d[2]).getTime());
+    const first = r.rows.length ? stamp(r.rows[0].time) : null;
+    if (first && days.length && !days.some(d => Math.abs(first - d) < 36 * 3600000)) return { error: `The monitor sent a record from ${new Date(first).toLocaleDateString()}, which is not the day of this call. Pick this call's record on the monitor and send it again.` };
+    const pi = (hm) => { const m = hmMin(hm); let best = phaseOf('atPatient'); QPCR.forEach((ph, i) => { const w = phaseWindow(i), a = w && hmMin(w[0].hm), e = w && hmMin(w[1].hm); if (m !== null && a !== null && m >= a && (e === null || m <= e) && quickShown(ph)) best = i; }); return best; };
+    const put = [], left = [], lost = new Set();
+    for (const row of r.rows) {
+      const hm = row.time.slice(11, 16), at = stamp(row.time);
+      if (!row.bp || (row.bp.sys == null && row.bp.dia == null)) { left.push(hm); continue; }
+      const f = {}, said = [];
+      const set = (rel, v, what) => { if (v == null) return false; const m = vm(rel); if (!m) { lost.add(what); return false; } f[m.rel] = { r: m.r, t: m.t, v: String(v) }; return true; };
+      const pick = (rel, re) => { const m = vm(rel), x = m && m.l ? listOf(m.l).find(y => re.test(String(y.n).trim())) : null; if (x) f[m.rel] = { r: m.r, t: m.t, v: m.t === 'multiselect' ? [x.id] : x.id, l: m.l }; };
+      set('bloodPressure.bloodPressureSystolic', row.bp.sys, 'the blood pressure'); set('bloodPressure.bloodPressureDiastolic', row.bp.dia, 'the blood pressure');
+      pick('bloodPressure.bloodPressureMethodId', /^cuff\s*-\s*automated$/i); said.push(`BP ${row.bp.sys == null ? '?' : row.bp.sys}/${row.bp.dia == null ? '?' : row.bp.dia}`);
+      // the heart rate off the ECG where the leads were on; failing that the pulse the SpO2 probe counted
+      if (row.hr != null) { if (set('pulse.pulseRate', row.hr, 'the heart rate')) { pick('pulse.pulseRateMethodID', /^electronic monitor\s*-\s*cardiac$/i); said.unshift(`HR ${row.hr}`); } }
+      else if (row.pulse != null) { if (set('pulse.pulseRate', row.pulse, 'the pulse')) { pick('pulse.pulseRateMethodID', /^electronic monitor\s*-\s*pulse ox/i); said.unshift(`Pulse ${row.pulse}`); } }
+      if (row.spo2 != null && set('etCO2SPO2CO.spO2', row.spo2, 'the SpO₂')) said.push(`SpO₂ ${row.spo2}`);
+      if (!Object.keys(f).length) continue;
+      const same = ed.items.find(it => it.kind === 'vital' && it.at && hhmm(it.at) === hm);
+      const it = same || { root, kind: 'vital', r: rootRef(root), t: rootType('vital'), fields: {}, findings: [], ph: pi(hm), at: at || Date.now(), from: 'monitor' };
+      Object.assign(it.fields, f); if (!same) ed.items.push(it);
+      put.push({ t: `${hm} · ${said.join(', ')}`, same: !!same });
+    }
+    return { put, left, lost: [...lost], lines: r.rows.length };
+  }
+  async function monitorTake(sc) {
+    const qk = ed.quick; let res;
+    try { const bin = atob(String(sc.monitor || '')), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); res = monitorPut(u); }
+    catch (e) { res = { error: `What the board handed over could not be read (${e.message}).` }; }
+    qk.monitorSaid = { ...res, board: String(sc.board || ''), at: Date.now() };
+    qk.view = 'feed'; qk.attView = false; qk.modal = null;
+    renderEditor();
+    if (res.put && res.put.some(x => !x.same)) await quickSave();
+  }
+  function monitorBox() {
+    const qk = ed.quick, m = qk.monitorSaid, wait = pendingScan && pendingScan.monitor && pendingScan.recordId === qk.recordId;
+    if (wait) return `<div data-monwait style="margin:10px 0;background:#eff6ff;border:2px solid #1d4ed8;border-radius:10px;padding:12px 14px;font-size:16px;color:#1e3a8a;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:240px"><b>Getting the vitals from the monitor in the ESO Save app.</b> When you are back here they are put in.</span><button type="button" class="tb sec" data-qact="moncancel">Cancel</button></div>`;
+    if (!m) return '';
+    if (m.error) return `<div data-monsaid data-monerr style="margin:10px 0;background:#fef2f2;border:2px solid #dc2626;border-radius:10px;padding:12px 14px;font-size:16px;color:#7f1d1d"><b>Nothing was put in from the monitor.</b> ${esc(m.error)}</div>`;
+    const n = m.put.length, fresh = m.put.filter(x => !x.same).length, k = m.left.length, where = m.board ? ` (${esc(m.board)})` : '';
+    return `<div data-monsaid style="margin:10px 0;background:${n ? '#f0fdf4' : '#fffbeb'};border:2px solid ${n ? '#16a34a' : '#d97706'};border-radius:10px;padding:12px 14px;font-size:16px">
+      <b>${!n ? 'The monitor sent no line with a blood pressure, so nothing was put in.' : fresh === n ? `From the monitor${where}: ${n} set${n === 1 ? '' : 's'} of vitals put in.` : !fresh ? `From the monitor${where}: nothing new. Its ${n === 1 ? 'set of vitals was' : `${n} sets of vitals were`} on the form already.` : `From the monitor${where}: ${fresh} new set${fresh === 1 ? '' : 's'} of vitals put in; ${n - fresh} ${n - fresh === 1 ? 'was' : 'were'} on the form already.`}</b>
+      ${n ? `<div style="margin-top:6px">${m.put.map(x => `<div>${esc(x.t)}${x.same ? ' <span class="muted">(already on the form for that time)</span>' : ''}</div>`).join('')}</div>` : ''}
+      ${k ? `<div class="muted" style="margin-top:6px">${k} line${k === 1 ? '' : 's'} with no blood pressure ${k === 1 ? 'was' : 'were'} left out (${esc(m.left.join(', '))}): only a line with a blood pressure is entered.</div>` : ''}
+      ${m.lost.length ? `<div class="muted" style="margin-top:6px">Not entered, because this ESO has no place for it in the form: ${esc(m.lost.join(', '))}.</div>` : ''}</div>`;
+  }
   function scanWatch() { if (scanPoll) return; scanPoll = setInterval(scanPollNow, 1500); scanPollNow(); }
   function scanDrop() { pendingScan = null; sset({ pendingScan: null }); if (scanPoll) { clearInterval(scanPoll); scanPoll = null; } if (ed && ed.quick && tplWin) renderEditor(); }
   async function scanPollNow() {
@@ -4105,6 +4177,13 @@
         // the pages go to that run's Quick PCR: open already (the tab the scan left from), or opened now (a tab that was loaded again)
         if (!(ed && ed.quick && ed.quick.recordId === p.recordId)) { const run = currentRun(); if (ed || !run || run.recordId !== p.recordId || run.locked || !catalog) continue; await openQuick(); if (!(ed && ed.quick && ed.quick.recordId === p.recordId)) continue; }
         const qk = ed.quick, c = await nativeCall({ type: 'claim', id: item.id }), sc = c && c.scan; if (!sc) continue;
+        if (typeof sc.monitor === 'string' && sc.monitor) { // not pages: the monitor's transmission, from the board
+          await monitorTake(sc);
+          await nativeCall({ type: 'consume', id: sc.id });
+          pendingScan = null; await sset({ pendingScan: null });
+          if (ed && ed.quick === qk) renderEditor();
+          break;
+        }
         const got = (Array.isArray(sc.pages) ? sc.pages : []).filter(x => typeof x === 'string' && x.length > 100);
         if (!got.length) { nativeCall({ type: 'consume', id: sc.id }); continue; }
         const urls = []; let first = null;
@@ -4370,7 +4449,7 @@
     const eso = run && Array.isArray(run.attachments) ? run.attachments.length : null;
     const from = attFrom();
     return `<h2>Attachments</h2><div class="muted">${from === 'file' ? 'Tap what the paperwork is and pick the file: pictures or a PDF, kept as they are.' : nativeScanner ? 'Tap what the paperwork is and the ESO Save scanner opens: it finds the page, takes it by itself and straightens it. Tap ◀ Safari in the top-left corner to come back, and the pages attach themselves here.' : 'Tap what the paperwork is and the camera opens. Each page is straightened.'} They are kept on this device and go onto the run with <b>Send to ESO</b>, named for what they are.</div>
-      ${pendingScan && pendingScan.recordId === qk.recordId ? `<div data-scanwait style="margin:10px 0;background:#eff6ff;border:2px solid #1d4ed8;border-radius:10px;padding:12px 14px;font-size:16px;color:#1e3a8a;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:240px"><b>${esc(pendingScan.type)}: scanning in the ESO Save app.</b> When you are back here the pages attach themselves.</span><button type="button" class="tb sec" data-att="scancancel">Cancel the scan</button></div>` : ''}
+      ${pendingScan && !pendingScan.monitor && pendingScan.recordId === qk.recordId ? `<div data-scanwait style="margin:10px 0;background:#eff6ff;border:2px solid #1d4ed8;border-radius:10px;padding:12px 14px;font-size:16px;color:#1e3a8a;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:240px"><b>${esc(pendingScan.type)}: scanning in the ESO Save app.</b> When you are back here the pages attach themselves.</span><button type="button" class="tb sec" data-att="scancancel">Cancel the scan</button></div>` : ''}
       <div class="qq" data-atttypes style="margin:12px 0"><div class="qa" style="margin-bottom:12px"><button type="button" class="bub ${from === 'camera' ? 'on' : ''}" data-attfrom="camera" ${small}>📷 ${nativeScanner ? 'Scan it' : 'Take a photo'}</button><button type="button" class="bub ${from === 'file' ? 'on' : ''}" data-attfrom="file" ${small}>📁 From a file</button></div><div class="qt">What is this paperwork?</div><div class="qa">${DOC_TYPES.map(([t]) => `<button type="button" class="bub ${ask === t ? 'on' : ''}" data-atttype="${esc(t)}">${esc(t)}</button>`).join('')}</div>${qk.attTip ? `<div data-atttip style="margin-top:10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 14px;font-size:16px;color:#1e3a8a"><b>Monitor Printout.</b> ${esc(nativeScanner ? STRIP_TIP_SCAN : STRIP_TIP)}<canvas data-helpimg="strip-fold.jpg" data-stripex role="img" aria-label="Example: a long strip folded into sections, each scanned as its own page" width="2" height="2" style="display:none;max-width:100%;height:auto;margin-top:10px;border:1px solid #bfdbfe;border-radius:10px;background:#fff"></canvas>${attFrom() !== 'file' && (camNativeNow() || nativeScanner) ? '<div style="margin-top:10px"><button type="button" class="tb pri" data-att="tipok" style="font-size:17px;padding:12px 22px">OK, open the ' + (nativeScanner ? 'scanner' : 'camera') + '</button></div>' : ''}</div>` : ''}
         ${ask ? `<div style="margin-top:10px"><b>This run already has a ${esc(ask)}.</b><div class="qa" style="margin-top:8px"><button type="button" class="bub" data-attask="replace">Replace it</button><button type="button" class="bub" data-attask="keep">Keep both</button><button type="button" class="bub more" data-attask="cancel">Cancel</button></div></div>` : ''}</div>
       ${fs}${aiDocsUi()}
@@ -7297,7 +7376,8 @@
         <div><b>USE</b> applies another one to one that is <b>already there</b>. It is the same as a copy, except it does not make a new one and it will not replace what is already in.</div>
         <canvas data-helpimg="use-vs-copy.jpg" role="img" aria-label="Where Copy is and where Use is" width="2" height="2" style="display:none;max-width:100%;height:auto;margin-top:10px;border:1px solid #bfdbfe;border-radius:10px;background:#fff"></canvas></div>
       <h2>Vitals, assessments and treatments</h2><div class="muted">Add one, then pick when it was done. They stack here in the order of their times. Copy starts a new one like it, without the time or the numbers.</div>
-      <div class="qa feedadd" style="margin:12px 0;display:flex;gap:10px;flex-wrap:wrap" data-feedadd>${quickFeedRoots().map(r => `<button type="button" data-qadd="${esc(r)}">＋ ${FEED_NAME[catalog.items[r]]}</button>`).join('')}</div>
+      <div class="qa feedadd" style="margin:12px 0;display:flex;gap:10px;flex-wrap:wrap" data-feedadd>${quickFeedRoots().map(r => `<button type="button" data-qadd="${esc(r)}">＋ ${FEED_NAME[catalog.items[r]]}</button>`).join('')}${monitorOn() ? '<button type="button" data-qact="monitor" title="Send the vitals from the monitor first (Transmit), then press this: the ESO Save app takes them from the board">📡 Vitals from the monitor</button>' : ''}</div>
+      ${monitorBox()}
       ${need.length ? `<div data-feedneed style="color:#b91c1c;font-weight:700;margin:0 0 12px">Still wanted on this call: ${need.map(k => k === 'vital' ? 'two sets of vitals' : k === 'assessment' ? 'an assessment' : 'a treatment').join(', ')}.</div>` : ''}
       <div data-feed>${list.map(card).join('') || '<div class="muted">Nothing entered yet.</div>'}</div>
       <div class="stepnav"><button class="tb sec" data-qact="feed">Back to the form</button><span></span></div>`;
@@ -8957,6 +9037,8 @@
         if (on) { if (aiMic) { try { aiMic.rec.stop(); } catch (e) { /* stopped */ } aiMic = null; } await quickNarSave(true); qk.view = 'form'; renderEditor(); toSec(qk.step); }
         else { if (!quickNar || quickNar.recordId !== qk.recordId) await quickNarLoad(qk.recordId); qk.view = 'notes'; renderEditor(); toSec(qk.step); } }
       else if (act === 'feed') { quickCloseItem(true); const on = qk.view === 'feed' && !qk.attView; qk.attView = false; qk.shot = null; qk.cam = null; qk.pick = false; qk.testPick = false; qk.view = on ? 'form' : 'feed'; renderEditor(); if (on) toSec(qk.step); }
+      else if (act === 'monitor') { if (monitorOn() && !pendingScan) await monitorStart(); }
+      else if (act === 'moncancel') { scanDrop(); }
       else if (act === 'unatt') { attMoreDone(); qk.attTip = false; qk.attView = false; qk.shot = null; qk.cam = null; qk.attAsk = null; quickAttAuto(qk.recordId); renderEditor(); }
       else if (act === 'send') { quickCloseItem(true); attMoreDone(); quickSend(); }
       else if (act === 'astpl') {

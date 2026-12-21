@@ -1,6 +1,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { launch, waitFor, sleep, normalizeTree } from './helpers.mjs';
+import { readFileSync } from 'node:fs';
 
 let T;
 before(async () => { T = await launch(); });
@@ -5894,6 +5895,93 @@ test('Quick PCR: a vital on the run shows what ESO itself still requires of that
   } finally {
     await T.control({ vitalWants: null });
     const row = (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__'); if (row) { const { quickAuto, ...rest } = row.settings || {}; await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: rest }) }); }
+  }
+});
+
+test('Quick PCR, vitals from the monitor: off until the owner turns it on; the button hops to the ESO Save app, and what the board handed over is put on the form when Safari is back: only the monitor\'s lines with a blood pressure, at its own times; the same transmission twice adds nothing; a record of another day is refused', async () => {
+  await fetch(T.base + '/__native_reset', { method: 'POST' });
+  await featuresOn();
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', scanner: true, monitor: true, failAttachments: 0 });
+  const agency = async () => (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__');
+  try {
+    let id = await freshRun();
+    await featuresReached();
+    await app(() => window.app.openTab('Incident'));
+    await waitFor(async () => !!(await T.storage()).catalog, { label: 'catalog' });
+    const sh = (fn, arg) => shEval(fn, arg);
+    const twClick = (sel) => sh((x) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + x); if (!el) throw new Error('no ' + x); el.click(); }, sel);
+    const native = () => fetch(T.base + '/__native_dump').then(r => r.json());
+    const seed = (scans) => fetch(T.base + '/__native_seed', { method: 'POST', body: JSON.stringify({ scans }) });
+    const vitalsOf = async (rid) => (((await T.storage())['qpcr:' + rid] || {}).items || []).filter(it => it.kind === 'vital');
+    // the made-up transmission the board carries (board/tools/sample.bin), with its day moved to the one a test wants
+    const sample = readFileSync(new URL('../board/tools/sample.bin', import.meta.url));
+    const dated = (y, m, d) => { const b = Buffer.from(sample), tableLen = b.readUInt32LE(10); let at = 0, len = 0;
+      for (let o = 22; o + 10 <= 8 + tableLen - 2; o += 10) if (b.readUInt16LE(o) === 923) { len = b.readUInt32LE(o + 2); at = b.readUInt32LE(o + 6) + 1; }
+      for (let o = at + 14; o + 3 <= at + len - 2;) { const n = b.readUInt16LE(o + 1); if (n >= 18 && b.readUInt16LE(o + 5) === 2026) { b.writeUInt16LE(y, o + 5); b[o + 7] = m; b[o + 8] = d; } o += 3 + n; }
+      return b.toString('base64'); };
+    const openFeed = async () => { await openRunCard(id); await runClick(id, 'quick'); await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' }); await twClick('.qhead [data-qact=feed]'); await waitFor(() => twHas('[data-feedadd]'), { label: 'the feed' }); };
+    // ---- off for everyone: no button, though the app could do it
+    await openFeed();
+    assert.ok(!(await twHas('[data-qact=monitor]')), 'not there until it is turned on');
+    await twClick('.tophead [data-qact=close]');
+    // ---- turned on: the button is on the vitals page
+    { const row = await agency(); await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, features: { ...row.settings.features, monitorImport: true } } }) }); }
+    id = await freshRun();
+    await waitFor(async () => (((await T.storage()).settings || {}).features || {}).monitorImport === true, { label: 'the feature reached the tablet' });
+    await app(() => window.app.openTab('Incident'));
+    const inc = (await T.record(id)).incidentNumber;
+    // the call is of 21 December (its on-scene day): the monitor's record has to be of that day
+    await app(() => { window.app.edit('incident', 'incident.incidentTimes.onSceneDate', '12/21/2026 00:00:00', 'date'); window.app.edit('incident', 'incident.incidentTimes.onSceneTime', '01/01/1890 09:02:00', 'time'); return window.app.flush(); });
+    await waitFor(async () => ((((await T.run(id)) || {}).dates) || {}).onSceneDate === '12/21/2026', { label: 'the day of the call' });
+    await openFeed();
+    await waitFor(() => twHas('[data-feedadd] [data-qact=monitor]'), { label: 'the button' });
+    assert.equal(await tw('[data-qact=monitor]'), '📡 Vitals from the monitor');
+    // ---- pressed: the app is opened for this run, and the form says it is waiting
+    await twClick('[data-qact=monitor]');
+    await waitFor(async () => (await native()).opened.length === 1, { label: 'the app, opened' });
+    { const u = new URL((await native()).opened[0].replace('esosave://monitor', 'https://x/monitor')); assert.equal(u.pathname, '/monitor'); assert.deepEqual([u.searchParams.get('record'), u.searchParams.get('incident')], [id, inc]); }
+    await waitFor(() => twHas('[data-monwait]'), { label: 'said: getting them in the app' });
+    assert.equal((await vitalsOf(id)).length, 0);
+    // ---- the app got the transmission from the board and Safari is back: its lines with a blood pressure are vitals now
+    await seed([{ id: 'mon-1', type: 'Monitor Import', record: id, incident: inc, at: Date.now(), pages: [], monitor: dated(2026, 12, 21), board: 'ESO Save 4F2A' }]);
+    await waitFor(async () => (await vitalsOf(id)).length === 4 && (await twHas('[data-monsaid]')) && !(await twHas('[data-monwait]')), { label: 'four sets of vitals, by themselves', timeout: 20000 });
+    const said = (await tw('[data-monsaid]')).replace(/\s+/g, ' ');
+    assert.match(said, /From the monitor \(ESO Save 4F2A\): 4 sets of vitals put in\./);
+    assert.match(said, /09:05 · HR 82, BP 142\/88/); assert.match(said, /09:21 · HR 74, BP \?\/80/, 'the pressure the monitor got no systolic for: what it has');
+    assert.match(said, /Not entered, because this ESO has no place for it in the form: the SpO₂\./, 'what the form has no place for is said, and not claimed');
+    assert.match(said, /6 lines with no blood pressure were left out \(09:04, 09:09, 09:14, 09:19, 09:24, 09:29\): only a line with a blood pressure is entered\./);
+    { const v = (await vitalsOf(id)).sort((a, b) => a.at - b.at), hm = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} ${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+      assert.deepEqual(v.map(x => hm(x.at)), ['09:05 2026-12-21', '09:12 2026-12-21', '09:21 2026-12-21', '09:28 2026-12-21'], 'each at the monitor\'s own time, on its own day');
+      assert.deepEqual(v.map(x => [(x.fields['bloodPressure.bloodPressureSystolic'] || {}).v, x.fields['bloodPressure.bloodPressureDiastolic'].v, x.fields['pulse.pulseRate'].v]), [['142', '88', '82'], ['138', '84', '78'], [undefined, '80', '74'], ['130', '78', '72']]);
+      assert.ok(v.every(x => x.from === 'monitor' && !x.sent)); }
+    assert.deepEqual((await native()).consumed, ['mon-1'], 'taken from the app once'); assert.ok(!(await T.storage()).pendingScan);
+    // ---- the same transmission again (the crew pressed it twice): nothing is doubled
+    await twClick('[data-qact=monitor]');
+    await waitFor(async () => (await native()).opened.length === 2, { label: 'the app again' });
+    await seed([{ id: 'mon-2', type: 'Monitor Import', record: id, incident: inc, at: Date.now(), pages: [], monitor: dated(2026, 12, 21), board: 'ESO Save 4F2A' }]);
+    await waitFor(async () => (await native()).consumed.includes('mon-2') && !(await twHas('[data-monwait]')), { label: 'taken again', timeout: 20000 });
+    assert.equal((await vitalsOf(id)).length, 4, 'still four');
+    assert.match((await tw('[data-monsaid]')).replace(/\s+/g, ' '), /From the monitor \(ESO Save 4F2A\): nothing new\. Its 4 sets of vitals were on the form already\. 09:05 · HR 82, BP 142\/88 \(already on the form for that time\)/);
+    // ---- a record of another day (the monitor keeps old ones, and sends whichever is picked): refused, nothing put in
+    await twClick('[data-qact=monitor]');
+    await waitFor(async () => (await native()).opened.length === 3, { label: 'the app, a third time' });
+    await seed([{ id: 'mon-3', type: 'Monitor Import', record: id, incident: inc, at: Date.now(), pages: [], monitor: dated(2026, 9, 1), board: 'ESO Save 4F2A' }]);
+    await waitFor(() => twHas('[data-monerr]'), { label: 'refused', timeout: 20000 });
+    assert.match((await tw('[data-monerr]')).replace(/\s+/g, ' '), /Nothing was put in from the monitor\. The monitor sent a record from .*2026.*, which is not the day of this call\. Pick this call's record on the monitor and send it again\./);
+    assert.equal((await vitalsOf(id)).length, 4);
+    // ---- something that is not a transmission at all: said, nothing put in
+    await twClick('[data-qact=monitor]');
+    await waitFor(async () => (await native()).opened.length === 4, { label: 'the app, a fourth time' });
+    await seed([{ id: 'mon-4', type: 'Monitor Import', record: id, incident: inc, at: Date.now(), pages: [], monitor: Buffer.from('not a transmission, just some words that are long enough').toString('base64'), board: 'ESO Save 4F2A' }]);
+    await waitFor(async () => /could not be read as a transmission/.test((await tw('[data-monerr]')) || ''), { label: 'not a transmission', timeout: 20000 });
+    // ---- Cancel: nothing is waited for
+    await twClick('[data-qact=monitor]');
+    await waitFor(() => twHas('[data-monwait] [data-qact=moncancel]'), { label: 'waiting' });
+    await twClick('[data-qact=moncancel]');
+    await waitFor(async () => !(await twHas('[data-monwait]')) && !(await T.storage()).pendingScan, { label: 'cancelled' });
+  } finally {
+    await T.control({ scanner: false, monitor: false }); await fetch(T.base + '/__native_reset', { method: 'POST' });
+    const row = await agency(); if (row) { const F = { ...((row.settings || {}).features || {}) }; delete F.monitorImport; await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, features: F } }) }); }
   }
 });
 
