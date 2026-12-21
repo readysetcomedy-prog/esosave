@@ -51,6 +51,22 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **It worked on his iPad with build 22 and the board (2026-12-21, "holy shit it worked")**: the made-up vitals went
+  from the board, through the app, onto the Quick PCR. **Taking the nearest board is right** (his word): boards are
+  not to be tied to trucks.
+- **Board program 0.2.0 (2026-12-21): receiving.** `board/src/zmodem.h` is the receiving side of ZMODEM in plain C++
+  (no Arduino in it). `board/tools/zrx_host.cpp` runs that same file on a computer against lrzsz's `sz` (apt has
+  it here): whole files (his real ones, privately), both checks, escaped control characters, small windows, short
+  pieces, and a byte damaged on the way at several places, all arrive byte for byte. `wantOnly`: once the first
+  block is in (its length is in its own bytes 2..5), the sender is told to carry on from the END of the file
+  (ZRPOS at its size, the request a receiver makes to resume), so it sends its "that is all" at once and calls it a
+  success: `sz` finishes a 614 KB report after about 60 KB. A hex header's line end (CR LF) before its data has
+  to be passed over (ZSINIT comes that way). `main.cpp` now starts old Bluetooth (BluetoothSerial, same name)
+  before BLE, feeds what arrives to the receiver, keeps the first block in the flash (LittleFS `/newest.bin`, at most
+  32 KB; the id counts up in Preferences) and hands THAT over BLE; until one has been received it still hands over
+  the made-up one. INFO now says what it holds, how the last receive ended and the free memory.
+  `release/esosave-board-0.2.0.bin`. **Compiled, not run on a board**: whether both Bluetooths start together on the
+  chip, and how Tera Term's sender and the monitor's behave, is for him to find.
 - **Not tried on a tablet or a board**: the Quick PCR side passes on the stand-in (a made-up transmission seeded as
   the app would leave it); the Swift was type-checked against stand-ins for Apple's frameworks only. Next: the build;
   he tries it with the board; then receiving (old Bluetooth serial + ZMODEM, from his laptop's Tera Term); then the
