@@ -77,7 +77,7 @@
   // ones, the lock list, the template locks and the managers.
   const ALL_SETTINGS = ['optOut', 'purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff', 'valHighlight', 'quickTreatments', 'quickHistory', 'quickMeds', 'quickAllergies', 'quickAcuity', 'quickDelays', 'quickTransport', 'quickAssess', 'quickDisposition', 'autoResponse', 'quickIncident', 'quickMechanism', 'quickFacilities', 'quickNarrative', 'quickPatient', 'quickRefusal', 'autoMileage', 'wasteForm', 'quickVitals', 'vitalCopySkip', 'facilitySending', 'facilityDestination', 'signature', 'myBubbles', 'myBubblesOff', 'listPref'];
   const DEFAULT_LOCKS = ['purgeHoursAfterLock', 'warmTabs', 'showTimes', 'sendPrompt', 'unsentList', 'askBeforeLock', 'cadGate', 'newRecordOff'];
-  const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features', 'pcsChecks', 'org', 'quickAuto', 'listSearch']; // always the agency's: never a person's, never a Settings switch
+  const AGENCY_ONLY = ['tplLocks', 'locks', 'managers', 'features', 'pcsChecks', 'aiPapers', 'org', 'quickAuto', 'listSearch']; // always the agency's: never a person's, never a Settings switch
   const locksIn = (src) => Array.isArray(src && src.locks) ? src.locks.filter(k => ALL_SETTINGS.includes(k) && k !== 'signature' && k !== 'myBubbles' && k !== 'myBubblesOff' && k !== 'listPref') : DEFAULT_LOCKS.slice();
   const isLocked = (k) => locksIn(settings).includes(k);
   // The open settings follow the ESO login: one row per login in the agency's table, written when
@@ -192,7 +192,7 @@
     }
     if (!dead.length) return;
     const keys = [];
-    for (const r of dead) { keys.push('run:' + r.recordId, 'sigs:' + r.recordId, 'qpcr:' + r.recordId); toPage('action', { name: 'forget', recordId: r.recordId }); }
+    for (const r of dead) { keys.push('run:' + r.recordId, 'sigs:' + r.recordId, 'qpcr:' + r.recordId, 'mon:' + r.recordId); toPage('action', { name: 'forget', recordId: r.recordId }); }
     await sremove(keys.filter(k => k in all || k.startsWith('run:')));
   }
 
@@ -818,7 +818,7 @@
     const tlIn = panel.querySelector('.mgmt [data-tlq]');
     if (tlIn) tlIn.addEventListener('input', () => { tlq = tlIn.value; const box = panel.querySelector('.mgmt .tlbody'); if (box) { box.innerHTML = templateLocksBody(); wireTl(); } });
     panel.querySelectorAll('.mgmt [data-act], .mgmt [data-slock], .mgmt [data-featall], .mgmt [data-orgset], .mgmt [data-autoset], .mgmt [data-listset]').forEach(el => el.addEventListener('click', onManagement));
-    panel.querySelectorAll('.mgmt [data-perm], .mgmt [data-pcscheck], .mgmt [data-featp]').forEach(el => el.addEventListener('change', onManagement));
+    panel.querySelectorAll('.mgmt [data-perm], .mgmt [data-pcscheck], .mgmt [data-aipaper], .mgmt [data-featp]').forEach(el => el.addEventListener('change', onManagement));
     panel.querySelectorAll('[data-act]').forEach(el => { if (!el.closest('.mgmt')) el.addEventListener('click', onPanelAction); });
   }
   // ---- the waste form (the owner's design, 2026-12-07): ESO's Controlled Substances form (Signatures tab) gets a "Send to
@@ -1375,6 +1375,7 @@
       Object.assign(settings, lockedSettings(src));
       if (!('org' in src)) delete settings.org; // the requirement is whatever the row says
       if (!('quickAuto' in src)) delete settings.quickAuto; // by itself, unless the row says otherwise
+      if (!('aiPapers' in src)) delete settings.aiPapers; // every kind of paper is read, unless the row says otherwise
       if (!('listSearch' in src)) delete settings.listSearch; // the list's search bar is on, unless the row says otherwise
       await sset({ settings }); toPage('settings', settings); orgSync(); renderTimes(); layoutQuick();
       if (panelOpen) { if (can('approveTemplates') || can('deleteTemplates')) mgmtLoad(); renderPanel(); }
@@ -1386,7 +1387,7 @@
   let agencyQueue = Promise.resolve();
   function pushAgency(keys) { const run = () => pushAgencyNow(keys); agencyQueue = agencyQueue.then(run, run); return agencyQueue; }
   async function pushAgencyNow(keys) {
-    const allowed = (k) => isAdmin() || (k === 'managers' || k === 'features' || k === 'pcsChecks' || k === 'org' || k === 'quickAuto' || k === 'listSearch' ? false : k === 'tplLocks' ? can('lockTemplates') : can('lockSettings'));
+    const allowed = (k) => isAdmin() || (k === 'managers' || k === 'features' || k === 'pcsChecks' || k === 'aiPapers' || k === 'org' || k === 'quickAuto' || k === 'listSearch' ? false : k === 'tplLocks' ? can('lockTemplates') : can('lockSettings'));
     const want = (keys || AGENCY_ONLY.concat(locksIn(settings))).filter(allowed);
     if (!want.length) return;
     try {
@@ -1488,6 +1489,8 @@
       // which checks a Physician Certification is put through: the agency's own list, changed here for every tablet at once
       parts.push(`<div class="msec" data-pcschecks><div class="mh">PCS checks (HFS 2270)</div><div class="muted">What a Physician Certification is checked for when it is attached. Ticked, the crew is told to have it changed ("Per HFS 2270 rules, …") and the billers see it; unticked, it is not looked at. A change here reaches every tablet. The three marked as the AI's judgment are its opinion of the wording, not a reading of the form.</div>` +
         PCS_GROUPS.map(([g, title]) => { const cs = PCS_CHECKS.filter(c => c[1] === g); return fold('m:pcs:' + g, `${esc(title)}<span class="cnt">${cs.filter(c => pcsOn(c[0])).length} of ${cs.length} checked</span>`, cs.map(c => `<label class="s"><input type="checkbox" data-pcscheck="${c[0]}" ${pcsOn(c[0]) ? 'checked' : ''}> ${esc(c[3])}</label>`).join(''), true); }).join('') + '</div>');
+      parts.push(`<div class="msec" data-aipapers><div class="mh">AI paperwork: which papers are read</div><div class="muted">With the paperwork reader on (above), each kind of paper is read onto the form as soon as it is attached. Untick one and that kind is only attached: it is not read onto the form (it is still read when a narrative is made, for what it says). A change here reaches every tablet.${featureOn('aiPaper') ? '' : ' The paperwork reader is off for you now, so none is read whatever is ticked.'}</div>` +
+        AI_PAPERS.map(([k, name, what]) => `<label class="s"><input type="checkbox" data-aipaper="${k}" ${aiPaperOn(k) ? 'checked' : ''}> ${esc(name)} <span class="muted">· ${esc(what)}</span></label>`).join('') + '</div>');
     } else parts.push(locked('New features'));
     if (can('lockSettings')) {
       parts.push(`<div class="msec"><div class="mh">Settings locks</div><div class="muted">A locked setting is the agency's: its value goes to every tablet and nobody else can change it. An open one is each person's own. Locking takes the value this tablet has now; set it in Settings first.</div>` +
@@ -1549,6 +1552,10 @@
         if (!isAdmin()) return;
         const id = el.closest('[data-mgr]').dataset.mgr; const m = { ...managers() }; const x = { ...(m[id] || { name: id }) }; x.perms = { ...(x.perms || {}), [el.dataset.perm]: !!el.checked }; m[id] = x; settings.managers = m;
         await saveAgency(['managers']);
+      } else if (el.dataset.aipaper) {
+        if (!isAdmin()) return;
+        settings.aiPapers = { ...(settings.aiPapers && typeof settings.aiPapers === 'object' ? settings.aiPapers : {}), [el.dataset.aipaper]: !!el.checked };
+        await saveAgency(['aiPapers']);
       } else if (el.dataset.pcscheck) {
         if (!isAdmin()) return;
         settings.pcsChecks = { ...(settings.pcsChecks && typeof settings.pcsChecks === 'object' ? settings.pcsChecks : {}), [el.dataset.pcscheck]: !!el.checked };
@@ -1738,7 +1745,7 @@
     else if (act === 'drop') { if (confirm('Drop the rejected changes? They will stay in the export but will not be pushed again.')) toPage('action', { name: 'dropRejected', recordId: id }); }
     else if (act === 'clear') {
       if (!confirm('Remove this run\'s recorded changes and signature images from this device? This cannot be undone.')) return;
-      await sremove(['run:' + id, 'sigs:' + id, 'qpcr:' + id].concat(attOf(id).map(d => attKey(id, d.id))));
+      await sremove(['run:' + id, 'sigs:' + id, 'qpcr:' + id, 'mon:' + id].concat(attOf(id).map(d => attKey(id, d.id))));
       if (attIndex[id]) { await attLoad(); delete attIndex[id]; await attStore(); }
       toPage('action', { name: 'forget', recordId: id });
       openLogs.delete(id);
@@ -3466,6 +3473,7 @@
   function layoutQuick() {
     if (off()) { dropQuick(''); try { layoutWaste(); } catch (e) { /* gone */ } return; }
     try { layoutQpcr(); } catch (e) { /* keep going */ }
+    try { layoutMonitor(); } catch (e) { /* keep going */ }
     try { rebaseLayers(); } catch (e) { /* keep going */ }
     try { placeRides(); } catch (e) { /* keep going */ }
     try { clipLayers(); } catch (e) { /* keep going */ }
@@ -3958,7 +3966,8 @@
   // reads the paperwork: say what each kind really fills by then (the owner's instruction, 2026-12-06).
   const ATTACH_TIP = 'Adding your paperwork can fill many fields automatically. Be sure to attach things like the facesheet, PCS and monitor strips when you get them to take advantage.';
   // with the AI on, what each kind of paperwork really fills (the owner's instruction, 2026-12-06: keep this in step with what is read)
-  const attachTip = () => ATTACH_TIP + (featureOn('aiPaper') ? ' As soon as it is attached it is read and put on the form for you: a facesheet fills the patient; a PCS fills the reasons for the ambulance (the Justification for Transfer) and tells you what is wrong with it; a monitor printout fills its vitals, and what the monitor printed of the ECG, at their printed times. Each one says what it put in and what it could not.' : '');
+  const attachTip = () => { const on = [aiReads('facesheet') ? 'a facesheet fills the patient' : '', aiReads('pcs') ? 'a PCS fills the reasons for the ambulance (the Justification for Transfer) and tells you what is wrong with it' : '', aiReads('strip') ? 'a monitor printout fills its vitals, and what the monitor printed of the ECG, at their printed times' : ''].filter(Boolean);
+    return ATTACH_TIP + (on.length ? ` As soon as it is attached it is read and put on the form for you: ${on.join('; ')}. Each one says what it put in and what it could not.` : ''); };
   // the camera or the file chooser, opened in the tap itself: what is picked comes back onto the form
   // ---- a photo from a webcam (0.16.1; the owner testing in Chrome on a desk, 2026-12-09). A phone or a tablet opens its own
   // camera for a file input marked `capture`; a desktop browser ignores that and opens the file picker, so "Take a photo" only
@@ -4107,19 +4116,19 @@
   // The monitor's lines become sets of vitals by the printout's own rule (the owner, 2026-12-10): only a line with a blood
   // pressure, because the monitor writes a line every five minutes whatever is going on. Each goes in at the monitor's own
   // time. A transmission of another day than the call's is refused: the monitor keeps old records and sends whichever is picked.
-  function monitorPut(bytes) {
-    const qk = ed.quick, L = typeof ESOSAVE_LIFEPAK !== 'undefined' ? ESOSAVE_LIFEPAK : null;
+  // `monitorLines` works them out apart from any form: { lines: [{ hm, at, fields, t }], left, lost } or { error }.
+  function monitorLines(bytes) {
+    const L = typeof ESOSAVE_LIFEPAK !== 'undefined' ? ESOSAVE_LIFEPAK : null;
     const r = L ? L.decodeVitals(bytes) : { ok: false, error: 'the reader is missing from this version' };
     if (!r.ok) return { error: `What the board handed over could not be read as a transmission (${r.error}).` };
-    const root = Object.keys(catalog.items || {}).find(x => catalog.items[x] === 'vital'), VM = root ? memberFields(root) : [], vm = (rel) => VM.find(m => m.rel === rel);
-    if (!root) return { error: 'This ESO has no vitals for the form to put them in.' };
+    const root = Object.keys((catalog && catalog.items) || {}).find(x => catalog.items[x] === 'vital'), VM = root ? memberFields(root) : [], vm = (rel) => VM.find(m => m.rel === rel);
+    if (!root) return { error: 'This ESO has no vitals to put them in (its field list has not been seen yet: open a run once).' };
     const stamp = (t) => { const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)/.exec(t || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], 0, 0).getTime() : null; };
     // the call's own day, from its times: a record of another day is not this call's
     const run = currentRun(), days = Object.values((run && run.dates) || {}).map(x => /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(x || '')).filter(Boolean).map(d => new Date(+d[3], +d[1] - 1, +d[2]).getTime());
     const first = r.rows.length ? stamp(r.rows[0].time) : null;
     if (first && days.length && !days.some(d => Math.abs(first - d) < 36 * 3600000)) return { error: `The monitor sent a record from ${new Date(first).toLocaleDateString()}, which is not the day of this call. Pick this call's record on the monitor and send it again.` };
-    const pi = (hm) => { const m = hmMin(hm); let best = phaseOf('atPatient'); QPCR.forEach((ph, i) => { const w = phaseWindow(i), a = w && hmMin(w[0].hm), e = w && hmMin(w[1].hm); if (m !== null && a !== null && m >= a && (e === null || m <= e) && quickShown(ph)) best = i; }); return best; };
-    const put = [], left = [], lost = new Set();
+    const lines = [], left = [], lost = new Set();
     for (const row of r.rows) {
       const hm = row.time.slice(11, 16), at = stamp(row.time);
       if (!row.bp || (row.bp.sys == null && row.bp.dia == null)) { left.push(hm); continue; }
@@ -4133,21 +4142,85 @@
       else if (row.pulse != null) { if (set('pulse.pulseRate', row.pulse, 'the pulse')) { pick('pulse.pulseRateMethodID', /^electronic monitor\s*-\s*pulse ox/i); said.unshift(`Pulse ${row.pulse}`); } }
       if (row.spo2 != null && set('etCO2SPO2CO.spO2', row.spo2, 'the SpO₂')) said.push(`SpO₂ ${row.spo2}`);
       if (!Object.keys(f).length) continue;
-      const same = ed.items.find(it => it.kind === 'vital' && it.at && hhmm(it.at) === hm);
-      const it = same || { root, kind: 'vital', r: rootRef(root), t: rootType('vital'), fields: {}, findings: [], ph: pi(hm), at: at || Date.now(), from: 'monitor' };
-      Object.assign(it.fields, f); if (!same) ed.items.push(it);
-      put.push({ t: `${hm} · ${said.join(', ')}`, same: !!same });
+      lines.push({ hm, at: at || Date.now(), fields: f, t: `${hm} · ${said.join(', ')}` });
     }
-    return { put, left, lost: [...lost], lines: r.rows.length };
+    return { root, lines, left, lost: [...lost] };
+  }
+  // this call's vitals came from the monitor itself: kept with the run, so a monitor printout attached later is not read by
+  // the AI for them (the owner, 2026-12-21: "a waste of tokens when they already have it")
+  const monitorKey = (rid) => 'mon:' + rid;
+  async function monitorGot(rid) { const k = monitorKey(rid); return (await sget(k))[k] || null; }
+  const monitorBytes = (sc) => { const bin = atob(String(sc.monitor || '')), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+  // onto the Quick PCR's form: a line already there for that minute is added to, not doubled
+  function monitorPut(bytes) {
+    const r = monitorLines(bytes); if (r.error) return r;
+    const pi = (hm) => { const m = hmMin(hm); let best = phaseOf('atPatient'); QPCR.forEach((ph, i) => { const w = phaseWindow(i), a = w && hmMin(w[0].hm), e = w && hmMin(w[1].hm); if (m !== null && a !== null && m >= a && (e === null || m <= e) && quickShown(ph)) best = i; }); return best; };
+    const put = [];
+    for (const l of r.lines) {
+      const same = ed.items.find(it => it.kind === 'vital' && it.at && hhmm(it.at) === l.hm);
+      const it = same || { root: r.root, kind: 'vital', r: rootRef(r.root), t: rootType('vital'), fields: {}, findings: [], ph: pi(l.hm), at: l.at, from: 'monitor' };
+      Object.assign(it.fields, l.fields); if (!same) ed.items.push(it);
+      put.push({ t: l.t, same: !!same });
+    }
+    return { put, left: r.left, lost: r.lost };
   }
   async function monitorTake(sc) {
     const qk = ed.quick; let res;
-    try { const bin = atob(String(sc.monitor || '')), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); res = monitorPut(u); }
+    try { res = monitorPut(monitorBytes(sc)); }
     catch (e) { res = { error: `What the board handed over could not be read (${e.message}).` }; }
     qk.monitorSaid = { ...res, board: String(sc.board || ''), at: Date.now() };
+    if (res.put && res.put.length) await sset({ [monitorKey(qk.recordId)]: { at: Date.now(), board: String(sc.board || '') } });
     qk.view = 'feed'; qk.attView = false; qk.modal = null;
     renderEditor();
     if (res.put && res.put.some(x => !x.same)) await quickSave();
+  }
+  // ---- the same from ESO's own Vitals page, with no Quick PCR (the owner, 2026-12-21): the button is over ESO's Add Vitals,
+  // the hop to the app is the same, and when Safari is back the lines go straight onto the run, the way a template's entries do.
+  // A line the run already has a set of vitals for, at that minute, is left alone.
+  const vitalsButton = () => Array.from(document.querySelectorAll('button, a')).find(b => !ours(b) && /^Add\s*Vitals$/i.test(norm(b.textContent)) && b.getClientRects().length) || null;
+  function layoutMonitor() {
+    const run = currentRun();
+    const b = !run || run.locked || !monitorOn() || !inRunPage() || !onTab('Vitals') || shelfOpen() || tplWin ? null : vitalsButton();
+    if (!b || !visible(b) || !onTop(b)) { dropQuick('mon:'); return; }
+    const r = b.getBoundingClientRect(), waiting = !!(pendingScan && pendingScan.monitor && pendingScan.recordId === run.recordId);
+    const btn = quickEl('mon:open', () => {
+      const x = document.createElement('button'); x.type = 'button'; x.className = 'allnone qpcr'; x.dataset.group = 'monitor'; x.title = 'Send the vitals from the monitor first (Transmit), then press this: the ESO Save app takes them from the board and they are put on this run';
+      x.addEventListener('pointerdown', (e) => e.stopPropagation());
+      x.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (pendingScan && pendingScan.monitor) scanDrop(); else monitorStartEso(); });
+      return x;
+    });
+    btn.textContent = waiting ? 'Getting the monitor\'s vitals… (cancel)' : '📡 Vitals from the monitor';
+    btn.style.visibility = 'hidden'; btn.style.display = 'block';
+    const w = btn.getBoundingClientRect().width || 200;
+    btn.style.left = Math.round(Math.max(8, r.right - w)) + 'px'; btn.style.top = Math.round(r.top - 38) + 'px'; btn.style.visibility = '';
+  }
+  async function monitorStartEso() {
+    const run = currentRun(); if (!run || run.locked || !monitorOn() || pendingScan) return;
+    pendingScan = { recordId: run.recordId, type: 'Monitor Import', monitor: true, eso: true, at: Date.now() };
+    await sset({ pendingScan });
+    const url = `esosave://monitor?record=${encodeURIComponent(run.recordId)}&incident=${encodeURIComponent(run.incidentNumber || '')}&back=${encodeURIComponent(location.href)}`;
+    if (ON_ESO) location.href = url; else nativeCall({ type: 'open', url });
+    scanWatch();
+  }
+  async function monitorToRun(sc, recordId) {
+    const board = String(sc.board || ''), from = board ? ` (${board})` : '';
+    let res; try { res = monitorLines(monitorBytes(sc)); } catch (e) { res = { error: `What the board handed over could not be read (${e.message}).` }; }
+    if (res.error) { alert(`ESO Save: nothing was put in from the monitor. ${res.error}`); return; }
+    const leftSay = res.left.length ? ` ${res.left.length} line${res.left.length === 1 ? '' : 's'} with no blood pressure ${res.left.length === 1 ? 'was' : 'were'} left out: only a line with a blood pressure is entered.` : '';
+    if (!res.lines.length) { alert(`ESO Save: the monitor${from} sent no line with a blood pressure, so nothing was put in.`); return; }
+    showVeilMessage('Vitals from the monitor…', 'Looking at what the run has already.');
+    const r = await pageAsk('runModels', { recordId }, 120000);
+    if (!r || !r.ok) { hideVeil(); alert(`ESO Save: the run could not be read (${(r && r.error) || 'no answer'}), so nothing was put in from the monitor. Try again.`); return; }
+    let have;
+    try { have = new Set(bodyFromModels(r.models || {}, r.edited, true).body.items.filter(it => it.kind === 'vital' && it.at).map(it => hhmm(it.at))); }
+    catch (e) { hideVeil(); alert(`ESO Save: the run's vitals could not be gone through (${e.message}), so nothing was put in from the monitor. Tell Michael.`); return; }
+    const fresh = res.lines.filter(l => !have.has(l.hm)), same = res.lines.length - fresh.length;
+    await sset({ [monitorKey(recordId)]: { at: Date.now(), board } });
+    if (!fresh.length) { hideVeil(); notice('Vitals from the monitor', `Nothing new${from}: its ${same === 1 ? 'set of vitals is' : `${same} sets of vitals are`} on the run already.`, 7000); return; }
+    const items = fresh.map(l => ({ root: res.root, kind: 'vital', r: rootRef(res.root), t: rootType('vital'), fields: l.fields, findings: [], at: l.at, key: newKey() }));
+    tplFilling = { name: 'the monitor', at: Date.now(), monitor: `${fresh.length} set${fresh.length === 1 ? '' : 's'} of vitals put on the run${from}: ${fresh.map(l => l.hm).join(', ')}.${same ? ` ${same} ${same === 1 ? 'was' : 'were'} there already.` : ''}${leftSay}${res.lost.length ? ` Not entered, because this ESO has no place for it: ${res.lost.join(', ')}.` : ''}` };
+    showProgress('Putting the monitor\'s vitals on the run…', 'Starting', 0);
+    toPage('action', { name: 'fillTemplate', recordId, body: { fields: {}, items }, tplName: 'Vitals from the monitor', tplId: null, items: true });
   }
   function monitorBox() {
     const qk = ed.quick, m = qk.monitorSaid, wait = pendingScan && pendingScan.monitor && pendingScan.recordId === qk.recordId;
@@ -4174,6 +4247,14 @@
       for (const item of listed) {
         const p = pendingScan; if (!item || !item.id || !p) continue;
         if (item.record && item.record !== p.recordId) continue; /* another run's scan: left for the tab that has that run */
+        if (p.eso) { // asked for from ESO's own Vitals page: straight onto the run, no form
+          const run = currentRun(); if (!run || run.recordId !== p.recordId || run.locked || !catalog) continue;
+          const c = await nativeCall({ type: 'claim', id: item.id }), sc = c && c.scan; if (!sc) continue;
+          await nativeCall({ type: 'consume', id: sc.id });
+          pendingScan = null; await sset({ pendingScan: null });
+          if (typeof sc.monitor === 'string' && sc.monitor) await monitorToRun(sc, p.recordId);
+          break;
+        }
         // the pages go to that run's Quick PCR: open already (the tab the scan left from), or opened now (a tab that was loaded again)
         if (!(ed && ed.quick && ed.quick.recordId === p.recordId)) { const run = currentRun(); if (ed || !run || run.recordId !== p.recordId || run.locked || !catalog) continue; await openQuick(); if (!(ed && ed.quick && ed.quick.recordId === p.recordId)) continue; }
         const qk = ed.quick, c = await nativeCall({ type: 'claim', id: item.id }), sc = c && c.scan; if (!sc) continue;
@@ -4202,7 +4283,7 @@
     if (!pendingScan && scanPoll) { clearInterval(scanPoll); scanPoll = null; }
   }
   for (const ev of ['visibilitychange', 'focus', 'pageshow']) addEventListener(ev, () => { if (pendingScan && document.visibilityState !== 'hidden') scanPollNow(); });
-  (async () => { const st = await sget('pendingScan'); if (!st.pendingScan || !st.pendingScan.quick || Date.now() - st.pendingScan.at > 30 * 60 * 1000) return; pendingScan = st.pendingScan; scanWatch(); })();
+  (async () => { const st = await sget('pendingScan'); if (!st.pendingScan || !(st.pendingScan.quick || st.pendingScan.eso) || Date.now() - st.pendingScan.at > 30 * 60 * 1000) return; pendingScan = st.pendingScan; scanWatch(); })();
   // a paper, large: every page as wide as the screen, a tap on a page for its full size, to check it against the form
   async function attShow(d) {
     const qk = ed.quick, key = attKey(qk.recordId, d.id), pages = (await sget(key))[key] || [];
@@ -7895,6 +7976,12 @@
   // become ESO's Justification for Transfer) and what is wrong with the form; a monitor printout its vitals and what the monitor
   // printed of the ECG, each at its printed time. The report of each stays on the Attachments page and in the draft.
   const AI_DOC_KIND = { 'Facesheet': 'facesheet', 'Physician Certification': 'pcs', 'Monitor Printout': 'strip' };
+  // Which kinds of paper the reader reads when one is attached (the owner, 2026-12-21: each can be taken off by itself). All
+  // three unless the agency's row says otherwise (`aiPapers: { strip: false }`). A kind taken off is treated as the whole
+  // reader being off is: attached, not read onto the form, and read only when a narrative is made, for what it says.
+  const AI_PAPERS = [['facesheet', 'Facesheet', 'fills the patient'], ['pcs', 'Physician Certification (PCS)', 'fills the reasons for the ambulance and says what is wrong with it'], ['strip', 'Monitor printout', 'fills its vitals and what it printed of the ECG']];
+  const aiPaperOn = (kind) => !(settings.aiPapers && typeof settings.aiPapers === 'object' && settings.aiPapers[kind] === false);
+  const aiReads = (kind) => featureOn('aiPaper') && aiPaperOn(kind);
   // what the website's PCS reader calls each reason on the form, and the form's own choice it is here
   const PCS_REASONS = [[/^bed confined/i, 'bed'], [/^isolation/i, 'iso'], [/^oxygen/i, 'oxygen'], [/^ventilation/i, 'airway'], [/^suction/i, 'suction'], [/^intravenous/i, 'iv'], [/^chemical/i, 'chem'], [/^physical/i, 'phys'], [/^elopement/i, 'elope'], [/^danger/i, 'danger'], [/^specialized monitoring/i, 'monitor'], [/^clinical observation/i, 'observe'], [/^unable to sit/i, 'sitting'], [/^stairs/i, 'stairs']];
   // A PCS's reasons wait until the call is a transfer that was transported (the owner, 2026-12-07): they are not lost when the
@@ -8159,9 +8246,15 @@
     return { put, wrong, not, checked };
   }
   async function aiReadDoc(doc) {
-    const qk = ed.quick, kind = doc && AI_DOC_KIND[doc.type]; if (!kind || !featureOn('aiPaper')) return;
+    const qk = ed.quick, kind = doc && AI_DOC_KIND[doc.type]; if (!kind || !aiReads(kind)) return;
     const ai = aiState(); ai.docs = (ai.docs || []).filter(d => d.id !== doc.id);
     const rep = { id: doc.id, type: doc.type, busy: true, put: [], not: [], wrong: [], says: '', error: '' }; ai.docs.push(rep); renderEditor();
+    // a monitor printout, on a call whose vitals already came from the monitor itself: not read (nothing is asked of the AI)
+    if (kind === 'strip' && await monitorGot(qk.recordId)) {
+      rep.busy = false; rep.skipped = true; rep.not = ['Not read: this call\'s vitals already came from the monitor itself, so there was nothing to read off the printout for. It is attached all the same.'];
+      if (!aiMine(qk)) return;
+      quickSave(); if (tplWin) renderEditor(); return;
+    }
     const names = (l) => l ? listOf(l).map(e => String(e.n).trim()) : [];
     const root = Object.keys(catalog.items || {}).find(r => catalog.items[r] === 'vital'), VM = root ? memberFields(root) : [], vm = (rel) => VM.find(m => m.rel === rel);
     try {
@@ -8378,6 +8471,7 @@
       if (d.pdf || ai.docs.some(x => x.id === d.id)) continue;
       const key = attKey(src.recordId, d.id), pages = ((await sget(key))[key] || []).slice(0, 8); if (!pages.length) continue;
       const kind = AI_DOC_KIND[d.type] || 'notes', rep = { id: d.id, type: d.type, quiet: true, busy: false, put: [], not: [], wrong: [], says: '' };
+      if (kind === 'strip' && await monitorGot(src.recordId)) continue; // the vitals came from the monitor itself and are on the run: the printout has nothing to add
       try {
         if (kind === 'pcs') { if (!d.pcs || !d.pcs.reading) await pcsRead(d, pages[0]); rep.says = (d.pcs && d.pcs.says) || ''; } // read when it was attached: not again
         else if (kind === 'strip') { const r = await aiCall('read', { kind, pages, lists: {} }), x = r.data || {};
@@ -9196,7 +9290,7 @@
     showProgress(`Filling from "${tplFilling.name}"…`, `${label}: ${p.done} of ${p.total} fields${p.held ? ' (held, no signal)' : ''}`, p.total ? p.done / p.total : 0);
   }
   async function onTemplateFilled(p) {
-    const name = tplFilling ? tplFilling.name : 'the template'; const quickFor = tplFilling && tplFilling.quick; tplFilling = null;
+    const name = tplFilling ? tplFilling.name : 'the template'; const quickFor = tplFilling && tplFilling.quick, monSaid = tplFilling && tplFilling.monitor; tplFilling = null;
     hideVeil();
     if (p.ok && quickFor) { await quickSent(quickFor, p); quickTestReport(quickFor, p); }
     // the paperwork goes with the form: after the fields, whatever came of them
@@ -9207,6 +9301,7 @@
     if (!p.ok) { const m = /^ESO refused the (\w+) tab: (HTTP \d+)(.*)$/.exec(p.error || ''); const w = p.written || []; alert(m ? `ESO Save: ESO would not take the ${m[1]} tab from "${name}" (${m[2]}${m[3] || ''}). ${w.length ? `Written before it: ${w.join(', ')}. Nothing after it was written.` : 'Nothing was written.'} Tell Michael which template it was; the details are in the ESO Save log.` : `ESO Save: could not fill from "${name}". ${p.error || ''}`); return; }
     if (p.refused && p.refused.length) alert(`ESO Save: ESO would not take ${p.refused.length} thing${p.refused.length === 1 ? '' : 's'} from "${name}" and ${p.refused.length === 1 ? 'it was' : 'they were'} left out:\n${p.refused.map(r => `• ${r.name} (${r.scope} tab): ${r.error}`).join('\n')}\nEverything else went in. Tell Michael; the details are in the ESO Save log.`);
     await reReadOpenTab();
+    if (monSaid) { notice('Vitals from the monitor', `${monSaid}${p.held ? ' Held until ESO answers.' : ''} Check them over.`, 9000); return; }
     notice(`Filled from "${name}"`, `${p.total} fields across ${(p.scopes || []).length} tab${(p.scopes || []).length === 1 ? '' : 's'}${p.held ? ', held until ESO answers' : ''}${att && attSays(att) ? '; ' + attSays(att) : ''}${attOffSays(attOff) ? '; ' + attOffSays(attOff) : ''}. Check them over.`, att && att.left ? 7000 : 4500);
   }
   // the app shows what it has loaded: step off the open tab and back so it re-reads it

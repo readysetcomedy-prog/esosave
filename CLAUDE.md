@@ -51,6 +51,23 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **0.20.26 (2026-12-21), three things he asked for once it worked:**
+  - **The paperwork reader, by kind of paper.** `aiPapers` in the agency's row (`{ facesheet|pcs|strip: false }`; all
+    read unless it says otherwise; owner only; Management, "AI paperwork: which papers are read", three ticks).
+    `aiReads(kind)` is the reader's feature AND that kind's tick; `aiReadDoc` goes by it, and the Attach tip names only
+    what is read. A kind taken off is treated as the whole reader being off is: attached, not read onto the form,
+    still read when a narrative is made, for what it says (`aiPapersQuiet`).
+  - **A monitor printout is not read once the vitals came from the monitor itself** ("a waste of tokens when they
+    already have it"). `mon:<recordId>` is kept in the tablet's storage when an import had lines (cleared with the
+    run); with it there, `aiReadDoc` gives the printout a report saying it was not read and asks the AI nothing, and
+    `aiPapersQuiet` passes it over too. The printout is attached all the same.
+  - **The monitor button on ESO's own Vitals page**, no Quick PCR needed: `layoutMonitor` puts "📡 Vitals from the
+    monitor" just above ESO's own Add Vitals (same feature, same app check). `monitorStartEso` makes the same hop
+    with `pendingScan.eso`; `scanPollNow` then takes it without opening the form and `monitorToRun` puts the lines
+    straight onto the run as a template's entries go (`fillTemplate` with items only, each with its time). The
+    run is read first (`runModels`): a minute the run already has a set of vitals for is left alone. What was put
+    in is said in a notice. `monitorLines` is the one working-out of the lines, shared with the Quick PCR's
+    `monitorPut`. (ESO has a "Monitor Import" button of its own on that page: that is ESO's cloud one, not this.)
 - **It worked on his iPad with build 22 and the board (2026-12-21, "holy shit it worked")**: the made-up vitals went
   from the board, through the app, onto the Quick PCR. **Taking the nearest board is right** (his word): boards are
   not to be tied to trucks.

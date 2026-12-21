@@ -5979,9 +5979,111 @@ test('Quick PCR, vitals from the monitor: off until the owner turns it on; the b
     await waitFor(() => twHas('[data-monwait] [data-qact=moncancel]'), { label: 'waiting' });
     await twClick('[data-qact=moncancel]');
     await waitFor(async () => !(await twHas('[data-monwait]')) && !(await T.storage()).pendingScan, { label: 'cancelled' });
+    assert.ok((await T.storage())['mon:' + id], 'kept with the run: its vitals came from the monitor');
+    // ---- the same from ESO's own Vitals page, with no Quick PCR: the button is over ESO's Add Vitals, and when Safari is back the
+    // lines go straight onto the run (the form's four were never sent: this test has sending by itself off)
+    await twClick('.tophead [data-qact=close]');
+    await waitFor(async () => !(await sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin'))), { label: 'the form, shut' });
+    const monBtn = () => T.page.evaluate(() => window.__qa('.quick [data-group=monitor]').map(b => b.textContent));
+    assert.deepEqual(await monBtn(), [], 'not on the Incident page');
+    await app(() => window.app.openTab('Vitals'));
+    await waitFor(async () => (await monBtn()).join() === '📡 Vitals from the monitor', { label: 'the button, on ESO\'s Vitals page', timeout: 15000 });
+    { const pos = await T.page.evaluate(() => { const b = window.__qa('.quick [data-group=monitor]')[0].getBoundingClientRect(), a = document.getElementById('addvitals').getBoundingClientRect(); return [Math.round(a.top - b.bottom), Math.round(b.right - a.right)]; });
+      assert.ok(pos[0] >= 0 && pos[0] < 20 && Math.abs(pos[1]) < 250, 'just above ESO\'s Add Vitals: ' + pos.join()); }
+    const onRun = async () => Object.values(((await T.record(id)).tree.vitals || {}).vitalSigns || {}).filter(v => v && !v.softDeleted).map(v => [String(v.vitalSignDateTime).slice(0, 16), (v.bloodPressure || {}).bloodPressureSystolic == null ? null : String(v.bloodPressure.bloodPressureSystolic), String((v.bloodPressure || {}).bloodPressureDiastolic), String((v.pulse || {}).pulseRate)]).sort();
+    assert.deepEqual(await onRun(), [], 'nothing on the run yet');
+    const opened0 = (await native()).opened.length;
+    await T.page.evaluate(() => window.__qa('.quick [data-group=monitor]')[0].click());
+    await waitFor(async () => (await native()).opened.length === opened0 + 1, { label: 'the app, from ESO\'s page' });
+    { const u = new URL((await native()).opened[opened0].replace('esosave://monitor', 'https://x/monitor')); assert.deepEqual([u.pathname, u.searchParams.get('record')], ['/monitor', id]); }
+    await waitFor(async () => /Getting the monitor/.test((await monBtn()).join()), { label: 'the button says it is waiting' });
+    await seed([{ id: 'mon-7', type: 'Monitor Import', record: id, incident: inc, at: Date.now(), pages: [], monitor: dated(2026, 12, 21), board: 'ESO Save 4F2A' }]);
+    await waitFor(async () => (await onRun()).length === 4, { label: 'four sets of vitals on the run itself', timeout: 40000 });
+    assert.deepEqual(await onRun(), [['12/21/2026 09:05', '142', '88', '82'], ['12/21/2026 09:12', '138', '84', '78'], ['12/21/2026 09:21', null, '80', '74'], ['12/21/2026 09:28', '130', '78', '72']], 'each at the monitor\'s time, with what it measured');
+    assert.ok(!(await sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin'))), 'and no Quick PCR was opened for it');
+    await waitFor(async () => /4 sets of vitals put on the run \(ESO Save 4F2A\): 09:05, 09:12, 09:21, 09:28\. 6 lines with no blood pressure were left out/.test(await sh(() => document.getElementById('esosave-host').shadowRoot.textContent)), { label: 'said, on the page', timeout: 15000 });
+    assert.ok((await native()).consumed.includes('mon-7')); assert.ok(!(await T.storage()).pendingScan);
+    // again: the run has them, so nothing is added
+    await waitFor(async () => (await monBtn()).join() === '📡 Vitals from the monitor', { label: 'the button again', timeout: 15000 });
+    await T.page.evaluate(() => window.__qa('.quick [data-group=monitor]')[0].click());
+    await waitFor(async () => (await native()).opened.length === opened0 + 2, { label: 'the app again' });
+    await seed([{ id: 'mon-8', type: 'Monitor Import', record: id, incident: inc, at: Date.now(), pages: [], monitor: dated(2026, 12, 21), board: 'ESO Save 4F2A' }]);
+    await waitFor(async () => /Nothing new \(ESO Save 4F2A\): its 4 sets of vitals are on the run already\./.test(await sh(() => document.getElementById('esosave-host').shadowRoot.textContent)), { label: 'nothing new', timeout: 40000 });
+    assert.equal((await onRun()).length, 4, 'still four on the run');
   } finally {
     await T.control({ scanner: false, monitor: false }); await fetch(T.base + '/__native_reset', { method: 'POST' });
     const row = await agency(); if (row) { const F = { ...((row.settings || {}).features || {}) }; delete F.monitorImport; await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, features: F } }) }); }
+  }
+});
+
+test('the AI paperwork reader, by kind of paper: each kind can be taken off by itself under Management, for every tablet; and a monitor printout is not read at all once the call\'s vitals have come from the monitor itself', async () => {
+  await fetch(T.base + '/__native_reset', { method: 'POST' });
+  const OWNER_ID = 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0';
+  const agency = async () => (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__') || { name: '__agency__', settings: {} };
+  const setAgency = (settings) => fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings }) });
+  await ownerNamed();
+  { const row = await agency(), F = row.settings.features || {}, people = { ...(F.people || {}) }; people.monitorImport = { ...(people.monitorImport || {}), [OWNER_ID]: { on: true, name: 'GASTON, MICHAEL' } };
+    await setAgency({ ...row.settings, features: { ...F, people }, aiPapers: { facesheet: false } }); } // the facesheet has been taken off
+  await T.control({ userName: 'GASTON, MICHAEL', userId: OWNER_ID, aiCalls: [], pcsCalls: [], pcsRead: null, aiDown: false, aiRead: null, scanner: true, monitor: true, failAttachments: 0 });
+  const calls = () => fetch(T.base + '/__fn_ai').then(r => r.json()), reads = async (kind) => (await calls()).filter(c => c.phase === 'read' && c.kind === kind).length;
+  try {
+    const id = await freshRun();
+    await waitFor(() => shEval(() => (document.getElementById('esosave-host').shadowRoot.querySelector('.bar .who') || {}).textContent === 'GASTON, MICHAEL'), { label: 'owner on the card' });
+    await waitFor(async () => { const st = (await T.storage()).settings || {}; return st.aiPapers && st.aiPapers.facesheet === false && !!(await T.storage()).catalog; }, { label: 'what is read reached the tablet' });
+    const inc = (await T.record(id)).incidentNumber;
+    const sh = (fn, arg) => shEval(fn, arg);
+    const twClick = (sel) => sh((x) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + x); if (!el) throw new Error('no ' + x); el.click(); }, sel);
+    const docs = async () => ((await T.storage()).qpcrAtt || {})[id] || [];
+    const native = () => fetch(T.base + '/__native_dump').then(r => r.json());
+    const seed = (scans) => fetch(T.base + '/__native_seed', { method: 'POST', body: JSON.stringify({ scans }) });
+    const page = () => T.page.evaluate(() => { const c = document.createElement('canvas'); c.width = 850; c.height = 1100; const g = c.getContext('2d'); g.fillStyle = '#fafafa'; g.fillRect(0, 0, 850, 1100); g.fillStyle = '#222'; for (let i = 0; i < 14; i++) g.fillRect(120, 160 + i * 50, 520, 8); return c.toDataURL('image/jpeg', 0.8).split(',')[1]; });
+    const report = (type) => sh((t) => { const box = Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.tplwin [data-aidoc]')).find(b => b.querySelector('.qt').textContent.startsWith(t + ':')); return box ? box.textContent.replace(/\s+/g, ' ') : null; }, type);
+    await openRunCard(id); await runClick(id, 'quick');
+    await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' });
+    await twClick('.qhead [data-qact=att]');
+    await waitFor(() => twHas('[data-atttypes]'), { label: 'Attach' });
+    // ---- a facesheet, with the facesheet taken off: attached, and the AI is asked nothing
+    await twClick('[data-atttype="Facesheet"]');
+    await waitFor(async () => (await native()).opened.length === 1, { label: 'the scanner' });
+    await seed([{ id: 'p-1', type: 'Facesheet', record: id, incident: inc, at: Date.now(), pages: [await page()] }]);
+    await waitFor(async () => (await docs()).some(d => d.type === 'Facesheet'), { label: 'the facesheet, attached', timeout: 20000 });
+    await sleep(2500);
+    assert.equal(await reads('facesheet'), 0, 'not read'); assert.equal(await report('Facesheet'), null, 'and no report of a reading');
+    // ---- the vitals come from the monitor itself
+    await twClick('[data-qact=unatt]'); await waitFor(() => twHas('.qhead [data-qact=feed]'), { label: 'the form' });
+    await twClick('.qhead [data-qact=feed]'); await waitFor(() => twHas('[data-feedadd] [data-qact=monitor]'), { label: 'the vitals page, with the monitor button' });
+    await twClick('[data-qact=monitor]');
+    await waitFor(async () => (await native()).opened.length === 2, { label: 'the app' });
+    await seed([{ id: 'p-2', type: 'Monitor Import', record: id, incident: inc, at: Date.now(), pages: [], monitor: readFileSync(new URL('../board/tools/sample.bin', import.meta.url)).toString('base64'), board: 'ESO Save 4F2A' }]);
+    await waitFor(async () => !!(await T.storage())['mon:' + id] && (await twHas('[data-monsaid]')), { label: 'vitals from the monitor', timeout: 20000 });
+    // ---- then its printout is attached: the monitor printout is still switched on, but there is nothing to read it for
+    await twClick('.qhead [data-qact=att]');
+    await waitFor(() => twHas('[data-atttypes]'), { label: 'Attach' });
+    await twClick('[data-atttype="Monitor Printout"]');
+    await waitFor(() => twHas('[data-atttip] [data-att=tipok]'), { label: 'the tip' });
+    await twClick('[data-att=tipok]');
+    await waitFor(async () => (await native()).opened.length === 3, { label: 'the scanner, for the printout' });
+    await seed([{ id: 'p-3', type: 'Monitor Printout', record: id, incident: inc, at: Date.now(), pages: [await page(), await page()] }]);
+    await waitFor(async () => /Not read: this call's vitals already came from the monitor itself/.test((await report('Monitor Printout')) || ''), { label: 'said: not read', timeout: 20000 });
+    await sleep(1500);
+    assert.equal(await reads('strip'), 0, 'the AI was asked nothing for the printout');
+    assert.ok((await docs()).some(d => d.type === 'Monitor Printout' && d.n === 2), 'it is attached all the same');
+    assert.equal((await calls()).filter(c => c.phase === 'read').length, 0, 'nothing at all was read by the AI on this run');
+    await twClick('.tophead [data-qact=close]');
+    // ---- Management: the three kinds, as they stand; a tick changes it for every tablet
+    await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('.bar [data-act=open]').click());
+    await waitFor(() => T.page.evaluate(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.panel .tabs [data-act=management]')), { label: 'panel' });
+    await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('.panel .tabs [data-act=management]').click());
+    const ticks = () => T.page.evaluate(() => Array.from(document.getElementById('esosave-host').shadowRoot.querySelectorAll('.panel [data-aipapers] [data-aipaper]')).map(c => [c.dataset.aipaper, c.checked]));
+    await waitFor(async () => (await ticks()).length === 3, { label: 'the three kinds, under Management' });
+    assert.deepEqual(await ticks(), [['facesheet', false], ['pcs', true], ['strip', true]]);
+    await T.page.evaluate(() => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-aipaper="strip"]'); c.checked = false; c.dispatchEvent(new Event('change', { bubbles: true })); });
+    await waitFor(async () => { const a = (await agency()).settings.aiPapers || {}; return a.strip === false && a.facesheet === false; }, { label: 'the monitor printout taken off, in the agency\'s row' });
+    await T.page.evaluate(() => { const c = document.getElementById('esosave-host').shadowRoot.querySelector('.panel [data-aipaper="facesheet"]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); });
+    await waitFor(async () => { const a = (await agency()).settings.aiPapers || {}; return a.strip === false && a.facesheet === true; }, { label: 'the facesheet put back' });
+  } finally {
+    await T.control({ scanner: false, monitor: false }); await fetch(T.base + '/__native_reset', { method: 'POST' });
+    const row = await agency(); const { aiPapers, ...rest } = row.settings || {}; const F = { ...(rest.features || {}) }; if (F.people) { const P = { ...F.people }; delete P.monitorImport; F.people = P; } await setAgency({ ...rest, features: F });
   }
 });
 
