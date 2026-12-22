@@ -30,9 +30,12 @@
 #include "zmodem.h"
 #ifdef HAS_DISPLAY
 #include <TFT_eSPI.h>
+#include <driver/rtc_io.h>
+#include <esp_sleep.h>
+#include "battery.h"
 #endif
 
-#define FW_VERSION "0.3.0"
+#define FW_VERSION "0.3.1"
 #define PAIR_PIN "0000"           // for a sender that pairs the old way and asks for a passcode (the monitor may)
 #define UUID_SVC  "7e5a0001-0947-411f-9225-84a1af6b1f7c"
 #define UUID_INFO "7e5a0002-0947-411f-9225-84a1af6b1f7c"
@@ -160,23 +163,42 @@ static void sendNewestNow() {
 // ---- the screen (the T-Display only): what the board is doing, in words big enough to read in a truck, and its battery
 #ifdef HAS_DISPLAY
 static TFT_eSPI tft = TFT_eSPI();
-static char shown[5][48]; static uint32_t shownColor = 0xffffffff, lastDraw = 0, brightUntil = 0; static int shownBatt = -2;
+static char shown[5][48]; static uint32_t shownColor = 0xffffffff, lastDraw = 0, brightUntil = 0; static char shownBatt[12] = "";
 #define PIN_BATT 34
 #define PIN_BATT_ON 14
-#define PIN_BTN 35
-// the battery, in percent; -1 while it is on USB power (the reading is then the charger's, not the battery's)
-static int batteryPercent() {
-  uint32_t mv = 0; for (int i = 0; i < 8; i++) mv += analogReadMilliVolts(PIN_BATT); mv = mv / 8 * 2;   // the board halves it before the pin
-  if (mv > 4300) return -1;
-  int p = (int)((mv - 3300) * 100 / (4150 - 3300)); return p < 0 ? 0 : p > 100 ? 100 : p;
+#define PIN_BTN 35                // the button to the right of the USB socket
+#define PIN_BTN2 0                // the one to its left
+#define OFF_HOLD_MS 3000
+// the battery (battery.h has the reasoning): a reading every two seconds, 32 samples each; the board halves it before the pin
+static BattGauge batt;
+static void batteryRead(uint32_t now) {
+  static uint32_t last = 0; if (last && now - last < 2000) return; last = now ? now : 1;
+  uint32_t mv = 0; for (int i = 0; i < 32; i++) mv += analogReadMilliVolts(PIN_BATT);
+  batt.feed(mv / 32.0f * 2, now);
 }
 static void line(int i, int y, int font, uint32_t color, const char *text) {
   if (!strcmp(shown[i], text) && !(i == 1 && color != shownColor)) return;
   strncpy(shown[i], text, sizeof(shown[i]) - 1); shown[i][sizeof(shown[i]) - 1] = 0;
-  tft.setTextFont(font); tft.setTextColor(color, TFT_BLACK); tft.setTextDatum(TL_DATUM); tft.setTextPadding(i == 0 ? 170 : 240); tft.drawString(text, 4, y);
+  tft.setTextFont(font); tft.setTextColor(color, TFT_BLACK); tft.setTextDatum(TL_DATUM); tft.setTextPadding(i == 0 ? 164 : 240); tft.drawString(text, 4, y);
+}
+// Off (the owner, 2026-12-22: the board has no switch): either button held for three seconds puts the chip into its deep
+// sleep, with the screen, its light and the battery divider shut off and held off, which is as near off as this board
+// gets. The right-hand button wakes it (so does the reset button on the side): a wake is a fresh start. Not while a
+// transmission is coming in or going out.
+static void powerOff() {
+  tft.fillScreen(TFT_BLACK); tft.setTextFont(4); tft.setTextColor(TFT_WHITE, TFT_BLACK); tft.setTextDatum(MC_DATUM); tft.setTextPadding(0);
+  tft.drawString("OFF", 120, 50); tft.setTextFont(2); tft.drawString("press the right button to turn on", 120, 96);
+  while (digitalRead(PIN_BTN) == LOW || digitalRead(PIN_BTN2) == LOW) delay(20);   // let go first, or the button still down would wake it at once
+  delay(1200);
+  tft.writecommand(0x28); tft.writecommand(0x10);                                   // the screen: display off, sleep in
+  ledcWrite(0, 0); ledcDetachPin(TFT_BL); pinMode(TFT_BL, OUTPUT); digitalWrite(TFT_BL, LOW); digitalWrite(PIN_BATT_ON, LOW);
+  gpio_hold_en((gpio_num_t)TFT_BL); gpio_hold_en((gpio_num_t)PIN_BATT_ON); gpio_deep_sleep_hold_en();
+  esp_sleep_enable_ext0_wakeup((gpio_num_t)PIN_BTN, 0);
+  esp_deep_sleep_start();
 }
 static void screenBegin() {
-  pinMode(PIN_BATT_ON, OUTPUT); digitalWrite(PIN_BATT_ON, HIGH); pinMode(PIN_BTN, INPUT);
+  gpio_deep_sleep_hold_dis(); gpio_hold_dis((gpio_num_t)TFT_BL); gpio_hold_dis((gpio_num_t)PIN_BATT_ON);   // let go of what "off" held
+  pinMode(PIN_BATT_ON, OUTPUT); digitalWrite(PIN_BATT_ON, HIGH); pinMode(PIN_BTN, INPUT); pinMode(PIN_BTN2, INPUT_PULLUP);
   tft.init(); tft.setRotation(1); tft.fillScreen(TFT_BLACK);
   ledcSetup(0, 5000, 8); ledcAttachPin(TFT_BL, 0); ledcWrite(0, 255);
   memset(shown, 0, sizeof(shown));
@@ -197,19 +219,23 @@ static void screen(bool monitor) {
   if (heldLen) { if (heldAt) snprintf(c, sizeof(c), "Holds %s, %u min ago", heldWhen[0] ? heldWhen : "a record", (unsigned)((now - heldAt) / 60000)); else snprintf(c, sizeof(c), "Holds %s (earlier)", heldWhen[0] ? heldWhen : "a record"); }
   else snprintf(c, sizeof(c), "Holds the made-up test vitals");
   snprintf(d, sizeof(d), "Passcode %s    v%s", PAIR_PIN, FW_VERSION);
+  // a button held: off after three seconds, said while it is held
+  static uint32_t heldSince = 0; const bool down = digitalRead(PIN_BTN) == LOW || digitalRead(PIN_BTN2) == LOW, working = (zrx.busy() && zrx.inFile()) || sending;
+  if (!down || working) heldSince = 0; else if (!heldSince) heldSince = now;
+  if (heldSince && now - heldSince >= OFF_HOLD_MS) powerOff();
+  if (heldSince && now - heldSince > 600) snprintf(d, sizeof(d), "Keep holding to turn off...");
   // anything happening, or the button, brings the light up; a minute later it goes low to spare the battery
-  static char was[48] = ""; if (strcmp(was, a) || digitalRead(PIN_BTN) == LOW || monitor || sending) { strncpy(was, a, sizeof(was) - 1); brightUntil = now + 60000; }
+  static char was[48] = ""; if (strcmp(was, a) || down || monitor || sending) { strncpy(was, a, sizeof(was) - 1); brightUntil = now + 60000; }
   ledcWrite(0, now < brightUntil ? 255 : 40);
   line(0, 4, 2, TFT_WHITE, deviceName);
   line(1, 30, 4, color, a); shownColor = color;
   line(2, 62, 2, TFT_WHITE, b);
   line(3, 86, 2, TFT_LIGHTGREY, c);
   line(4, 112, 2, TFT_DARKGREY, d);
-  static uint32_t lastBatt = 0; static int p = -2;
-  if (p == -2 || now - lastBatt > 10000) { lastBatt = now; p = batteryPercent(); }
-  if (p != shownBatt) {
-    shownBatt = p; char t[12]; if (p < 0) snprintf(t, sizeof(t), "USB"); else snprintf(t, sizeof(t), "%d%%", p);
-    tft.setTextFont(2); tft.setTextColor(p >= 0 && p < 15 ? TFT_RED : p >= 0 && p < 30 ? TFT_YELLOW : TFT_GREEN, TFT_BLACK); tft.setTextDatum(TR_DATUM); tft.setTextPadding(60); tft.drawString(t, 236, 4);
+  batteryRead(now); char t[12]; batt.text(t, sizeof(t));
+  if (strcmp(t, shownBatt)) {
+    strcpy(shownBatt, t); const int lv = batt.level();
+    tft.setTextFont(2); tft.setTextColor(lv == 2 ? TFT_RED : lv == 1 ? TFT_YELLOW : TFT_GREEN, TFT_BLACK); tft.setTextDatum(TR_DATUM); tft.setTextPadding(64); tft.drawString(t, 236, 4);
   }
 }
 static void screenNow() { lastDraw = 0; screen(SerialBT.hasClient()); }

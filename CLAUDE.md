@@ -51,6 +51,18 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **Board program 0.3.1 (2026-12-22): off, and a steadier battery gauge.** The owner: the display board "is connecting
+  to monitor" on 0.3.0 (whether a transmission came through is not reported yet), there was no way to turn it off, and
+  the battery number jumped a few percent up and down and said 100% the moment it was plugged in. **Off:** either
+  button held three seconds (the bottom line says "Keep holding to turn off..."), not while receiving or sending; the
+  screen says OFF, then the chip goes into deep sleep with the screen, its light and the battery divider held off. The
+  right-hand button (GPIO 35) or the side reset button turns it on, as a fresh start. **Battery** (`src/battery.h`,
+  plain C++, checked on a computer with `tools/batt_host.cpp`: 14 checks pass): 32 samples every two seconds into a
+  half-minute average, a lithium cell's curve, shown in steps of 5, only walking down on the battery. The board has
+  no wire that says "charging", so plugged in is told from the voltage (a jump that stays, a climb over ten minutes,
+  or over 4.23 V): it then says "Charging", and "Full" after twenty minutes at the top; no percent while on the
+  charger, because the reading is the charger's. Files: `release/esosave-board-display-0.3.1.bin`,
+  `esosave-board-0.3.1.bin`. **Compiled and the gauge checked against made-up voltages only; not run on the board.**
 - **Board program 0.3.0 (2026-12-22): the display board.** The LILYGO T-Display V1.1 and its battery came (the battery
   he bought plugs in the right way round: the factory screen read 3.99 V from it). `platformio.ini` now has two
   builds of the one program: `board` (plain) and `tdisplay` (`-DHAS_DISPLAY`, TFT_eSPI set up by build flags:
