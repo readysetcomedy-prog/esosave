@@ -55,6 +55,21 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **The gateway turns itself off (board 0.4.2, ESO Save 0.20.28, 2026-12-23).** The owner: crews must see when it
+  needs charging, so it should be off unless in use ("save battery when they aren't using it but never hold them up by
+  turning off when they are"), and turning it on shows the battery. He had loaded 0.4.1 (how its ECG receive went is
+  not reported yet). Rules, in `screen()` of the display build: never while receiving or sending or a button is down;
+  never on the charger; five minutes with the monitor or tablet connected and nothing moving; fifteen seconds once the
+  tablet has taken the newest transmission; two minutes otherwise (just turned on, or received and waiting for the
+  tablet: my reading of "done", told to him). The last ten seconds count down on the bottom line and a button keeps
+  it on. Off is the same deep sleep as holding a button; the right button turns it on; what it holds is in the flash.
+  The first six seconds after turn-on show the battery large ("BATTERY 70%", or CHARGING / FULL). Known soft spot:
+  turned on above 4.14 V it cannot tell a full battery from the charger and takes it for the charger, so a freshly
+  charged gateway stays on until the voltage has come off the top. The plain board has no battery and never turns off.
+  Words for a crew when nothing comes back, since the likeliest reason is now that it is off: the app's not-found
+  sentence and hint, and a line in ESO Save's waiting box, say to press its button and look at its battery. The app
+  and extension wording needs an iPad build to reach the iPad; the gateway file does not.
+  Files: `release/esosave-board-display-0.4.2.bin`, `esosave-board-0.4.2.bin`. Compiled, not run on a board.
 - **Board 0.4.0 FAILED on the real monitor; 0.4.1 keeps the ECG another way (2026-12-22).** The owner, with 0.4.0
   set to keep whole reports: "10 minutes and only 3% of the data"; the board went on receiving and never gave up.
   Why is not known from here. The two things 0.4.0 did while the monitor was sending that 0.3.2 did not: it wrote the

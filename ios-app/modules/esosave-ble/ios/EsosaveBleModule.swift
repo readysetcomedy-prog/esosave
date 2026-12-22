@@ -87,7 +87,7 @@ final class BoardPuller: NSObject, CBCentralManagerDelegate, CBPeripheralDelegat
     central = CBCentralManager(delegate: self, queue: DispatchQueue.main)
     timer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
       guard let me = self else { return }
-      me.fail(me.found ? "The gateway was found but did not hand anything over. Try again." : "Can't find the gateway. Make sure it is turned on and charged, and within a few feet of the iPad.")
+      me.fail(me.found ? "The gateway was found but did not hand anything over. Try again." : "Can't find the gateway. It turns itself off to save its battery: press its button to turn it on, hold it within a few feet of the iPad, and try again. If its screen stays dark, charge it.")
     }
   }
 

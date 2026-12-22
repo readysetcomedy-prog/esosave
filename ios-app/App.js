@@ -178,7 +178,7 @@ export default function App() {
             <Corner>to go back to ESO</Corner>
             <Text style={styles.scanLead}>The vitals could not be got. {error}</Text>
             <Pressable style={styles.bigBtn} onPress={() => runMonitor(scan)}><Text style={styles.bigBtnText}>Try again</Text></Pressable>
-            <Text style={styles.scanHint}>Send the vitals from the monitor first (Transmit), with the gateway turned on and near the iPad. Or tap ◀ Safari in the top-left corner to go back to ESO.</Text>
+            <Text style={styles.scanHint}>The gateway turns itself off when it is not being used. Press its button to turn it on (its screen shows its battery), send the vitals from the monitor if you have not yet (Transmit), then Try again. Or tap ◀ Safari in the top-left corner to go back to ESO.</Text>
           </>
         )}
       </View>

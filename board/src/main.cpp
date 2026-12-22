@@ -36,7 +36,7 @@
 #include "battery.h"
 #endif
 
-#define FW_VERSION "0.4.1"
+#define FW_VERSION "0.4.2"
 #define PAIR_PIN "0000"           // for a sender that pairs the old way and asks for a passcode (the monitor may)
 #define UUID_SVC  "7e5a0001-0947-411f-9225-84a1af6b1f7c"
 #define UUID_INFO "7e5a0002-0947-411f-9225-84a1af6b1f7c"
@@ -287,9 +287,10 @@ static void line(int i, int y, int font, uint32_t color, const char *text) {
 // sleep, with the screen, its light and the battery divider shut off and held off, which is as near off as this board
 // gets. The right-hand button wakes it (so does the reset button on the side): a wake is a fresh start. Not while a
 // transmission is coming in or going out.
-static void powerOff() {
+static void powerOff(bool byItself = false) {
   tft.fillScreen(TFT_BLACK); tft.setTextFont(4); tft.setTextColor(TFT_WHITE, TFT_BLACK); tft.setTextDatum(MC_DATUM); tft.setTextPadding(0);
-  tft.drawString("OFF", 120, 50); tft.setTextFont(2); tft.drawString("press the right button to turn on", 120, 96);
+  tft.drawString("OFF", 120, 40); tft.setTextFont(2); tft.drawString("press the right button to turn on", 120, 80);
+  if (byItself) tft.drawString("(it turned off to save the battery)", 120, 104);
   while (digitalRead(PIN_BTN) == LOW || digitalRead(PIN_BTN2) == LOW) delay(20);   // let go first, or the button still down would wake it at once
   delay(1200);
   tft.writecommand(0x28); tft.writecommand(0x10);                                   // the screen: display off, sleep in
@@ -318,6 +319,11 @@ static void screen(bool monitor) {
   else if (lastFail && now - lastFail < 120000) { color = TFT_RED; snprintf(a, sizeof(a), "NOT RECEIVED"); snprintf(b, sizeof(b), "%.30s", lastSaid[0] ? lastSaid + (strncmp(lastSaid, "last receive failed: ", 21) ? 0 : 21) : "send it again"); }
   else if (heldAt && now - heldAt < 20000) { color = TFT_GREEN; snprintf(a, sizeof(a), "RECEIVED"); snprintf(b, sizeof(b), "ready for the tablet"); }
   else if (batt.millivolts() > 0 && batt.level() == 2) { color = TFT_RED; snprintf(a, sizeof(a), "LOW BATTERY"); snprintf(b, sizeof(b), "plug it in to charge"); }   // under 15 percent and not on the charger
+  else if (now < 6000 && batt.millivolts() > 0) {     // just turned on: how the battery stands, large, before anything else
+    char w[12]; batt.text(w, sizeof(w)); const int lv = batt.level();
+    color = lv == 2 ? TFT_RED : lv == 1 ? TFT_YELLOW : TFT_GREEN; snprintf(a, sizeof(a), batt.onCharge() ? "%s" : "BATTERY %s", w); for (char *q = a; *q; q++) *q = toupper(*q);
+    snprintf(b, sizeof(b), lv == 2 ? "charge it soon" : "ready for the monitor");
+  }
   else { color = TFT_GREEN; snprintf(a, sizeof(a), "READY"); snprintf(b, sizeof(b), monitor ? "the monitor is connected" : connected ? "the tablet is connected" : "waiting"); }
   if (heldLen) { if (heldAt) snprintf(c, sizeof(c), "Holds %s, %u min ago", heldWhen[0] ? heldWhen : "a record", (unsigned)((now - heldAt) / 60000)); else snprintf(c, sizeof(c), "Holds %s (earlier)", heldWhen[0] ? heldWhen : "a record"); }
   else snprintf(c, sizeof(c), "Holds the made-up test vitals");
@@ -330,6 +336,22 @@ static void screen(bool monitor) {
   if (!down || working) heldSince = 0; else if (!heldSince) heldSince = now;
   if (heldSince && now - heldSince >= OFF_HOLD_MS) powerOff();
   if (heldSince && now - heldSince > 600) snprintf(d, sizeof(d), "Keep holding to turn off...");
+  // It turns itself off when it is not being used (the owner, 2026-12-23: "save battery when they aren't using it but never
+  // hold them up by turning off when they are"; and a crew that has to turn it on sees its battery every time). Off is the
+  // deep sleep above: what it holds is in the flash and is still there when it is turned on again.
+  //   - working (receiving, sending) or a button down: never
+  //   - on the charger: never, so one left plugged in is always ready
+  //   - the monitor or the tablet connected but nothing moving: five minutes
+  //   - the tablet has taken the newest transmission: fifteen seconds (the job is done)
+  //   - anything else (just turned on, or received and waiting for the tablet): two minutes
+  static uint32_t lastUse = 0, sawRing = 0; static bool sawLinked = false;
+  const bool linked = monitor || connected, onCharger = batt.onCharge() || batt.millivolts() > 4300 || batt.millivolts() == 0;
+  if (!lastUse || working || down || zrx.busy() || sendWanted || sendAllWanted || ringIn != sawRing || linked != sawLinked || onCharger) lastUse = now ? now : 1;
+  sawRing = ringIn; sawLinked = linked;
+  const bool taken = sentAt && sentAt >= heldAt;
+  const uint32_t limit = linked ? 300000 : taken ? 15000 : 120000, idle = now - lastUse;
+  if (idle >= limit) powerOff(true);
+  if (limit - idle <= 10000 && !(heldSince && now - heldSince > 600)) snprintf(d, sizeof(d), "Off in %u s. A button keeps it on.", (unsigned)((limit - idle + 999) / 1000));
   // anything happening, or the button, brings the light up; a minute later it goes low to spare the battery
   static char was[48] = ""; if (strcmp(was, a) || down || monitor || sending) { strncpy(was, a, sizeof(was) - 1); brightUntil = now + 60000; }
   ledcWrite(0, now < brightUntil ? 255 : 40);
