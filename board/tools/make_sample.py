@@ -55,3 +55,56 @@ open(os.path.join(here, '..', 'src', 'sample_file.h'), 'w').write(
     '#pragma once\n#include <Arduino.h>\nstatic const uint8_t SAMPLE_FILE[] PROGMEM = {\n' + '\n'.join(rows) + '\n};\n'
     'static const size_t SAMPLE_FILE_LEN = sizeof(SAMPLE_FILE);\n')
 print(len(blob), 'bytes,', len(records), 'records')
+
+# ---- the same call as a FULL report: the block above, then blocks of ECG (the layout is in extension/lifepak.js).
+# Lead II at 125 a second from 09:04:30 to 09:13:00, so the pressures at 09:05:30 and 09:12:15 have a strip and the
+# two later ones do not. The trace is drawn from a formula: no heart, no patient. At 09:05:10 it takes one big step up
+# and one down, as a bumped lead does, so the monitor's long code is in it in both its forms.
+import math
+CODES = [(9, 1, 0, 0), (4, 4, 0, 8), (4, 4, 1, 9), (4, 4, -1, 10), (4, 4, 2, 11), (5, 5, -2, 0x18), (5, 5, 3, 0x19), (5, 5, -3, 0x1a), (5, 5, 4, 0x1b),
+         (6, 6, -4, 0x38), (6, 6, 5, 0x39), (6, 6, -5, 0x3a), (6, 6, 6, 0x3b), (7, 7, -6, 0x78), (7, 7, 7, 0x79), (7, 7, -7, 0x7a), (7, 7, 8, 0x7b),
+         (8, 8, -8, 0xf8), (8, 8, 9, 0xf9), (8, 8, -9, 0xfa), (8, 8, 10, 0xfb), (8, 8, -10, 0xfc), (8, 8, 11, 0xfd), (8, 8, -11, 0xfe), (24, 8, 0, 0xff)]
+SHORT = {v: (bits, code) for bits, pre, v, code in CODES[1:-1]}
+sec2 = section(2, b''.join(struct.pack('<BBBhI', bits, pre, 1, v, code) for bits, pre, v, code in CODES) + b'\0' * 5)
+def pack(samples):
+    bits = []
+    def put(value, n): bits.extend((value >> (n - 1 - i)) & 1 for i in range(n))
+    level = None
+    for x in samples:
+        step = x if level is None else x - level
+        if step in SHORT: put(SHORT[step][1], SHORT[step][0])
+        elif -128 <= step <= 127: put(0, 1); put(step & 0xff, 8)
+        elif 0 <= x <= 1023: put(0xff, 8); put(0b100, 3); put(x, 10)             # the long code: the sample itself
+        elif -256 <= x < 0: put(0xff, 8); put(0b10100, 5); put(x + 256, 8)
+        else: raise ValueError('a sample the long code as understood cannot carry: %d' % x)
+        level = x
+    while len(bits) % 8: bits.append(1)
+    return bytes(sum(b << (7 - i) for i, b in enumerate(bits[k:k + 8])) for k in range(0, len(bits), 8))
+def trace(first, n):
+    out, seed = [], 12345
+    for i in range(first, first + n):
+        t = i / 125.0; beat = (t * 78 / 60.0) % 1.0; seed = (seed * 1103515245 + 12345 + i) & 0x7fffffff
+        g = lambda mid, wide, tall: tall * math.exp(-((beat - mid) / wide) ** 2)
+        x = g(0.18, 0.030, 24) + g(0.285, 0.008, -30) + g(0.30, 0.010, 230) + g(0.318, 0.009, -55) + g(0.52, 0.055, 60) + (seed >> 16) % 5 - 2
+        if 310.0 <= t < 310.4: x += 560                                         # 09:05:10: a bumped lead, up...
+        elif 310.4 <= t < 310.8: x -= 190                                       # ...and down
+        out.append(int(round(x)))
+    return out
+def block(secs):
+    tl = 14 + 10 * (len(ids) + 1) + 2; at_ = 8 + tl; ent = struct.pack('<HII', 0, tl, 7); bodies = b''
+    for i in ids:
+        if i in secs: ent += struct.pack('<HII', i, len(secs[i]), at_ + len(bodies) - 1); bodies += secs[i]
+        else: ent += struct.pack('<HII', i, 0, 0)
+    b = struct.pack('<HI', 0, tl) + b'\x01' + b'\0' * 7 + ent + b'\0\0' + bodies
+    return struct.pack('<HIH', 0xbc02, 8 + len(b), 0) + b
+full, sample0, last = blob, (4 * 60 + 30) * 125, 13 * 60 * 125
+for start in range(sample0, last, 15 * 625):
+    pieces, index916 = b'', b''
+    count = min(15, (last - start) // 625)
+    for k in range(count):
+        first = start + k * 625; data = pack(trace(first, 625))
+        pieces += b'\x10\x13' + struct.pack('<IHH', 125000, 100, 30) + b'\x01\x02\x01' + struct.pack('<I', len(data)) + data
+        index916 += struct.pack('<II', first, first + 624) + b'\x02\x01' + bytes([k + 1])
+    full += block({2: sec2, 916: section(916, bytes([count]) + b'\x02\x01' + index916), 922: section(922, pieces)})
+open(os.path.join(here, 'sample_full.bin'), 'wb').write(full)
+print(len(full), 'bytes in the full report')

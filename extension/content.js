@@ -124,7 +124,7 @@
   const can = (perm) => isAdmin() || !!(myManager() && myManager().perms && myManager().perms[perm]);
   // New features are off for the crews until the owner turns each on under Management (`features` in the agency row);
   // off, a feature is there only for the owner and for a manager given "Try new features", so it can be tried before it is released
-  const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs'], ['ai', 'AI check and narrative', 'Check PCR before Narrative and Generate narrative (D-CHART-MS), in the Quick PCR and in ESO\'s own narrative box; the check list goes to the billers'], ['cadTimes', 'Call times from the call log', 'the times of the call (dispatched, which is also ESO\'s PSAP call and call received; en route, on scene, left scene, at destination, call closed), its scene and its destination go onto the open run from the call log by themselves, with no CAD pull, when the call log\'s run number is the run\'s incident number; a time changed in ESO by hand is left alone'], ['aiPaper', 'AI paperwork', 'in the Quick PCR: a facesheet, PCS or monitor printout is read as soon as it is attached and put on the form, with the tip that explains it (each paper read costs money; with this off, papers are only read when a narrative is being made)'], ['monitorImport', 'Vitals from the monitor', 'a button on the Quick PCR\'s vitals page that takes the vitals from the monitor through the ESO Save board (an iPad with the ESO Save app; nothing shows anywhere else)']];
+  const FEATURES = [['quickPcr', 'Quick PCR', 'the interview form on the open run'], ['runTemplates', 'Make a Template', 'a template made from a run, on each run under Current Runs'], ['ai', 'AI check and narrative', 'Check PCR before Narrative and Generate narrative (D-CHART-MS), in the Quick PCR and in ESO\'s own narrative box; the check list goes to the billers'], ['cadTimes', 'Call times from the call log', 'the times of the call (dispatched, which is also ESO\'s PSAP call and call received; en route, on scene, left scene, at destination, call closed), its scene and its destination go onto the open run from the call log by themselves, with no CAD pull, when the call log\'s run number is the run\'s incident number; a time changed in ESO by hand is left alone'], ['aiPaper', 'AI paperwork', 'in the Quick PCR: a facesheet, PCS or monitor printout is read as soon as it is attached and put on the form, with the tip that explains it (each paper read costs money; with this off, papers are only read when a narrative is being made)'], ['monitorImport', 'Vitals from the monitor', 'a button on the Quick PCR\'s vitals page that takes the vitals from the monitor through the ESO Save board (an iPad with the ESO Save app; nothing shows anywhere else)'], ['monitorEcg', 'ECG strips from the monitor', 'with Vitals from the monitor: the monitor\'s whole report is taken, not only its vitals, and ten seconds of its ECG at each blood pressure are drawn on one picture and attached to the run. The monitor then takes about three minutes to send, where vitals alone take seconds. Off, only the vitals are taken, as before']];
   // Who has a feature (the owner, 2026-12-11, after the website's own access list): it is off for everyone or on for everyone,
   // and a person named in its list is the exception (`features.people[<feature>][<person id>] = { on, name }`): on for them
   // while it is off for everyone, off for them while it is on. THE OWNER HAS NOTHING BY BEING THE OWNER: off for everyone is
@@ -4104,12 +4104,14 @@
   // Bluetooth; the board hands it to the ESO Save app over new Bluetooth (Safari itself has none); the app leaves it in the
   // shared container the way it leaves a scan, and it is taken here when Safari is back. The same hop as the scanner.
   const monitorOn = () => nativeMonitor && featureOn('monitorImport');
+  const monitorEcgOn = () => monitorOn() && featureOn('monitorEcg');   // the whole report, for its ECG (the owner, 2026-12-22); off, vitals only
+  const monitorUrl = (recordId, incident) => `esosave://monitor?record=${encodeURIComponent(recordId)}&incident=${encodeURIComponent(incident || '')}${monitorEcgOn() ? '&ecg=1' : ''}&back=${encodeURIComponent(location.href)}`;
   async function monitorStart() {
     const qk = ed.quick, run = currentRun();
     pendingScan = { recordId: qk.recordId, type: 'Monitor Import', monitor: true, at: Date.now(), quick: true };
     await sset({ pendingScan });
     qk.monitorSaid = null; renderEditor();
-    const url = `esosave://monitor?record=${encodeURIComponent(qk.recordId)}&incident=${encodeURIComponent((run && run.incidentNumber) || qk.incident || '')}&back=${encodeURIComponent(location.href)}`;
+    const url = monitorUrl(qk.recordId, (run && run.incidentNumber) || qk.incident);
     if (ON_ESO) location.href = url; else nativeCall({ type: 'open', url });
     scanWatch();
   }
@@ -4142,10 +4144,63 @@
       else if (row.pulse != null) { if (set('pulse.pulseRate', row.pulse, 'the pulse')) { pick('pulse.pulseRateMethodID', /^electronic monitor\s*-\s*pulse ox/i); said.unshift(`Pulse ${row.pulse}`); } }
       if (row.spo2 != null && set('etCO2SPO2CO.spO2', row.spo2, 'the SpO₂')) said.push(`SpO₂ ${row.spo2}`);
       if (!Object.keys(f).length) continue;
-      lines.push({ hm, at: at || Date.now(), fields: f, t: `${hm} · ${said.join(', ')}` });
+      lines.push({ hm, at: at || Date.now(), fields: f, t: `${hm} · ${said.join(', ')}`, tick: row.tick, hms: row.time.slice(11), said: said.join(', ') });
     }
     return { root, lines, left, lost: [...lost] };
   }
+  // ---- the ECG (the owner, 2026-12-22: "the ecg can be attached"; vitals only stays the choice that is on until he turns
+  // this on). The whole report carries lead II for the whole call; ten seconds of it around each line that was entered are
+  // drawn the way the monitor prints (25 mm a second on millimetre paper), a picture of up to five strips a page, and the
+  // picture goes with the run's attachments. ESO has no way to hang a picture on one set of vitals, and its own "Cardiac
+  // Monitor Files" list is ESO's to fill: this is an ordinary attachment. THE HEIGHT IS NOT CONFIRMED: by eye against one
+  // printed strip a count is 5 microvolts, so the foot says "about 10 mm/mV" until a printed strip settles it.
+  const ECG_TYPE = 'ECG from the monitor', ECG_UV = 5;
+  function monitorStrips(bytes, lines) {
+    const L = typeof ESOSAVE_LIFEPAK !== 'undefined' ? ESOSAVE_LIFEPAK : null, w = L && L.waves ? L.waves(bytes) : [];
+    if (!w.some(x => x.kind === 'ecg')) return { strips: [], none: lines.map(l => l.hm), whole: false };
+    const strips = [], none = [];
+    for (const l of lines) {
+      const t = l.tick / 500, e = l.tick ? L.ecgBetween(w, t - 5, t + 5) : null;
+      if (!e || e.samples.filter(x => x !== null).length < e.rate * 3) { none.push(l.hm); continue; }
+      strips.push({ label: `${l.hms}   ${l.said}${e.lead ? `   Lead ${e.lead}` : ''}${e.rough ? '   (movement)' : ''}`, rate: e.rate, samples: e.samples });
+    }
+    return { strips, none, whole: true };
+  }
+  function ecgPages(strips, about) {
+    const mm = 6, secs = 10, per = 5, pages = [], W = Math.round(secs * 25 * mm) + 10 * mm, rowH = 40 * mm, head = 9 * mm;
+    for (let from = 0; from < strips.length; from += per) {
+      const rows = strips.slice(from, from + per), cv = document.createElement('canvas'); cv.width = W; cv.height = 12 * mm + rows.length * (rowH + head) + 7 * mm;
+      const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+      g.fillStyle = '#111'; g.textBaseline = 'alphabetic'; g.font = `700 ${Math.round(mm * 4)}px system-ui, -apple-system, sans-serif`; g.fillText(`ECG from the monitor${about ? '  ·  ' + about : ''}${strips.length > per ? `  ·  page ${from / per + 1} of ${Math.ceil(strips.length / per)}` : ''}`, 5 * mm, 7.5 * mm);
+      rows.forEach((st, k) => {
+        const x0 = 5 * mm, y0 = 12 * mm + k * (rowH + head) + head;
+        for (let i = 0; i <= secs * 25; i++) { g.strokeStyle = i % 5 ? '#f6cfd0' : '#e58f92'; g.lineWidth = i % 25 ? 1 : 1.6; g.beginPath(); g.moveTo(x0 + i * mm + .5, y0); g.lineTo(x0 + i * mm + .5, y0 + rowH); g.stroke(); }
+        for (let i = 0; i <= 40; i++) { g.strokeStyle = i % 5 ? '#f6cfd0' : '#e58f92'; g.lineWidth = 1; g.beginPath(); g.moveTo(x0, y0 + i * mm + .5); g.lineTo(x0 + secs * 25 * mm, y0 + i * mm + .5); g.stroke(); }
+        g.fillStyle = '#111'; g.font = `600 ${Math.round(mm * 3.2)}px system-ui, -apple-system, sans-serif`; g.fillText(st.label, x0, y0 - 2 * mm);
+        // the trace's middle on the paper's middle line; what would leave the paper is cut at its edge
+        const have = st.samples.filter(v => v !== null).sort((a, b) => a - b), mid = have.length ? have[have.length >> 1] : 0, perCount = ECG_UV / 1000 * 10 * mm;
+        g.save(); g.beginPath(); g.rect(x0, y0, secs * 25 * mm, rowH); g.clip();
+        g.strokeStyle = '#000'; g.lineWidth = 1.5; g.lineJoin = 'round'; g.beginPath(); let pen = false;
+        st.samples.forEach((v, i) => { if (v === null) { pen = false; return; } const x = x0 + i / st.rate * 25 * mm, y = y0 + rowH / 2 - (v - mid) * perCount; if (pen) g.lineTo(x, y); else g.moveTo(x, y); pen = true; });
+        g.stroke(); g.restore();
+      });
+      g.fillStyle = '#555'; g.font = `${Math.round(mm * 2.6)}px system-ui, -apple-system, sans-serif`; g.fillText('25 mm/s  ·  about 10 mm/mV  ·  1-30 Hz  ·  drawn by ESO Save from the monitor\'s own record', 5 * mm, cv.height - 2 * mm);
+      pages.push(cv.toDataURL('image/jpeg', 0.9));
+    }
+    return pages;
+  }
+  // the strips go with the run's papers: one of this kind for a run, the newest in the place of the one before
+  async function monitorEcgAttach(recordId, bytes, lines, about) {
+    if (!monitorEcgOn() || !lines.length) return null;
+    let r; try { r = monitorStrips(bytes, lines); } catch (e) { return { error: e.message }; }
+    if (!r.strips.length) return { n: 0, none: r.none, whole: r.whole };
+    try { const doc = await attPut(ECG_TYPE, null, true, ecgPages(r.strips, about), { from: 'monitor' }, recordId); return { n: r.strips.length, none: r.none, whole: true, doc }; }
+    catch (e) { return { error: e.message }; }
+  }
+  const monitorEcgSay = (e) => !e ? '' : e.error ? `The ECG could not be drawn (${e.error}).` : !e.whole ? 'No ECG came with it: the monitor sent its vitals only, or the gateway was not yet set to keep the whole report. Send the whole report from the monitor again for the ECG.' : !e.n ? 'The report has no ECG at those times (the leads were not on).' : `ECG: ${e.n} strip${e.n === 1 ? '' : 's'} drawn and put with the attachments${e.none.length ? `; none at ${e.none.join(', ')} (the leads were not on)` : ''}.`;
+  // the gateway says how its battery is each time it hands something over: at a fifth or less the crew is told to charge it
+  const boardLow = (sc) => { const m = /battery=(\d+)%/.exec(String((sc && sc.info) || '')); return m && +m[1] <= 20 ? +m[1] : null; };
+  const boardLowSay = (n) => n === null || n === undefined ? '' : `The gateway's battery is at ${n}%: charge it.`;
   // this call's vitals came from the monitor itself: kept with the run, so a monitor printout attached later is not read by
   // the AI for them (the owner, 2026-12-21: "a waste of tokens when they already have it")
   const monitorKey = (rid) => 'mon:' + rid;
@@ -4162,13 +4217,16 @@
       Object.assign(it.fields, l.fields); if (!same) ed.items.push(it);
       put.push({ t: l.t, same: !!same });
     }
-    return { put, left: r.left, lost: r.lost };
+    return { put, left: r.left, lost: r.lost, lines: r.lines };
   }
   async function monitorTake(sc) {
-    const qk = ed.quick; let res;
-    try { res = monitorPut(monitorBytes(sc)); }
+    const qk = ed.quick; let res, bytes = null;
+    try { bytes = monitorBytes(sc); res = monitorPut(bytes); }
     catch (e) { res = { error: `What the board handed over could not be read (${e.message}).` }; }
-    qk.monitorSaid = { ...res, board: String(sc.board || ''), at: Date.now() };
+    const ecg = res.lines && res.lines.length ? await monitorEcgAttach(qk.recordId, bytes, res.lines, (currentRun() && currentRun().incidentNumber) || qk.incident || '') : null;
+    delete res.lines;
+    qk.monitorSaid = { ...res, board: String(sc.board || ''), at: Date.now(), ecg: monitorEcgSay(ecg), low: boardLow(sc) };
+    if (ecg && ecg.doc) quickAttAuto(qk.recordId);
     if (res.put && res.put.length) await sset({ [monitorKey(qk.recordId)]: { at: Date.now(), board: String(sc.board || '') } });
     qk.view = 'feed'; qk.attView = false; qk.modal = null;
     renderEditor();
@@ -4198,14 +4256,15 @@
     const run = currentRun(); if (!run || run.locked || !monitorOn() || pendingScan) return;
     pendingScan = { recordId: run.recordId, type: 'Monitor Import', monitor: true, eso: true, at: Date.now() };
     await sset({ pendingScan });
-    const url = `esosave://monitor?record=${encodeURIComponent(run.recordId)}&incident=${encodeURIComponent(run.incidentNumber || '')}&back=${encodeURIComponent(location.href)}`;
+    const url = monitorUrl(run.recordId, run.incidentNumber);
     if (ON_ESO) location.href = url; else nativeCall({ type: 'open', url });
     scanWatch();
   }
   async function monitorToRun(sc, recordId) {
     const board = String(sc.board || ''), from = board ? ` (${board})` : '';
-    let res; try { res = monitorLines(monitorBytes(sc)); } catch (e) { res = { error: `What the board handed over could not be read (${e.message}).` }; }
-    if (res.error) { alert(`ESO Save: nothing was put in from the monitor. ${res.error}`); return; }
+    let res, bytes = null; try { bytes = monitorBytes(sc); res = monitorLines(bytes); } catch (e) { res = { error: `What the board handed over could not be read (${e.message}).` }; }
+    const low = boardLowSay(boardLow(sc));
+    if (res.error) { alert(`ESO Save: nothing was put in from the monitor. ${res.error}${low ? ' ' + low : ''}`); return; }
     const leftSay = res.left.length ? ` ${res.left.length} line${res.left.length === 1 ? '' : 's'} with no blood pressure ${res.left.length === 1 ? 'was' : 'were'} left out: only a line with a blood pressure is entered.` : '';
     if (!res.lines.length) { alert(`ESO Save: the monitor${from} sent no line with a blood pressure, so nothing was put in.`); return; }
     showVeilMessage('Vitals from the monitor…', 'Looking at what the run has already.');
@@ -4216,9 +4275,13 @@
     catch (e) { hideVeil(); alert(`ESO Save: the run's vitals could not be gone through (${e.message}), so nothing was put in from the monitor. Tell Michael.`); return; }
     const fresh = res.lines.filter(l => !have.has(l.hm)), same = res.lines.length - fresh.length;
     await sset({ [monitorKey(recordId)]: { at: Date.now(), board } });
-    if (!fresh.length) { hideVeil(); notice('Vitals from the monitor', `Nothing new${from}: its ${same === 1 ? 'set of vitals is' : `${same} sets of vitals are`} on the run already.`, 7000); return; }
+    // the ECG: drawn for every line with a pressure, sent now as an attachment (a second go puts the new picture in the old one's place)
+    const run0 = currentRun(), ecg = await monitorEcgAttach(recordId, bytes, res.lines, (run0 && run0.incidentNumber) || ''), ecgSay = monitorEcgSay(ecg);
+    if (ecg && ecg.doc) quickAttSend(recordId, true).then(() => quickAttOff(recordId)).catch(() => { /* it stays with the run's papers and goes with the next send */ });
+    const tail = `${ecgSay ? ' ' + ecgSay : ''}${low ? ' ' + low : ''}`;
+    if (!fresh.length) { hideVeil(); notice('Vitals from the monitor', `Nothing new${from}: its ${same === 1 ? 'set of vitals is' : `${same} sets of vitals are`} on the run already.${tail}`, 7000 + (tail ? 5000 : 0)); return; }
     const items = fresh.map(l => ({ root: res.root, kind: 'vital', r: rootRef(res.root), t: rootType('vital'), fields: l.fields, findings: [], at: l.at, key: newKey() }));
-    tplFilling = { name: 'the monitor', at: Date.now(), monitor: `${fresh.length} set${fresh.length === 1 ? '' : 's'} of vitals put on the run${from}: ${fresh.map(l => l.hm).join(', ')}.${same ? ` ${same} ${same === 1 ? 'was' : 'were'} there already.` : ''}${leftSay}${res.lost.length ? ` Not entered, because this ESO has no place for it: ${res.lost.join(', ')}.` : ''}` };
+    tplFilling = { name: 'the monitor', at: Date.now(), monitor: `${fresh.length} set${fresh.length === 1 ? '' : 's'} of vitals put on the run${from}: ${fresh.map(l => l.hm).join(', ')}.${same ? ` ${same} ${same === 1 ? 'was' : 'were'} there already.` : ''}${leftSay}${res.lost.length ? ` Not entered, because this ESO has no place for it: ${res.lost.join(', ')}.` : ''}${tail}` };
     showProgress('Putting the monitor\'s vitals on the run…', 'Starting', 0);
     toPage('action', { name: 'fillTemplate', recordId, body: { fields: {}, items }, tplName: 'Vitals from the monitor', tplId: null, items: true });
   }
@@ -4226,13 +4289,14 @@
     const qk = ed.quick, m = qk.monitorSaid, wait = pendingScan && pendingScan.monitor && pendingScan.recordId === qk.recordId;
     if (wait) return `<div data-monwait style="margin:10px 0;background:#eff6ff;border:2px solid #1d4ed8;border-radius:10px;padding:12px 14px;font-size:16px;color:#1e3a8a;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:240px"><b>Getting the vitals from the monitor in the ESO Save app.</b> When you are back here they are put in.</span><button type="button" class="tb sec" data-qact="moncancel">Cancel</button></div>`;
     if (!m) return '';
-    if (m.error) return `<div data-monsaid data-monerr style="margin:10px 0;background:#fef2f2;border:2px solid #dc2626;border-radius:10px;padding:12px 14px;font-size:16px;color:#7f1d1d"><b>Nothing was put in from the monitor.</b> ${esc(m.error)}</div>`;
+    if (m.error) return `<div data-monsaid data-monerr style="margin:10px 0;background:#fef2f2;border:2px solid #dc2626;border-radius:10px;padding:12px 14px;font-size:16px;color:#7f1d1d"><b>Nothing was put in from the monitor.</b> ${esc(m.error)}${m.low !== null && m.low !== undefined ? `<div data-monlow style="margin-top:8px;font-weight:700">🔋 ${esc(boardLowSay(m.low))}</div>` : ''}</div>`;
     const n = m.put.length, fresh = m.put.filter(x => !x.same).length, k = m.left.length, where = m.board ? ` (${esc(m.board)})` : '';
     return `<div data-monsaid style="margin:10px 0;background:${n ? '#f0fdf4' : '#fffbeb'};border:2px solid ${n ? '#16a34a' : '#d97706'};border-radius:10px;padding:12px 14px;font-size:16px">
       <b>${!n ? 'The monitor sent no line with a blood pressure, so nothing was put in.' : fresh === n ? `From the monitor${where}: ${n} set${n === 1 ? '' : 's'} of vitals put in.` : !fresh ? `From the monitor${where}: nothing new. Its ${n === 1 ? 'set of vitals was' : `${n} sets of vitals were`} on the form already.` : `From the monitor${where}: ${fresh} new set${fresh === 1 ? '' : 's'} of vitals put in; ${n - fresh} ${n - fresh === 1 ? 'was' : 'were'} on the form already.`}</b>
       ${n ? `<div style="margin-top:6px">${m.put.map(x => `<div>${esc(x.t)}${x.same ? ' <span class="muted">(already on the form for that time)</span>' : ''}</div>`).join('')}</div>` : ''}
       ${k ? `<div class="muted" style="margin-top:6px">${k} line${k === 1 ? '' : 's'} with no blood pressure ${k === 1 ? 'was' : 'were'} left out (${esc(m.left.join(', '))}): only a line with a blood pressure is entered.</div>` : ''}
-      ${m.lost.length ? `<div class="muted" style="margin-top:6px">Not entered, because this ESO has no place for it in the form: ${esc(m.lost.join(', '))}.</div>` : ''}</div>`;
+      ${m.lost.length ? `<div class="muted" style="margin-top:6px">Not entered, because this ESO has no place for it in the form: ${esc(m.lost.join(', '))}.</div>` : ''}
+      ${m.ecg ? `<div data-monecg style="margin-top:6px">${esc(m.ecg)}</div>` : ''}${m.low !== null && m.low !== undefined ? `<div data-monlow style="margin-top:8px;font-weight:700;color:#b45309">🔋 ${esc(boardLowSay(m.low))}</div>` : ''}</div>`;
   }
   function scanWatch() { if (scanPoll) return; scanPoll = setInterval(scanPollNow, 1500); scanPollNow(); }
   function scanDrop() { pendingScan = null; sset({ pendingScan: null }); if (scanPoll) { clearInterval(scanPoll); scanPoll = null; } if (ed && ed.quick && tplWin) renderEditor(); }
@@ -8468,7 +8532,7 @@
   async function aiPapersQuiet(src) {
     const ai = src.ai; ai.docs = ai.docs || [];
     for (const d of (attIndex[src.recordId] || [])) {
-      if (d.pdf || ai.docs.some(x => x.id === d.id)) continue;
+      if (d.pdf || d.from === 'monitor' || ai.docs.some(x => x.id === d.id)) continue;   // our own drawing of the monitor's ECG is not a paper to read
       const key = attKey(src.recordId, d.id), pages = ((await sget(key))[key] || []).slice(0, 8); if (!pages.length) continue;
       const kind = AI_DOC_KIND[d.type] || 'notes', rep = { id: d.id, type: d.type, quiet: true, busy: false, put: [], not: [], wrong: [], says: '' };
       if (kind === 'strip' && await monitorGot(src.recordId)) continue; // the vitals came from the monitor itself and are on the run: the printout has nothing to add

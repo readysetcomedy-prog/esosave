@@ -3,12 +3,17 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import assert from 'node:assert/strict';
-import { decodeVitals } from './lifepak.mjs';
+import { decodeVitals, waves, ecgBetween } from './lifepak.mjs';
 import { collector, crc32, pull, UUIDS } from './link.mjs';
 const file = process.argv[2], r = decodeVitals(readFileSync(file || join(dirname(fileURLToPath(import.meta.url)), 'sample.bin')));
 const line = (x) => `${x.time.slice(11)}  ${x.kind.padEnd(14)} HR ${String(x.hr ?? '---').padStart(3)}  SpO2 ${String(x.spo2 ?? '---').padStart(3)}/${String(x.pulse ?? '---').padStart(3)}  ${x.bp ? `NIBP ${x.bp.sys ?? '--'}/${x.bp.dia ?? '--'} (${x.bp.mean ?? '--'}) ${x.bp.pulse ?? '--'}` : ''}`;
 if (!r.ok) { console.log('could not be read:', r.error); process.exit(1); }
 console.log(`power on ${r.start}, off ${r.stop}, ${r.rows.length} lines`); for (const x of r.rows) console.log(line(x));
+if (file) { // a whole report: what waveform is in it
+  const w = waves(readFileSync(file)), ecg = w.filter(x => x.kind === 'ecg'), rate = ecg.length ? Math.min(...ecg.map(x => x.rate)) : 0, run = ecg.filter(x => x.rate === rate);
+  if (!w.length) console.log('no waveform in it (a vitals-only report)');
+  else { const got = run.map(x => x.read()); console.log(`ECG: ${run.length} pieces at ${rate} a second, lead ${run[0] ? run[0].lead || '?' : '?'}, from ${Math.round(run[0].from)} to ${Math.round(run[run.length - 1].to)} seconds after power-on; ${got.filter(x => x.rough).length} marked rough`); }
+}
 if (!file) {
   assert.equal(r.start, '2026-12-21T09:00:00'); assert.equal(r.stop, '2026-12-21T09:40:00'); assert.equal(r.rows.length, 10);
   { const { tick, ...first } = r.rows[0]; assert.ok(tick > 0, 'a line carries the monitor\'s own clock count'); assert.deepEqual(first, { time: '2026-12-21T09:04:00', kind: 'Vital Signs', hr: null, spo2: 97, pulse: 84, bp: null }, 'no ECG yet: no heart rate'); }
@@ -39,4 +44,17 @@ if (!file) {
   { const s = fakeServer(185), r = await pull(s); assert.match(r.info, /^ESO Save board 0\.1\.0/); assert.equal(r.file.length, 1083); assert.equal(decodeVitals(r.file).rows[1].bp.sys, 142); assert.equal(s.asked(), 1); }
   await assert.rejects(pull(fakeServer(185, { silent: true }), 200), /did not send anything/);
   console.log('link: whole at every size, and a lost or changed piece is refused');
+  // ---- the made-up FULL report (tools/sample_full.bin): its vitals are the sample's, and its ECG reads back as it was drawn
+  const fullBytes = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'sample_full.bin')), f = decodeVitals(fullBytes), w = waves(fullBytes);
+  assert.deepEqual(f.rows, r.rows, 'the same lines as the vitals-only report');
+  assert.equal(waves(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'sample.bin'))).length, 0, 'a vitals-only report has no waveform');
+  assert.equal(w.length, 102); assert.ok(w.every(x => x.kind === 'ecg' && x.lead === 'II' && x.rate === 125 && x.low === 1 && x.high === 30 && x.last - x.first === 624));
+  assert.deepEqual([w[0].from, w[w.length - 1].to], [270, 780], '09:04:30 to 09:13:00, counted from power-on at 09:00');
+  const all = w.map(x => x.read()); assert.ok(all.every(x => !x.rough && x.samples.length === 625), 'every piece whole, none rough');
+  { const e = ecgBetween(w, f.rows[1].tick / 500 - 5, f.rows[1].tick / 500 + 5); assert.equal(e.samples.length, 1250); assert.ok(!e.samples.includes(null) && !e.rough);
+    const beats = e.samples.filter((x, i, a) => x > 150 && x >= a[i - 1] && x > a[i + 1]).length; assert.equal(beats, 13, 'ten seconds at 78 a minute'); }
+  { const e = ecgBetween(w, 309.5, 311.5); assert.ok(Math.max(...e.samples) > 700 && Math.min(...e.samples) < -180 && !e.rough, 'the bumped lead: both forms of the long code read back'); }
+  assert.equal(ecgBetween(w, f.rows[6].tick / 500 - 5, f.rows[6].tick / 500 + 5), null, 'no ECG at 09:21: none is made up');
+  { const e = ecgBetween(w, 775, 785); assert.equal(e.samples.filter(x => x === null).length, 625, 'past the end of the ECG: nothing, not a flat line'); }
+  console.log('full report: ' + w.length + ' pieces of ECG read back as drawn');
 }

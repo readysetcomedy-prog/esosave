@@ -35,7 +35,7 @@
 #include "battery.h"
 #endif
 
-#define FW_VERSION "0.3.2"
+#define FW_VERSION "0.4.0"
 #define PAIR_PIN "0000"           // for a sender that pairs the old way and asks for a passcode (the monitor may)
 #define UUID_SVC  "7e5a0001-0947-411f-9225-84a1af6b1f7c"
 #define UUID_INFO "7e5a0002-0947-411f-9225-84a1af6b1f7c"
@@ -43,6 +43,8 @@
 #define UUID_DATA "7e5a0004-0947-411f-9225-84a1af6b1f7c"
 #define KEEP_MAX 32768            // the most of a transmission that is kept: its first block (a few thousand bytes on a real call)
 #define NEWEST "/newest.bin"
+#define WHOLE "/whole.bin"        // the whole of the newest transmission, when the tablet has asked for whole reports to be kept
+#define COMING "/coming.bin"      // a whole report on its way in
 
 static BluetoothSerial SerialBT;
 static Preferences prefs;
@@ -61,6 +63,15 @@ static char lastSaid[72] = "";   // how the last receive ended, for the tablet's
 static char heldWhen[20] = "";   // when the monitor was switched on for the record that is held ("09/23 18:48"), from the record itself
 static uint32_t heldAt = 0;      // millis() when it came in (0: before this power-up)
 static volatile bool sending = false;   // it is going to the tablet right now
+// The whole report (the owner, 2026-12-22: the ECG too, as a choice made in ESO Save; vitals only stays what happens until
+// the tablet says otherwise). The tablet's choice is kept here (`keepAll`); with it on, a transmission is taken whole and
+// written to the flash as it comes, beside its first block, which is kept as before.
+static bool keepAll = false; static uint32_t wholeLen = 0, wholeId = 0;      // the whole report held, and which transmission it is of
+static File coming; static bool comingOpen = false; static uint32_t comingLen = 0; static uint8_t comingBuf[4096]; static size_t comingN = 0;
+static volatile uint8_t modeWanted = 0; static volatile bool sendAllWanted = false; static volatile int32_t rewindTo = -1; static volatile uint8_t sendPct = 255;
+static void batteryWord(char *t, size_t n);   // "70%", "Charging", "Full", "USB"; "none" on a board with no battery to read
+static void wholeStop(uint8_t why);
+static bool wholeActive();
 static uint32_t lastFail = 0;    // millis() of a receive that failed, for the screen
 
 // When the monitor was switched on, out of a transmission's first block: its event log's first "power on" line (the layout is
@@ -88,10 +99,12 @@ static uint32_t crc32(uint32_t c, const uint8_t *p, size_t n) {
 static void put32(uint8_t *b, uint32_t v) { b[0] = v; b[1] = v >> 8; b[2] = v >> 16; b[3] = v >> 24; }
 
 static void setInfo() {
-  char line[200];
+  char line[280], bw[12]; batteryWord(bw, sizeof(bw));
   if (zrx.busy() && zrx.inFile()) snprintf(line, sizeof(line), "ESO Save board %s; receiving %u of %u bytes", FW_VERSION, (unsigned)zrx.got(), (unsigned)zrx.size());
   else if (heldLen) snprintf(line, sizeof(line), "ESO Save board %s; files=1; newest=%u bytes; id=%u; sample=0; free=%u%s%s", FW_VERSION, (unsigned)heldLen, (unsigned)heldId, (unsigned)ESP.getFreeHeap(), lastSaid[0] ? "; " : "", lastSaid);
   else snprintf(line, sizeof(line), "ESO Save board %s; files=1; newest=%u bytes; sample=1; free=%u%s%s", FW_VERSION, (unsigned)SAMPLE_FILE_LEN, (unsigned)ESP.getFreeHeap(), lastSaid[0] ? "; " : "", lastSaid);
+  // for the tablet: how the battery stands, whether whole reports are kept, and how much of a whole one is held for the newest
+  snprintf(line + strlen(line), sizeof(line) - strlen(line), "; battery=%s; keep=%s; whole=%u", bw, keepAll ? "all" : "first", (unsigned)(wholeLen && wholeId == heldId ? wholeLen : 0));
   if (chInfo) chInfo->setValue((uint8_t *)line, strlen(line));
 }
 
@@ -107,13 +120,33 @@ static void btData(const uint8_t *d, size_t n) {
 }
 static char lastNumbers[48] = "";   // the last failed receive in numbers, for the screen
 static void zSend(const uint8_t *p, size_t n, void *) { SerialBT.write(p, n); }
-static void zFile(const char *name, uint32_t size, void *) { rxLen = 0; rxKeep = 0; rxOpen = true; ringLost = 0; Serial.printf("receiving \"%s\", %u bytes\n", name, (unsigned)size); setInfo(); }
+static void comingDrop() { if (comingOpen) { coming.close(); comingOpen = false; } LittleFS.remove(COMING); }
+static void zFile(const char *name, uint32_t size, void *) {
+  rxLen = 0; rxKeep = 0; rxOpen = true; ringLost = 0; comingLen = 0; comingN = 0;
+  if (comingOpen) comingDrop();
+  if (keepAll && fsOk && size) {                       // to be kept whole: room is made for it if there is not enough
+    if (wholeActive()) wholeStop(2);                   // the one going to the tablet is about to be replaced
+    LittleFS.remove(COMING);
+    size_t room = LittleFS.totalBytes() - LittleFS.usedBytes();
+    if ((size_t)size + 65536 > room) { LittleFS.remove(WHOLE); wholeLen = 0; wholeId = 0; prefs.putUInt("wid", 0); room = LittleFS.totalBytes() - LittleFS.usedBytes(); }
+    if ((size_t)size + 65536 <= room) { coming = LittleFS.open(COMING, "w"); comingOpen = (bool)coming; }
+  }
+  Serial.printf("receiving \"%s\", %u bytes%s\n", name, (unsigned)size, comingOpen ? ", kept whole" : ""); setInfo();
+}
 static void zData(uint32_t at, const uint8_t *p, size_t n, void *) {
   if (at < KEEP_MAX) { size_t room = KEEP_MAX - at, take = n < room ? n : room; memcpy(rxBuf + at, p, take); if (at + take > rxLen) rxLen = at + take; }
   // the first block says how long it is in its own first bytes: that much is wanted, and no more
   if (!rxKeep && rxLen >= 6) {
     uint32_t block = (uint32_t)rxBuf[2] | ((uint32_t)rxBuf[3] << 8) | ((uint32_t)rxBuf[4] << 16) | ((uint32_t)rxBuf[5] << 24);
-    if (block >= 24 && block <= KEEP_MAX) { rxKeep = block; zrx.wantOnly = block; }
+    if (block >= 24 && block <= KEEP_MAX) { rxKeep = block; if (!comingOpen) zrx.wantOnly = block; }   // kept whole: nothing is skipped
+  }
+  // the whole of it, to the flash four thousand bytes at a time; a piece asked for again comes at the place it stands at
+  if (comingOpen && at == comingLen) {
+    while (n) {
+      size_t take = sizeof(comingBuf) - comingN; if (take > n) take = n;
+      memcpy(comingBuf + comingN, p, take); comingN += take; comingLen += take; p += take; n -= take;
+      if (comingN == sizeof(comingBuf)) { if (coming.write(comingBuf, comingN) != comingN) { comingDrop(); return; } comingN = 0; }
+    }
   }
 }
 static void zDone(bool ok, const char *why, void *) {
@@ -132,6 +165,16 @@ static void zDone(bool ok, const char *why, void *) {
     snprintf(lastNumbers, sizeof(lastNumbers), "%u of %u, bad %u, again %u, lost %u", (unsigned)zrx.got(), (unsigned)zrx.size(), (unsigned)zrx.bad, (unsigned)zrx.asked, (unsigned)ringLost);
     Serial.printf("receive failed: %s (%s)\n", ok ? "too little came" : why, lastNumbers);
   }
+  // the whole report: kept only if all of it came and its first block was kept as this transmission; an older one goes either way
+  if (comingOpen) {
+    bool whole = ok && heldAt && lastFail == 0 && comingLen == zrx.size();
+    if (whole && comingN) whole = coming.write(comingBuf, comingN) == comingN;
+    coming.close(); comingOpen = false;
+    if (whole) { LittleFS.remove(WHOLE); whole = LittleFS.rename(COMING, WHOLE); }
+    if (whole) { wholeLen = comingLen; wholeId = heldId; prefs.putUInt("wid", wholeId); Serial.printf("kept the whole report, %u bytes\n", (unsigned)wholeLen); }
+    else LittleFS.remove(COMING);
+  }
+  if (wholeId != heldId && wholeLen) { if (wholeActive()) wholeStop(2); LittleFS.remove(WHOLE); wholeLen = 0; wholeId = 0; prefs.putUInt("wid", 0); }   // the whole one held is of an earlier transmission
   zrx.wantOnly = 0;
   setInfo();
 }
@@ -139,12 +182,17 @@ static void zDone(bool ok, const char *why, void *) {
 // ---- the tablet's side: BLE
 class Link : public BLEServerCallbacks {
   void onConnect(BLEServer *s, esp_ble_gatts_cb_param_t *param) override { connId = param->connect.conn_id; connected = true; Serial.println("tablet connected"); }
-  void onDisconnect(BLEServer *s) override { connected = false; sendWanted = false; Serial.println("tablet gone"); }
+  void onDisconnect(BLEServer *s) override { connected = false; sendWanted = false; sendAllWanted = false; Serial.println("tablet gone"); }
 };
 class Ctrl : public BLECharacteristicCallbacks {
   void onWrite(BLECharacteristic *c) override {
     std::string v = c->getValue();
-    if (v.size() >= 1 && (uint8_t)v[0] == 0x01) sendWanted = true; // sent from loop(), never from inside the radio's own call
+    if (v.size() < 1) return;
+    const uint8_t c0 = (uint8_t)v[0];                              // all of it is done from loop(), never from inside the radio's own call
+    if (c0 == 0x01) sendWanted = true;                             // the newest transmission's first block (its vitals)
+    else if (c0 == 0x02 || c0 == 0x03) modeWanted = c0;            // from now on: keep whole reports (02), or the first block only (03)
+    else if (c0 == 0x04) sendAllWanted = true;                     // the whole of the newest, if it is held; else its first block
+    else if (c0 == 0x05 && v.size() >= 3) rewindTo = (int32_t)((uint8_t)v[1] | ((uint8_t)v[2] << 8));   // a piece did not arrive: again from this one
   }
 };
 // one frame, then a breath: the radio takes a frame at a time and drops what it is handed faster than it can send
@@ -171,6 +219,50 @@ static void sendNewestNow() {
   b[0] = 0x03; b[1] = n; b[2] = n >> 8; frame(b, 3);
   if (real) f.close();
   Serial.printf("sent %u bytes in %u pieces (mtu %u)\n", (unsigned)size, n, mtu);
+}
+
+// The whole report to the tablet. It is hundreds of pieces where the vitals are a couple of dozen, so it is sent a little at
+// a time from loop() (the board goes on listening to the monitor meanwhile), and a piece the radio dropped is not the end
+// of it: the tablet says which piece it is waiting for (05) and the sending goes back to that one, a little slower.
+static struct { bool active = false, ended = false; File f; uint32_t size = 0, pieces = 0, next = 0, at = 0, gap = 8, endAt = 0; size_t room = 20; } all;
+static bool wholeActive() { return all.active; }
+static void wholeStop(uint8_t why) {
+  if (!all.active) return;
+  if (why && connected) { uint8_t b[2] = { 0x7f, why }; frame(b, 2); }
+  all.f.close(); all.active = false; sending = false; sendPct = 255; if (!why) sentAt = millis();
+  screenNow();
+}
+static void wholeStart() {
+  if (all.active) wholeStop(0);
+  if (!wholeLen || wholeId != heldId) { sendNewest(); return; }      // no whole report of the newest is held: what there is of it
+  all.f = LittleFS.open(WHOLE, "r");
+  uint16_t mtu = server->getPeerMTU(connId); if (mtu < 23) mtu = 23;
+  all.room = mtu - 6; if (all.room > 240) all.room = 240;
+  all.size = wholeLen; all.pieces = (wholeLen + all.room - 1) / all.room;
+  uint8_t b[244];
+  if (!all.f || all.f.size() != wholeLen || all.pieces > 65535) { if (all.f) all.f.close(); b[0] = 0x7f; b[1] = 1; frame(b, 2); return; }
+  sending = true; sendPct = 0; screenNow();
+  uint32_t crc = 0xffffffff; size_t n; while ((n = all.f.read(b, 240)) > 0) crc = crc32(crc, b, n);
+  all.next = 0; all.at = 0xffffffff; all.gap = 8; all.ended = false; all.active = true; rewindTo = -1;
+  b[0] = 0x01; put32(b + 1, heldId); put32(b + 5, wholeLen); put32(b + 9, ~crc); frame(b, 13);
+  Serial.printf("sending the whole report: %u bytes in %u pieces\n", (unsigned)all.size, (unsigned)all.pieces);
+}
+static void wholePump() {
+  if (!all.active) return;
+  if (!connected) { wholeStop(0); sentAt = 0; return; }              // the tablet let go: nothing more to say to it
+  const int32_t back = rewindTo;
+  if (back >= 0) { rewindTo = -1; if ((uint32_t)back <= all.pieces) { all.next = back; all.ended = false; if (all.gap < 30) all.gap += 3; } }
+  uint8_t b[244]; const uint32_t began = millis();
+  while (all.next < all.pieces && millis() - began < 40 && rewindTo < 0) {
+    const uint32_t at = all.next * all.room; const size_t len = all.size - at < all.room ? all.size - at : all.room;
+    if (all.at != at) all.f.seek(at);
+    b[0] = 0x02; b[1] = all.next; b[2] = all.next >> 8;
+    if (all.f.read(b + 3, len) != len) { wholeStop(2); return; }
+    all.at = at + len; chData->setValue(b, 3 + len); chData->notify(); delay(all.gap); all.next++;
+  }
+  sendPct = all.pieces ? (uint8_t)(all.next * 100 / all.pieces) : 100;
+  if (all.next >= all.pieces && !all.ended) { b[0] = 0x03; b[1] = all.pieces; b[2] = all.pieces >> 8; frame(b, 3); all.ended = true; all.endAt = millis(); }
+  if (all.ended && millis() - all.endAt > 4000) wholeStop(0);          // the tablet has had its chance to ask for a piece again
 }
 
 // ---- the screen (the T-Display only): what the board is doing, in words big enough to read in a truck, and its battery
@@ -224,13 +316,15 @@ static void screen(bool monitor) {
   if (zrx.busy() && zrx.inFile()) {
     color = TFT_YELLOW; snprintf(a, sizeof(a), "RECEIVING");
     if (zrx.size()) snprintf(b, sizeof(b), "%u of %u KB from the monitor", (unsigned)(zrx.got() / 1024), (unsigned)((zrx.size() + 1023) / 1024)); else snprintf(b, sizeof(b), "%u KB from the monitor", (unsigned)(zrx.got() / 1024));
-  } else if (sending) { color = TFT_CYAN; snprintf(a, sizeof(a), "SENDING"); snprintf(b, sizeof(b), "to the tablet"); }
+  } else if (sending) { color = TFT_CYAN; snprintf(a, sizeof(a), "SENDING"); if (sendPct <= 100) snprintf(b, sizeof(b), "the whole report: %u%%", (unsigned)sendPct); else snprintf(b, sizeof(b), "to the tablet"); }
   else if (sentAt && now - sentAt < 15000) { color = TFT_CYAN; snprintf(a, sizeof(a), "SENT"); snprintf(b, sizeof(b), "the tablet has it"); }
   else if (lastFail && now - lastFail < 120000) { color = TFT_RED; snprintf(a, sizeof(a), "NOT RECEIVED"); snprintf(b, sizeof(b), "%.30s", lastSaid[0] ? lastSaid + (strncmp(lastSaid, "last receive failed: ", 21) ? 0 : 21) : "send it again"); }
   else if (heldAt && now - heldAt < 20000) { color = TFT_GREEN; snprintf(a, sizeof(a), "RECEIVED"); snprintf(b, sizeof(b), "ready for the tablet"); }
+  else if (batt.millivolts() > 0 && batt.level() == 2) { color = TFT_RED; snprintf(a, sizeof(a), "LOW BATTERY"); snprintf(b, sizeof(b), "plug it in to charge"); }   // under 15 percent and not on the charger
   else { color = TFT_GREEN; snprintf(a, sizeof(a), "READY"); snprintf(b, sizeof(b), monitor ? "the monitor is connected" : connected ? "the tablet is connected" : "waiting"); }
   if (heldLen) { if (heldAt) snprintf(c, sizeof(c), "Holds %s, %u min ago", heldWhen[0] ? heldWhen : "a record", (unsigned)((now - heldAt) / 60000)); else snprintf(c, sizeof(c), "Holds %s (earlier)", heldWhen[0] ? heldWhen : "a record"); }
   else snprintf(c, sizeof(c), "Holds the made-up test vitals");
+  if (wholeLen && wholeId == heldId && strlen(c) + 6 < sizeof(c)) strcat(c, " +ECG");                    // the whole report of it is held too
   if (lastFail && now - lastFail < 120000 && lastNumbers[0]) snprintf(c, sizeof(c), "%s", lastNumbers);   // a failure, in numbers, for two minutes
   snprintf(d, sizeof(d), "Passcode %s    v%s", PAIR_PIN, FW_VERSION);
   // a button held: off after three seconds, said while it is held
@@ -253,7 +347,9 @@ static void screen(bool monitor) {
   }
 }
 static void screenNow() { lastDraw = 0; screen(SerialBT.hasClient()); }
+static void batteryWord(char *t, size_t n) { if (batt.millivolts() > 0) batt.text(t, n); else snprintf(t, n, "none"); }
 #else
+static void batteryWord(char *t, size_t n) { snprintf(t, n, "none"); }
 static void screenBegin() {}
 static void screen(bool) {}
 static void screenNow() {}
@@ -265,9 +361,15 @@ void setup() {
   snprintf(deviceName, sizeof(deviceName), "ESO Save %02X%02X", (uint8_t)(mac >> 32), (uint8_t)(mac >> 40));
   // what was received before the power went off
   prefs.begin("esosave", false); heldId = prefs.getUInt("id", 0); prefs.getString("when", heldWhen, sizeof(heldWhen));
+  keepAll = prefs.getUChar("all", 0) == 1; wholeId = prefs.getUInt("wid", 0);
   screenBegin();
   fsOk = LittleFS.begin(true);                                        // true: made ready the first time (a few seconds, once)
   if (fsOk && LittleFS.exists(NEWEST)) { File f = LittleFS.open(NEWEST, "r"); if (f) { heldLen = f.size() <= KEEP_MAX ? f.size() : 0; f.close(); } }
+  if (fsOk) {                                                         // the whole report, if the one held is of the newest transmission; anything else left over goes
+    LittleFS.remove(COMING);
+    if (heldLen && wholeId == heldId && LittleFS.exists(WHOLE)) { File f = LittleFS.open(WHOLE, "r"); if (f) { wholeLen = f.size(); f.close(); } }
+    if (!wholeLen) { LittleFS.remove(WHOLE); wholeId = 0; }
+  }
   // old Bluetooth first (a serial port the monitor can send to), then BLE beside it
   SerialBT.onData(btData);
   SerialBT.setPin(PAIR_PIN);
@@ -302,11 +404,16 @@ void loop() {
   static uint32_t lastInfo = 0;
   while (ringOut != ringIn) { const uint8_t c = ring[ringOut & (RING - 1)]; ringOut = ringOut + 1; if (!zrx.busy()) { zrx.wantOnly = 0; zrx.begin(now); } zrx.feed(c, millis()); }
   zrx.tick(now);
-  if (zrx.busy() && zrx.inFile() && now - lastInfo > 500) { lastInfo = now; setInfo(); }
+  if ((zrx.busy() && zrx.inFile() && now - lastInfo > 500) || now - lastInfo > 15000 || (connected && !wasConnected)) { lastInfo = now; setInfo(); }   // fresh for a tablet that has just come: it reads the battery from it
+  if (modeWanted) { keepAll = modeWanted == 0x02; modeWanted = 0; prefs.putUChar("all", keepAll ? 1 : 0); setInfo(); Serial.printf("from now on: %s\n", keepAll ? "whole reports are kept" : "the first block only"); }
+  if (sendAllWanted && connected && !(zrx.busy() && zrx.inFile())) { sendAllWanted = false; wholeStart(); }
+  wholePump();
   // the tablet
-  if (sendWanted && connected && !(zrx.busy() && zrx.inFile())) { sendWanted = false; sendNewest(); }   // not in the middle of a receive: it waits its turn
+  // a whole report takes the monitor minutes to send: a tablet that asks meanwhile is told so (7f 03), not left waiting
+  if ((sendWanted || sendAllWanted) && connected && comingOpen && zrx.busy()) { sendWanted = false; sendAllWanted = false; uint8_t b[2] = { 0x7f, 3 }; frame(b, 2); }
+  if (sendWanted && connected && !(zrx.busy() && zrx.inFile())) { sendWanted = false; if (wholeActive()) wholeStop(0); sendNewest(); }   // not in the middle of a receive: it waits its turn
   if (!connected && wasConnected) { delay(300); BLEDevice::startAdvertising(); }   // found again after the tablet lets go
   wasConnected = connected;
   screen(monitor);
-  delay(zrx.busy() ? 1 : 20);
+  delay(zrx.busy() || wholeActive() ? 1 : 20);
 }

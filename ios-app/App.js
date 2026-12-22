@@ -48,14 +48,15 @@ function parseScanUrl(url) {
     q[k] = v;
   }
   const back = /^https:\/\/(www\.)?esosuite\.net\//i.test(q.back || '') ? q.back : 'https://www.esosuite.net/ehr/';
-  if (m[1].toLowerCase() === 'monitor') return { monitor: true, type: 'Monitor Import', record: q.record || '', incident: q.incident || '', pages: 0, back };
+  // `ecg=1`: the whole report is wanted, for its ECG (the owner's switch in ESO Save); without it the vitals only
+  if (m[1].toLowerCase() === 'monitor') return { monitor: true, ecg: q.ecg === '1', type: 'Monitor Import', record: q.record || '', incident: q.incident || '', pages: 0, back };
   return { type: q.type || 'Other', record: q.record || '', incident: q.incident || '', pages: Math.max(1, Math.min(20, Number(q.pages) || 1)), back };
 }
 // the monitor's transmission, left for the extension the way a scan is: no pages, the bytes in `monitor`
 function saveMonitor(req, got) {
   const dir = scansDir();
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  new File(dir, id + '.json').write(JSON.stringify({ id, type: 'Monitor Import', record: req.record, incident: req.incident, at: Date.now(), pages: [], monitor: got.file, board: got.name || '' }));
+  new File(dir, id + '.json').write(JSON.stringify({ id, type: 'Monitor Import', record: req.record, incident: req.incident, at: Date.now(), pages: [], monitor: got.file, board: got.name || '', info: got.info || '' }));   // `info`: the gateway's own line about itself (its battery is in it)
   return id;
 }
 function saveScan(req, pages) {
@@ -103,6 +104,7 @@ export default function App() {
   const [count, setCount] = useState(0);
   const [error, setError] = useState('');
   const [board, setBoard] = useState(''); // the board the monitor's vitals came from
+  const [part, setPart] = useState(null); // how far a whole report has come, in hundredths
   const busy = useRef(false);
   const savedId = useRef(null);
 
@@ -126,18 +128,20 @@ export default function App() {
   async function runMonitor(req) {
     if (busy.current) return;
     busy.current = true;
-    setScan(req); setState('scanning'); setError(''); setBoard('');
+    setScan(req); setState('scanning'); setError(''); setBoard(''); setPart(null);
+    let sub = null;
     try {
-      if (!EsosaveBle) throw new Error('This version of the app cannot reach the board.');
-      const got = await EsosaveBle.pull(25);
-      if (!got || !got.file) throw new Error('The board handed nothing over.');
+      if (!EsosaveBle) throw new Error('This version of the app cannot reach the gateway.');
+      try { sub = EsosaveBle.addListener('progress', (e) => { if (e && e.size > 0) setPart(Math.min(100, Math.floor(e.got * 100 / e.size))); }); } catch (e) { sub = null; }
+      const got = await EsosaveBle.pull(25, !!req.ecg);
+      if (!got || !got.file) throw new Error('The gateway handed nothing over.');
       if (savedId.current) dropScan(savedId.current);
       savedId.current = saveMonitor(req, got);
       setBoard(got.name || '');
       setState('done');
     } catch (e) {
       setError(String((e && e.message) || e)); setState('error');
-    } finally { busy.current = false; }
+    } finally { busy.current = false; try { if (sub) sub.remove(); } catch (e) { /* nothing to stop */ } }
   }
   useEffect(() => {
     pruneOld();
@@ -155,8 +159,9 @@ export default function App() {
         <Text style={styles.scanTitle}>ESO Save</Text>
         {state === 'scanning' && (
           <>
-            <Text style={styles.scanLead}>Getting the vitals from the monitor{scan.incident ? ` for ${scan.incident}` : ''}…</Text>
-            <Text style={styles.scanHint}>Keep the iPad near the ESO Save board. This takes a few seconds.</Text>
+            <Text style={styles.scanLead}>Getting the vitals{scan.ecg ? ' and the ECG' : ''} from the monitor{scan.incident ? ` for ${scan.incident}` : ''}…</Text>
+            {part !== null && <Text style={styles.scanBig}>{part}%</Text>}
+            <Text style={styles.scanHint}>{scan.ecg ? 'Keep the iPad near the gateway. The vitals take a few seconds; with the ECG of a long call it can be a minute.' : 'Keep the iPad near the gateway. This takes a few seconds.'}</Text>
           </>
         )}
         {state === 'done' && (
@@ -173,7 +178,7 @@ export default function App() {
             <Corner>to go back to ESO</Corner>
             <Text style={styles.scanLead}>The vitals could not be got. {error}</Text>
             <Pressable style={styles.bigBtn} onPress={() => runMonitor(scan)}><Text style={styles.bigBtnText}>Try again</Text></Pressable>
-            <Text style={styles.scanHint}>Send the vitals from the monitor first (Transmit), with the board plugged in. Or tap ◀ Safari in the top-left corner to go back to ESO.</Text>
+            <Text style={styles.scanHint}>Send the vitals from the monitor first (Transmit), with the gateway turned on and near the iPad. Or tap ◀ Safari in the top-left corner to go back to ESO.</Text>
           </>
         )}
       </View>

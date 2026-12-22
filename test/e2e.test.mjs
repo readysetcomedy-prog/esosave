@@ -6016,6 +6016,82 @@ test('Quick PCR, vitals from the monitor: off until the owner turns it on; the b
   }
 });
 
+test('the ECG from the monitor has a switch of its own: off, only the vitals are taken, as before; on, the app is asked for the whole report, ten seconds of its ECG at each blood pressure are drawn on one picture that goes with the run\'s attachments, a report with no ECG is said so, and a gateway low on battery is said every time it hands something over; the same from ESO\'s own Vitals page, where the picture goes straight to ESO', async () => {
+  await fetch(T.base + '/__native_reset', { method: 'POST' });
+  await featuresOn();
+  await T.control({ userName: 'TEST, MEDIC', userId: 'person-1', scanner: true, monitor: true, failAttachments: 0 });
+  const agency = async () => (await fetch(T.base + '/__db_dump').then(r => r.json())).find(r => r.name === '__agency__');
+  // a feature turned on reaches the tablet when a run is opened: each part of this test is a run of its own, of 21 December, with the form on its vitals page
+  let id = null, inc = null;
+  const sh = (fn, arg) => shEval(fn, arg);
+  const twClick = (sel) => sh((x) => { const el = document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin ' + x); if (!el) throw new Error('no ' + x); el.click(); }, sel);
+  const start = async (set) => { const row = await agency(); await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, features: { ...row.settings.features, ...set } } }) });
+    id = await freshRun(); await featuresReached();
+    for (const k of Object.keys(set)) await waitFor(async () => (((await T.storage()).settings || {}).features || {})[k] === set[k], { label: k + ' reached the tablet' });
+    await app(() => window.app.openTab('Incident')); await waitFor(async () => !!(await T.storage()).catalog, { label: 'catalog' });
+    inc = (await T.record(id)).incidentNumber;
+    await app(() => { window.app.edit('incident', 'incident.incidentTimes.onSceneDate', '12/21/2026 00:00:00', 'date'); window.app.edit('incident', 'incident.incidentTimes.onSceneTime', '01/01/1890 09:02:00', 'time'); return window.app.flush(); });
+    await waitFor(async () => ((((await T.run(id)) || {}).dates) || {}).onSceneDate === '12/21/2026', { label: 'the day of the call' });
+    await openRunCard(id); await runClick(id, 'quick'); await waitFor(() => twHas('.qq[data-q="type"]'), { label: 'the form' }); await twClick('.qhead [data-qact=feed]'); await waitFor(() => twHas('[data-feedadd] [data-qact=monitor]'), { label: 'the button' }); };
+  try {
+    await start({ monitorImport: true });
+    const native = () => fetch(T.base + '/__native_dump').then(r => r.json());
+    const seed = (scans) => fetch(T.base + '/__native_seed', { method: 'POST', body: JSON.stringify({ scans }) });
+    const vitalsOf = async (rid) => (((await T.storage())['qpcr:' + rid] || {}).items || []).filter(it => it.kind === 'vital');
+    // the made-up call as the monitor's FULL report (board/tools/sample_full.bin: its vitals, then lead II from 09:04:30 to 09:13:00) and as its vitals alone
+    const full = readFileSync(new URL('../board/tools/sample_full.bin', import.meta.url)).toString('base64'), only = readFileSync(new URL('../board/tools/sample.bin', import.meta.url)).toString('base64');
+    const docs = async () => (((await T.storage()).qpcrAtt || {})[id] || []);
+    let n = 0;
+    const go = async (scan) => { await twClick('[data-qact=monitor]'); await waitFor(async () => (await native()).opened.length === n + 1, { label: 'the app, opened' }); const url = (await native()).opened[n]; n++;
+      await seed([{ id: 'ecg-' + n, type: 'Monitor Import', record: id, incident: inc, at: Date.now(), pages: [], board: 'ESO Save 4F2A', ...scan }]);
+      await waitFor(async () => (await native()).consumed.includes('ecg-' + n) && (await twHas('[data-monsaid]')) && !(await twHas('[data-monwait]')), { label: 'taken', timeout: 20000 }); return url; };
+    // ---- the switch off: the app is asked for the vitals only, and a whole report that came anyway has only its vitals taken
+    { const url = await go({ monitor: full, info: 'ESO Save board 0.4.0; files=1; battery=80%; keep=first' });
+      assert.ok(!/[?&]ecg=/.test(url), 'not asked for: ' + url);
+      await waitFor(async () => (await vitalsOf(id)).length === 4, { label: 'its four sets of vitals' });
+      assert.ok(!(await twHas('[data-monecg]')) && !(await twHas('[data-monlow]')), 'nothing said of an ECG, and the battery is fine');
+      assert.deepEqual(await docs(), [], 'and nothing attached'); }
+    // ---- turned on: the app is asked for the whole report, and the strips are with the run's papers
+    await twClick('.tophead [data-qact=close]');
+    await waitFor(async () => !(await sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin'))), { label: 'the first form, shut' });
+    await start({ monitorEcg: true });
+    { const url = await go({ monitor: full, info: 'ESO Save board 0.4.0; files=1; battery=15%; keep=all; whole=51565' });
+      assert.match(url, /[?&]ecg=1(&|$)/, 'asked for the whole report: ' + url);
+      await waitFor(() => twHas('[data-monecg]'), { label: 'the ECG, said' });
+      assert.equal((await tw('[data-monecg]')).replace(/\s+/g, ' ').trim(), 'ECG: 2 strips drawn and put with the attachments; none at 09:21, 09:28 (the leads were not on).');
+      assert.match(await tw('[data-monlow]'), /The gateway's battery is at 15%: charge it\./, 'a fifth or less: told to charge it');
+      const d = await docs(); assert.equal(d.length, 1); assert.deepEqual([d[0].type, d[0].n, d[0].from, !!d[0].sent], ['ECG from the monitor', 1, 'monitor', false]);
+      const pages = (await T.storage())['qpcrAttP:' + id + ':' + d[0].id]; assert.equal(pages.length, 1); assert.match(pages[0], /^data:image\/jpeg;base64,/);
+      // the picture: strip paper as wide as ten seconds at 25 mm a second, and a trace on it in both strips but not below them
+      const seen = await T.page.evaluate(async (src) => { const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = src; }); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+        const dark = (y0, y1) => { const px = g.getImageData(30, y0, 1500, y1 - y0).data; let k = 0; for (let i = 0; i < px.length; i += 4) if (px[i] < 70 && px[i + 1] < 70 && px[i + 2] < 70) k++; return k; };
+        return { w: im.width, h: im.height, first: dark(126, 366), second: dark(420, 660), below: dark(662, im.height - 30) }; }, pages[0]);
+      assert.deepEqual([seen.w, seen.h], [1560, 702], 'two strips on a page');
+      assert.ok(seen.first > 2500 && seen.second > 2500 && seen.below < 50, 'a trace in each strip: ' + JSON.stringify(seen)); }
+    // ---- on, but the monitor sent its vitals only: said, and how to get the ECG
+    { await go({ monitor: only, info: 'ESO Save board 0.4.0; files=1; battery=64%; keep=all; whole=0' });
+      assert.match((await tw('[data-monecg]')).replace(/\s+/g, ' '), /No ECG came with it: the monitor sent its vitals only, or the gateway was not yet set to keep the whole report\. Send the whole report from the monitor again for the ECG\./);
+      assert.ok(!(await twHas('[data-monlow]')), 'the battery is fine again'); assert.equal((await docs()).length, 1, 'the picture from before is left'); }
+    // ---- the same from ESO's own Vitals page: the vitals go onto the run and the picture straight to ESO
+    await twClick('.tophead [data-qact=close]');
+    await waitFor(async () => !(await sh(() => !!document.getElementById('esosave-host').shadowRoot.querySelector('.tplwin'))), { label: 'the form, shut' });
+    await app(() => window.app.openTab('Vitals'));
+    const monBtn = () => T.page.evaluate(() => window.__qa('.quick [data-group=monitor]').map(b => b.textContent));
+    await waitFor(async () => (await monBtn()).join() === '📡 Vitals from the monitor', { label: 'the button, on ESO\'s Vitals page', timeout: 15000 });
+    assert.deepEqual((await T.record(id)).attachments, [], 'nothing on the run in ESO yet');
+    await T.page.evaluate(() => window.__qa('.quick [data-group=monitor]')[0].click());
+    await waitFor(async () => (await native()).opened.length === n + 1, { label: 'the app, from ESO\'s page' });
+    assert.match((await native()).opened[n], /[?&]ecg=1(&|$)/);
+    await seed([{ id: 'ecg-eso', type: 'Monitor Import', record: id, incident: inc, at: Date.now(), pages: [], board: 'ESO Save 4F2A', monitor: full, info: 'ESO Save board 0.4.0; files=1; battery=18%; keep=all; whole=51565' }]);
+    await waitFor(async () => (await T.record(id)).attachments.length === 1, { label: 'the picture, on the run in ESO', timeout: 40000 });
+    { const a = (await T.record(id)).attachments[0]; assert.match(a.description || '', /ECG from the monitor/); assert.match(a.fileName || a.name || '', /\.jpg$/i); }
+    await waitFor(async () => /4 sets of vitals put on the run \(ESO Save 4F2A\): 09:05, 09:12, 09:21, 09:28\..*ECG: 2 strips drawn and put with the attachments; none at 09:21, 09:28 \(the leads were not on\)\. The gateway's battery is at 18%: charge it\./.test((await sh(() => document.getElementById('esosave-host').shadowRoot.textContent)).replace(/\s+/g, ' ')), { label: 'said, on the page', timeout: 20000 });
+  } finally {
+    await T.control({ scanner: false, monitor: false }); await fetch(T.base + '/__native_reset', { method: 'POST' });
+    const row = await agency(); if (row) { const F = { ...((row.settings || {}).features || {}) }; delete F.monitorImport; delete F.monitorEcg; await fetch(T.base + '/__db_set', { method: 'POST', body: JSON.stringify({ name: '__agency__', settings: { ...row.settings, features: F } }) }); }
+  }
+});
+
 test('the AI paperwork reader, by kind of paper: each kind can be taken off by itself under Management, for every tablet; and a monitor printout is not read at all once the call\'s vitals have come from the monitor itself', async () => {
   await fetch(T.base + '/__native_reset', { method: 'POST' });
   const OWNER_ID = 'd4e45fac-ee36-4ac8-bf9a-3fb3e265c0d0';

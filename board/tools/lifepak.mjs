@@ -5,4 +5,4 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import vm from 'node:vm';
 vm.runInThisContext(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'extension', 'lifepak.js'), 'utf8'));
-export const decodeVitals = globalThis.ESOSAVE_LIFEPAK.decodeVitals;
+export const decodeVitals = globalThis.ESOSAVE_LIFEPAK.decodeVitals, waves = globalThis.ESOSAVE_LIFEPAK.waves, ecgBetween = globalThis.ESOSAVE_LIFEPAK.ecgBetween;

@@ -55,6 +55,48 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **ECG import and battery reminder, built 2026-12-22: ESO Save 0.20.27, board program 0.4.0, app changes (needs
+  an iPad build).** The owner said yes to: a switch for the ECG with vitals-only staying the default, one picture of
+  strips as an ordinary attachment, and a charge reminder. **None of it has run on a real board, monitor or iPad.**
+  - *ESO Save 0.20.27.* New feature switch `monitorEcg` ("ECG strips from the monitor"), off for everyone like every
+    new feature. On, the hop to the app carries `&ecg=1`; back in Safari, `monitorStrips` takes ten seconds of ECG
+    around each line that has a blood pressure, `ecgPages` draws them (25 mm/s on millimetre paper, five strips a
+    page, JPEG), and `monitorEcgAttach` puts the picture with the run's papers as type "ECG from the monitor" (one
+    for a run: a second go replaces it). From the Quick PCR it waits with the other papers (or goes by itself where
+    sending by itself is on); from ESO's Vitals page it is sent at once. What happened is said: strips drawn, none at
+    a time with the leads off, or "No ECG came with it" when the report was vitals only. The AI's paper reader leaves
+    this picture alone (`from: 'monitor'`). **The foot of the picture says "about 10 mm/mV"**: `ECG_UV = 5` is by eye.
+    Battery: the scan now carries the gateway's line about itself (`info`); `battery=NN%` at 20 or less is said with
+    the import ("The gateway's battery is at 15%: charge it."), in the Quick PCR's box and on ESO's page.
+  - *Board 0.4.0* (`board/release/esosave-board-display-0.4.0.bin`, `esosave-board-0.4.0.bin`). Its own flash layout
+    (`board/partitions.csv`: program 1.75 MB, 2.1 MB for what the monitor sends; loading it formats the store, so a
+    held transmission is gone after the load). New on the tablet's side: write `02` keep whole reports from now on,
+    `03` first block only (kept across power-off; set by the app on every pull); `04` send the whole of the newest
+    if it is held, else its first block; `05 [u16]` go back to that piece. With whole reports kept, a transmission is
+    not skipped: it is written to `/coming.bin` as it comes and becomes `/whole.bin` when all of it is in; the first
+    block is still kept by itself as before. The whole report goes to the tablet from `loop()` a little at a time
+    (`wholePump`), 8 ms between pieces, 3 ms slower each time the tablet has to ask for a piece again; after the last
+    piece it waits four seconds for such a request. A tablet that asks while a whole report is still coming from the
+    monitor is told so (`7f 03`). The line about itself ends `; battery=70%|Charging|Full|USB|none; keep=all|first;
+    whole=<bytes>` and is kept fresh for a tablet that has just connected. Screen: SENDING shows percent for a whole
+    report, "+ECG" after what is held, and LOW BATTERY in red under 15 percent off the charger.
+  - *App.* `EsosaveBle.pull(seconds, whole)`: reads the board's line first; a board that says `keep=` is told the
+    choice and asked with `04` or `01`, an older board only ever `01`. For a whole report a missing piece is asked
+    for again (`05`), the clock that ends it is ten seconds with no piece, and `progress` events give the percent
+    the screen shows. Not found now says "Can't find the gateway. Make sure it is turned on and charged, and within
+    a few feet of the iPad." The crew-facing word is "gateway" in everything new (the owner's word); older wording
+    still says "board" in places.
+  - *Checked here.* The made-up full report (`board/tools/sample_full.bin`, from `make_sample.py`: the sample call
+    with lead II drawn from a formula, 09:04:30 to 09:13:00, and a bumped lead so both forms of the long code are in
+    it) reads back as drawn (`node board/tools/check.mjs`). New test "the ECG from the monitor has a switch of its
+    own" passes on both builds, with the two older monitor tests and the features test. The app's Bluetooth code
+    compiles here against stand-ins and, fed frames with pieces lost (two in a row, one late, the very last), asks
+    again and ends with the report whole. The board program compiles for both boards; its receiving of a whole
+    report rests on the ZMODEM receiver's host checks (whole file from `sz`), not on a run.
+  - *Known gaps.* The height of the strips (needs a printed strip with a clean beat). No 12-lead. The other forms of
+    the long code. How long the monitor takes to send a whole report to the board (about three minutes to a laptop)
+    and the board to the iPad (a guess: half a minute to a minute) are not measured. An old board (0.3.2) with the
+    new app gives vitals only, and ESO Save says no ECG came with it.
 - **The ECG in the full report is decoded (2026-12-22), reader only: nothing uses it yet.** The owner asked for the
   ECG to come in too, as a choice, with vitals-only staying the default ("if the ecg is becoming a pain... it defaults
   to what it does now"). `extension/lifepak.js` gains `waves(bytes)` and `ecgBetween(list, from, to)`; the layout is
