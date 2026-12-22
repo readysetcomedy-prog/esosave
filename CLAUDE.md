@@ -55,6 +55,24 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **The ECG in the full report is decoded (2026-12-22), reader only: nothing uses it yet.** The owner asked for the
+  ECG to come in too, as a choice, with vitals-only staying the default ("if the ecg is becoming a pain... it defaults
+  to what it does now"). `extension/lifepak.js` gains `waves(bytes)` and `ecgBetween(list, from, to)`; the layout is
+  in its comments. In short: every block of the full report carries the ECG in section 922, packed with the code table
+  in section 2, indexed by section 916. Lead II at 125 a second (1-30 Hz) for the whole call in five-second pieces,
+  each starting from its own first sample; sample number / 125 = seconds since power-on, and an event's tick / 500 is
+  the same clock (rows from `decodeVitals` now carry `tick`). "Initial Rhythm" also has 8 seconds at 500 a second and
+  8 seconds of the SpO2 wave at 100: listed by `waves`, not unpacked right (the 500 one uses a longer code form).
+  **The long code is not what the table says**: found by test, eight 1s are followed by 13 bits that are the sample
+  itself (see the comment). On the owner's real report (71 minutes, 850 pieces): every piece comes to its 625
+  samples but 4, pieces join to the next within a few counts (median 5), 69 pieces are marked rough (forms of the
+  long code not understood, all in movement). Strips drawn from it show a regular rhythm at the rate the monitor
+  printed (72, 70). **Not settled: the height.** By eye against his printed Initial Rhythm strip a count is about
+  5 microvolts (200 counts a millivolt); it needs a printed strip with a clean beat to confirm before a strip says
+  "10 mm/mV". No 12-lead has been seen (sections 905/906 are empty in his report): that needs a report with one in it.
+  ESO side, from his two captures (2026-12-22): the top-right menu's "Cardiac Monitor Files" is ESO's ordinary
+  attachment list asked for with `GET /PatientCareRecords/{id}/Attachments?filter=cardiac`; how an attachment comes
+  to count as cardiac is not known (the page has no upload there). ESO Save's own upload makes an ordinary attachment.
 - **0.3.2 WORKS with the real monitor (the owner, 2026-12-22).** He sent "all" (the full report) from the LIFEPAK to
   the display board: the vitals came in, and the monitor's count stopped at about 8 percent, which is the board
   sending it to the end of the file once the first block is in (`wantOnly`), as meant. So the two 0.3.2 fixes held
