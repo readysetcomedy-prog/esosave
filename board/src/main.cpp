@@ -28,6 +28,7 @@
 #include <Preferences.h>
 #include "sample_file.h"
 #include "zmodem.h"
+#include "ecgkeep.h"
 #ifdef HAS_DISPLAY
 #include <TFT_eSPI.h>
 #include <driver/rtc_io.h>
@@ -35,7 +36,7 @@
 #include "battery.h"
 #endif
 
-#define FW_VERSION "0.4.0"
+#define FW_VERSION "0.4.1"
 #define PAIR_PIN "0000"           // for a sender that pairs the old way and asks for a passcode (the monitor may)
 #define UUID_SVC  "7e5a0001-0947-411f-9225-84a1af6b1f7c"
 #define UUID_INFO "7e5a0002-0947-411f-9225-84a1af6b1f7c"
@@ -43,8 +44,7 @@
 #define UUID_DATA "7e5a0004-0947-411f-9225-84a1af6b1f7c"
 #define KEEP_MAX 32768            // the most of a transmission that is kept: its first block (a few thousand bytes on a real call)
 #define NEWEST "/newest.bin"
-#define WHOLE "/whole.bin"        // the whole of the newest transmission, when the tablet has asked for whole reports to be kept
-#define COMING "/coming.bin"      // a whole report on its way in
+#define WHOLE "/whole.bin"        // the newest transmission's vitals AND the ECG around them, when the tablet has asked for the ECG
 
 static BluetoothSerial SerialBT;
 static Preferences prefs;
@@ -63,11 +63,13 @@ static char lastSaid[72] = "";   // how the last receive ended, for the tablet's
 static char heldWhen[20] = "";   // when the monitor was switched on for the record that is held ("09/23 18:48"), from the record itself
 static uint32_t heldAt = 0;      // millis() when it came in (0: before this power-up)
 static volatile bool sending = false;   // it is going to the tablet right now
-// The whole report (the owner, 2026-12-22: the ECG too, as a choice made in ESO Save; vitals only stays what happens until
-// the tablet says otherwise). The tablet's choice is kept here (`keepAll`); with it on, a transmission is taken whole and
-// written to the flash as it comes, beside its first block, which is kept as before.
-static bool keepAll = false; static uint32_t wholeLen = 0, wholeId = 0;      // the whole report held, and which transmission it is of
-static File coming; static bool comingOpen = false; static uint32_t comingLen = 0; static uint8_t comingBuf[4096]; static size_t comingN = 0;
+// The ECG (the owner, 2026-12-22: as a choice made in ESO Save; vitals only stays what happens until the tablet says
+// otherwise). The tablet's choice is kept here (`keepAll`). With it on, a transmission is heard out instead of being cut
+// short after its first block, and the pieces of ECG around each blood pressure are picked out of it as it passes
+// (ecgkeep.h). NOTHING IS WRITTEN TO THE FLASH WHILE THE MONITOR IS SENDING: 0.4.0 wrote the whole report as it came,
+// and the real monitor crawled (3 percent in ten minutes). What is kept goes to the flash when the monitor has finished.
+static bool keepAll = false; static uint32_t wholeLen = 0, wholeId = 0;      // the vitals-and-ECG file held, and which transmission it is of
+static EcgIntake intake; static bool keeping = false, keepSkip = false;
 static volatile uint8_t modeWanted = 0; static volatile bool sendAllWanted = false; static volatile int32_t rewindTo = -1; static volatile uint8_t sendPct = 255;
 static void batteryWord(char *t, size_t n);   // "70%", "Charging", "Full", "USB"; "none" on a board with no battery to read
 static void wholeStop(uint8_t why);
@@ -120,34 +122,26 @@ static void btData(const uint8_t *d, size_t n) {
 }
 static char lastNumbers[48] = "";   // the last failed receive in numbers, for the screen
 static void zSend(const uint8_t *p, size_t n, void *) { SerialBT.write(p, n); }
-static void comingDrop() { if (comingOpen) { coming.close(); comingOpen = false; } LittleFS.remove(COMING); }
 static void zFile(const char *name, uint32_t size, void *) {
-  rxLen = 0; rxKeep = 0; rxOpen = true; ringLost = 0; comingLen = 0; comingN = 0;
-  if (comingOpen) comingDrop();
-  if (keepAll && fsOk && size) {                       // to be kept whole: room is made for it if there is not enough
-    if (wholeActive()) wholeStop(2);                   // the one going to the tablet is about to be replaced
-    LittleFS.remove(COMING);
-    size_t room = LittleFS.totalBytes() - LittleFS.usedBytes();
-    if ((size_t)size + 65536 > room) { LittleFS.remove(WHOLE); wholeLen = 0; wholeId = 0; prefs.putUInt("wid", 0); room = LittleFS.totalBytes() - LittleFS.usedBytes(); }
-    if ((size_t)size + 65536 <= room) { coming = LittleFS.open(COMING, "w"); comingOpen = (bool)coming; }
-  }
-  Serial.printf("receiving \"%s\", %u bytes%s\n", name, (unsigned)size, comingOpen ? ", kept whole" : ""); setInfo();
+  rxLen = 0; rxKeep = 0; rxOpen = true; ringLost = 0; keeping = keepAll; keepSkip = false; intake.begin(rxBuf, KEEP_MAX);
+  Serial.printf("receiving \"%s\", %u bytes%s\n", name, (unsigned)size, keepAll ? ", for its ECG too" : ""); setInfo();
 }
+
 static void zData(uint32_t at, const uint8_t *p, size_t n, void *) {
-  if (at < KEEP_MAX) { size_t room = KEEP_MAX - at, take = n < room ? n : room; memcpy(rxBuf + at, p, take); if (at + take > rxLen) rxLen = at + take; }
-  // the first block says how long it is in its own first bytes: that much is wanted, and no more
-  if (!rxKeep && rxLen >= 6) {
-    uint32_t block = (uint32_t)rxBuf[2] | ((uint32_t)rxBuf[3] << 8) | ((uint32_t)rxBuf[4] << 16) | ((uint32_t)rxBuf[5] << 24);
-    if (block >= 24 && block <= KEEP_MAX) { rxKeep = block; if (!comingOpen) zrx.wantOnly = block; }   // kept whole: nothing is skipped
-  }
-  // the whole of it, to the flash four thousand bytes at a time; a piece asked for again comes at the place it stands at
-  if (comingOpen && at == comingLen) {
-    while (n) {
-      size_t take = sizeof(comingBuf) - comingN; if (take > n) take = n;
-      memcpy(comingBuf + comingN, p, take); comingN += take; comingLen += take; p += take; n -= take;
-      if (comingN == sizeof(comingBuf)) { if (coming.write(comingBuf, comingN) != comingN) { comingDrop(); return; } comingN = 0; }
+  if (!keepAll) {
+    if (at < KEEP_MAX) { size_t room = KEEP_MAX - at, take = n < room ? n : room; memcpy(rxBuf + at, p, take); if (at + take > rxLen) rxLen = at + take; }
+    // the first block says how long it is in its own first bytes: that much is wanted, and no more
+    if (!rxKeep && rxLen >= 6) {
+      uint32_t block = (uint32_t)rxBuf[2] | ((uint32_t)rxBuf[3] << 8) | ((uint32_t)rxBuf[4] << 16) | ((uint32_t)rxBuf[5] << 24);
+      if (block >= 24 && block <= KEEP_MAX) { rxKeep = block; zrx.wantOnly = block; }
     }
+    return;
   }
+  // For the ECG too (ecgkeep.h): the first block into the holding area as before, everything after it only past the picker.
+  // Once what is wanted has all gone by, the rest of the report is passed over, the way a vitals-only receive passes over
+  // everything after the first block.
+  intake.data(at, p, n); rxLen = intake.len; rxKeep = intake.first;
+  if (intake.past() && !keepSkip) { keepSkip = true; zrx.wantOnly = zrx.got() + 1; }
 }
 static void zDone(bool ok, const char *why, void *) {
   const bool had = rxOpen; rxOpen = false;
@@ -165,16 +159,19 @@ static void zDone(bool ok, const char *why, void *) {
     snprintf(lastNumbers, sizeof(lastNumbers), "%u of %u, bad %u, again %u, lost %u", (unsigned)zrx.got(), (unsigned)zrx.size(), (unsigned)zrx.bad, (unsigned)zrx.asked, (unsigned)ringLost);
     Serial.printf("receive failed: %s (%s)\n", ok ? "too little came" : why, lastNumbers);
   }
-  // the whole report: kept only if all of it came and its first block was kept as this transmission; an older one goes either way
-  if (comingOpen) {
-    bool whole = ok && heldAt && lastFail == 0 && comingLen == zrx.size();
-    if (whole && comingN) whole = coming.write(comingBuf, comingN) == comingN;
-    coming.close(); comingOpen = false;
-    if (whole) { LittleFS.remove(WHOLE); whole = LittleFS.rename(COMING, WHOLE); }
-    if (whole) { wholeLen = comingLen; wholeId = heldId; prefs.putUInt("wid", wholeId); Serial.printf("kept the whole report, %u bytes\n", (unsigned)wholeLen); }
-    else LittleFS.remove(COMING);
+  // The ECG: the first block and, after it, the pieces that were picked, as one file for the tablet. Written now, with the
+  // monitor finished. It is kept even if the report ended badly part way: the pieces that came are whole and checked.
+  if (keeping && intake.picking && lastFail == 0 && wholeId != heldId && intake.keep.pieces() > 0) {
+    if (wholeActive()) wholeStop(2);
+    File f = LittleFS.open(WHOLE, "w"); size_t wrote = 0; bool good = (bool)f;
+    if (good) { good = f.write(rxBuf, rxKeep) == rxKeep; wrote = rxKeep; }
+    if (good) good = intake.keep.finish([&](const uint8_t *q, size_t len) { wrote += len; return f.write(q, len) == len; });
+    if (f) f.close();
+    if (good) { wholeLen = wrote; wholeId = heldId; prefs.putUInt("wid", wholeId); Serial.printf("kept its ECG too: %d pieces, %u bytes with the vitals\n", intake.keep.pieces(), (unsigned)wholeLen); }
+    else LittleFS.remove(WHOLE);
   }
-  if (wholeId != heldId && wholeLen) { if (wholeActive()) wholeStop(2); LittleFS.remove(WHOLE); wholeLen = 0; wholeId = 0; prefs.putUInt("wid", 0); }   // the whole one held is of an earlier transmission
+  keeping = false;
+  if (wholeId != heldId && wholeLen) { if (wholeActive()) wholeStop(2); LittleFS.remove(WHOLE); wholeLen = 0; wholeId = 0; prefs.putUInt("wid", 0); }   // the one held is of an earlier transmission
   zrx.wantOnly = 0;
   setInfo();
 }
@@ -326,7 +323,8 @@ static void screen(bool monitor) {
   else snprintf(c, sizeof(c), "Holds the made-up test vitals");
   if (wholeLen && wholeId == heldId && strlen(c) + 6 < sizeof(c)) strcat(c, " +ECG");                    // the whole report of it is held too
   if (lastFail && now - lastFail < 120000 && lastNumbers[0]) snprintf(c, sizeof(c), "%s", lastNumbers);   // a failure, in numbers, for two minutes
-  snprintf(d, sizeof(d), "Passcode %s    v%s", PAIR_PIN, FW_VERSION);
+  snprintf(d, sizeof(d), "Passcode %s  v%s  %uK", PAIR_PIN, FW_VERSION, (unsigned)(ESP.getFreeHeap() / 1024));   // the last number: memory free, in thousands of bytes
+  if (zrx.busy() && zrx.inFile()) snprintf(c, sizeof(c), "bad %u again %u lost %u%s", (unsigned)zrx.bad, (unsigned)zrx.asked, (unsigned)ringLost, keepAll ? (keepSkip ? " ecg in" : " +ecg") : "");   // how the receive is going, as it goes
   // a button held: off after three seconds, said while it is held
   static uint32_t heldSince = 0; const bool down = digitalRead(PIN_BTN) == LOW || digitalRead(PIN_BTN2) == LOW, working = (zrx.busy() && zrx.inFile()) || sending;
   if (!down || working) heldSince = 0; else if (!heldSince) heldSince = now;
@@ -365,8 +363,8 @@ void setup() {
   screenBegin();
   fsOk = LittleFS.begin(true);                                        // true: made ready the first time (a few seconds, once)
   if (fsOk && LittleFS.exists(NEWEST)) { File f = LittleFS.open(NEWEST, "r"); if (f) { heldLen = f.size() <= KEEP_MAX ? f.size() : 0; f.close(); } }
-  if (fsOk) {                                                         // the whole report, if the one held is of the newest transmission; anything else left over goes
-    LittleFS.remove(COMING);
+  if (fsOk) {                                                         // the vitals-and-ECG file, if the one held is of the newest transmission; anything else left over goes
+    LittleFS.remove("/coming.bin");
     if (heldLen && wholeId == heldId && LittleFS.exists(WHOLE)) { File f = LittleFS.open(WHOLE, "r"); if (f) { wholeLen = f.size(); f.close(); } }
     if (!wholeLen) { LittleFS.remove(WHOLE); wholeId = 0; }
   }
@@ -409,8 +407,8 @@ void loop() {
   if (sendAllWanted && connected && !(zrx.busy() && zrx.inFile())) { sendAllWanted = false; wholeStart(); }
   wholePump();
   // the tablet
-  // a whole report takes the monitor minutes to send: a tablet that asks meanwhile is told so (7f 03), not left waiting
-  if ((sendWanted || sendAllWanted) && connected && comingOpen && zrx.busy()) { sendWanted = false; sendAllWanted = false; uint8_t b[2] = { 0x7f, 3 }; frame(b, 2); }
+  // heard out for its ECG, a report takes the monitor minutes: a tablet that asks meanwhile is told so (7f 03), not left waiting
+  if ((sendWanted || sendAllWanted) && connected && keepAll && zrx.busy() && zrx.inFile()) { sendWanted = false; sendAllWanted = false; uint8_t b[2] = { 0x7f, 3 }; frame(b, 2); }
   if (sendWanted && connected && !(zrx.busy() && zrx.inFile())) { sendWanted = false; if (wholeActive()) wholeStop(0); sendNewest(); }   // not in the middle of a receive: it waits its turn
   if (!connected && wasConnected) { delay(300); BLEDevice::startAdvertising(); }   // found again after the tablet lets go
   wasConnected = connected;

@@ -55,6 +55,26 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **Board 0.4.0 FAILED on the real monitor; 0.4.1 keeps the ECG another way (2026-12-22).** The owner, with 0.4.0
+  set to keep whole reports: "10 minutes and only 3% of the data"; the board went on receiving and never gave up.
+  Why is not known from here. The two things 0.4.0 did while the monitor was sending that 0.3.2 did not: it wrote the
+  report to the flash as it came (LittleFS, 4 KB at a time), and it used more memory. **0.4.1 does neither.** A report
+  is still heard out (not cut short after its first block) when the tablet has asked for the ECG, but nothing is
+  written while the monitor sends: `src/ecgkeep.h` reads the lines with a blood pressure out of the first block, then
+  judges each five-second piece of lead II as it goes past (the code table and the index come before the waveform in
+  a block, so no block is held whole) and keeps only the pieces within six seconds of such a line, in the room behind
+  the first block in the 32 KB holding area (about 50 pieces, 16 or so blood pressures; no room is no more pieces,
+  not a failure). When the monitor has finished, the first block and the kept pieces, as ONE block in the monitor's
+  layout, are written as `/whole.bin`: that is what `04` hands the tablet now, with the same pieces-again scheme. It
+  is a few kilobytes, not hundreds, so the tablet's pull is seconds again. Once the report is past the last line
+  wanted, the rest is passed over (`wantOnly`), as a vitals-only receive does after the first block. A call with no
+  blood pressure keeps no ECG. Nothing changed in ESO Save or the app: the file reads like any other.
+  Checked on a computer (`tools/ecgkeep_host.cpp`, fed in uneven pieces, then `node tools/ecgkeep_check.mjs whole
+  kept`): the owner's real report, 614,264 bytes, comes to 15,619 with every strip ESO Save would draw the same,
+  sample for sample, over six different chunkings; the made-up full report likewise. The screen now shows how a
+  receive is going as it goes ("bad N again N lost N", and "+ecg" then "ecg in"), and the bottom line ends with the
+  memory free in thousands of bytes ("41K"): **if it crawls again, those numbers say why.** Files:
+  `release/esosave-board-display-0.4.1.bin`, `esosave-board-0.4.1.bin`. Compiled, not run on a board.
 - **iPad build 24 (2026-12-22): ESO Save 0.20.27**, asked for by the owner ("Build and submit iPad"). Expo build
   `6a8a6a6d-0bd9-41d1-a5f0-49fbca63e416`, submitted to Apple (Expo submission FINISHED). The changed Bluetooth module
   compiled with Apple's tools first time. It carries the ECG import, the battery reminder and the new not-found
