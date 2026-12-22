@@ -12,7 +12,7 @@ console.log(`power on ${r.start}, off ${r.stop}, ${r.rows.length} lines`); for (
 if (!file) {
   assert.equal(r.start, '2026-12-21T09:00:00'); assert.equal(r.stop, '2026-12-21T09:40:00'); assert.equal(r.rows.length, 10);
   { const { tick, ...first } = r.rows[0]; assert.ok(tick > 0, 'a line carries the monitor\'s own clock count'); assert.deepEqual(first, { time: '2026-12-21T09:04:00', kind: 'Vital Signs', hr: null, spo2: 97, pulse: 84, bp: null }, 'no ECG yet: no heart rate'); }
-  assert.deepEqual(r.rows[1], { time: '2026-12-21T09:05:30', kind: 'NIBP', hr: 82, spo2: 97, pulse: 83, bp: { sys: 142, dia: 88, mean: 106, pulse: 82 } });
+  assert.deepEqual(r.rows[1], { time: '2026-12-21T09:05:30', tick: 165000, kind: 'NIBP', hr: 82, spo2: 97, pulse: 83, bp: { sys: 142, dia: 88, mean: 106, pulse: 82 } });
   assert.deepEqual(r.rows[6].bp, { sys: null, dia: 80, mean: 98, pulse: 74 }, 'a pressure with no systolic');
   assert.deepEqual([r.rows[9].hr, r.rows[9].spo2, r.rows[9].pulse], [72, null, null], 'the probe off: no SpO2');
   assert.equal(decodeVitals(new Uint8Array(10)).ok, false); assert.equal(decodeVitals(new Uint8Array(4000)).ok, false, 'not a transmission');
