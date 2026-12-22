@@ -27,15 +27,16 @@ class ZReceiver {
   uint32_t wantOnly = 0;            // 0: the whole file
 
   // a sender has connected: say we are ready, and keep saying so until it starts
-  void begin(uint32_t now) { reset(); active = true; lastRx = lastTx = now; started = now; sendRinit(); }
+  void begin(uint32_t now) { reset(); active = true; clock = lastRx = lastTx = now; started = now; bad = asked = 0; sendRinit(); }
   bool busy() const { return active; }
   uint32_t got() const { return received; }       // bytes of the file taken so far
   uint32_t size() const { return fileSize; }      // what the sender said its size is (0: not said)
   bool inFile() const { return haveFile; }
+  uint32_t bad = 0, asked = 0;                    // pieces that failed their check, and times the sender was asked to send again
 
   void feed(uint8_t c, uint32_t now) {
     if (!active) return;
-    lastRx = now;
+    clock = lastRx = now;
     // five CANs in a row, at any time: the sender gave up
     if (c == 0x18) { if (++cans >= 5) { finish(false, "The sender stopped the transfer."); return; } } else cans = 0;
     switch (st) {
@@ -47,14 +48,17 @@ class ZReceiver {
     }
   }
 
+  // Patience (the first real monitor, 2026-12-22: it crawled and then stopped): a sender is asked again only after ten
+  // seconds of nothing, as every ZMODEM receiver does. Asking every three, as this first did, piles requests up in a
+  // sender that is slow to start, and it starts over for each one it finds waiting.
   void tick(uint32_t now) {
     if (!active) return;
+    clock = now;
     if (st == S_OO && now - lastRx > 1500) { finish(true, ""); return; }        // the "OO" is a courtesy: not every sender sends it
-    if (now - lastRx > 60000) { finish(false, "The sender went quiet."); return; }
-    if (now - lastTx < 3000 || now - lastRx < 3000) return;
-    if (++retries > 12) { finish(false, "The sender did not answer."); return; }
-    if (!haveFile) sendRinit(); else sendPos(ZRPOS, expect);                    // say it again
-    lastTx = now;
+    if (now - lastRx < 10000 || now - lastTx < 10000) return;
+    if (++retries > 6) { finish(false, haveFile ? "The sender went quiet." : "The sender did not answer."); return; }
+    if (!haveFile) sendRinit();
+    else { st = S_IDLE; bn = 0; tail = 0; esc = false; asked++; sendPos(ZRPOS, expect); }   // it will start again with a header: be ready for one
   }
 
  private:
@@ -64,7 +68,7 @@ class ZReceiver {
   enum State { S_IDLE, S_HEX, S_BIN, S_DATA, S_OO };
 
   bool active = false; State st = S_IDLE;
-  uint32_t lastRx = 0, lastTx = 0, started = 0; int retries = 0, cans = 0, oo = 0;
+  uint32_t lastRx = 0, lastTx = 0, started = 0, clock = 0; int retries = 0, cans = 0, oo = 0;
   // looking for a header
   int pads = 0; bool sawDle = false;
   // a header being read
@@ -102,6 +106,7 @@ class ZReceiver {
     out[n++] = D[(c >> 12) & 15]; out[n++] = D[(c >> 8) & 15]; out[n++] = D[(c >> 4) & 15]; out[n++] = D[c & 15];
     out[n++] = '\r'; out[n++] = '\n';
     if (type != ZFIN && type != ZACK) out[n++] = 0x11;   // XON, as every ZMODEM does after a header
+    lastTx = clock;
     if (send) send(out, n, ctx);
   }
   void sendRinit() { const uint8_t h[4] = { 0, 0, 0, 0x01 | 0x02 | 0x20 }; hexHeader(ZRINIT, h); }   // full duplex, may write while receiving, 32-bit check understood
@@ -152,7 +157,7 @@ class ZReceiver {
                        : crc16(hb, 5) == (uint16_t)((hb[5] << 8) | hb[6]);
     if (ok) header(hb[0], hb + 1, crc32hdr, false); else nak();
   }
-  void nak() { if (haveFile) sendPos(ZRPOS, expect); else { const uint8_t h[4] = { 0, 0, 0, 0 }; hexHeader(ZNAK, h); } }
+  void nak() { bad++; if (haveFile) { asked++; sendPos(ZRPOS, expect); } else { const uint8_t h[4] = { 0, 0, 0, 0 }; hexHeader(ZNAK, h); } }
   static uint32_t pos(const uint8_t *h) { return (uint32_t)h[0] | ((uint32_t)h[1] << 8) | ((uint32_t)h[2] << 16) | ((uint32_t)h[3] << 24); }
   // a hex header ends with a carriage return and a line feed, which are not part of the data that follows it
   void startData(int forFrame, bool crc32, bool afterHex) { frame = forFrame; dataCrc32 = crc32; st = S_DATA; bn = 0; tail = 0; esc = false; eol = afterHex ? 2 : 0; }
@@ -216,7 +221,7 @@ class ZReceiver {
     // the file's own bytes
     if (n && !skipping) { if (data) data(received, buf, n, ctx); }
     received += (uint32_t)n; expect += (uint32_t)n;
-    if (wantOnly && !skipping && fileSize > wantOnly && received >= wantOnly && expect < fileSize) {
+    if (wantOnly && !skipping && fileSize > wantOnly + 8192 && received >= wantOnly && expect < fileSize) {   // only when there is a lot left: a short file is simply taken whole
       // enough: the sender is sent to the end of its file, where it has nothing left to send but "that is all"
       skipping = true; expect = fileSize; st = S_IDLE; sendPos(ZRPOS, fileSize);
       return;

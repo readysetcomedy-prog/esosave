@@ -55,6 +55,22 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **Board program 0.3.2 (2026-12-22): the first real transmission failed, and why.** The owner sent one set of vitals
+  from the real monitor to the display board on 0.3.1: it crawled ("2 minutes" to 45 percent on the monitor), then the
+  board said NOT RECEIVED, "The sender went quiet." Two faults found by reading the code, **neither yet proven on the
+  monitor**: (1) arduino-esp32's BluetoothSerial keeps 512 bytes of what arrives and silently discards the rest
+  (`RX_QUEUE_SIZE 512`, "RX Full! Discarding"); a vitals report is 4,420 bytes in a burst, so any moment the loop was
+  busy lost bytes, each loss a failed check and a request to send again. Now `SerialBT.onData(btData)` puts every byte
+  straight into a 16 KB ring of our own (lost bytes are counted). (2) the receiver asked again after 3 seconds of
+  quiet; a sender slow to start (this monitor is) finds several requests waiting and starts over for each. Now 10
+  seconds, as other ZMODEM receivers, and the receiver readies itself for a fresh header when it asks. Also: once the
+  first block (the vitals) is whole it is kept however the rest ended; the skip to the end of a long report is tried
+  only when more than 8 KB is left (a vitals-only report is one block and is taken plainly); the tablet is not served
+  in the middle of a receive; a failed receive shows its numbers on the screen for two minutes
+  ("got of size, bad N, again N, lost N": bad = pieces failing their check, again = times asked to resend, lost = bytes
+  the ring could not hold). Host checks against `sz` with the real files pass (7 modes and 4 damaged-byte runs).
+  From his photo of 0.3.1: the screen layout reads well; it showed "70%" with a USB cable in, so if that cable was
+  powered the gauge's charging detection did not trip (not yet asked).
 - **iPad build 23 (2026-12-22): ESO Save 0.20.26**, asked for by the owner ("yes let's go ahead and build for ipad").
   Expo build `02b6732e-69b0-47ea-8309-d1daa0a4f6d8`, submitted to Apple (Expo submission FINISHED). It carries the
   three 0.20.26 changes: the AI paperwork reader switched by kind of paper, no strip reading once the monitor's vitals

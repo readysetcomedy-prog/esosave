@@ -35,7 +35,7 @@
 #include "battery.h"
 #endif
 
-#define FW_VERSION "0.3.1"
+#define FW_VERSION "0.3.2"
 #define PAIR_PIN "0000"           // for a sender that pairs the old way and asks for a passcode (the monitor may)
 #define UUID_SVC  "7e5a0001-0947-411f-9225-84a1af6b1f7c"
 #define UUID_INFO "7e5a0002-0947-411f-9225-84a1af6b1f7c"
@@ -96,8 +96,18 @@ static void setInfo() {
 }
 
 // ---- the monitor's side: old Bluetooth, ZMODEM
+// What arrives is taken straight from the radio into a holding area of our own. The Bluetooth library's own holds 512
+// bytes and throws away what does not fit, without a word: a vitals report is 4,400 bytes and comes in a burst, so any
+// moment the board was busy (drawing the screen) lost a piece of it, and the monitor had to be asked again and again
+// (the first real monitor, 2026-12-22: two minutes to reach 45 percent, then nothing).
+#define RING 16384                // a power of two
+static uint8_t ring[RING]; static volatile uint32_t ringIn = 0, ringOut = 0, ringLost = 0;
+static void btData(const uint8_t *d, size_t n) {
+  for (size_t i = 0; i < n; i++) { if (ringIn - ringOut >= RING) { ringLost += n - i; return; } ring[ringIn & (RING - 1)] = d[i]; ringIn = ringIn + 1; }
+}
+static char lastNumbers[48] = "";   // the last failed receive in numbers, for the screen
 static void zSend(const uint8_t *p, size_t n, void *) { SerialBT.write(p, n); }
-static void zFile(const char *name, uint32_t size, void *) { rxLen = 0; rxKeep = 0; rxOpen = true; Serial.printf("receiving \"%s\", %u bytes\n", name, (unsigned)size); setInfo(); }
+static void zFile(const char *name, uint32_t size, void *) { rxLen = 0; rxKeep = 0; rxOpen = true; ringLost = 0; Serial.printf("receiving \"%s\", %u bytes\n", name, (unsigned)size); setInfo(); }
 static void zData(uint32_t at, const uint8_t *p, size_t n, void *) {
   if (at < KEEP_MAX) { size_t room = KEEP_MAX - at, take = n < room ? n : room; memcpy(rxBuf + at, p, take); if (at + take > rxLen) rxLen = at + take; }
   // the first block says how long it is in its own first bytes: that much is wanted, and no more
@@ -110,14 +120,17 @@ static void zDone(bool ok, const char *why, void *) {
   const bool had = rxOpen; rxOpen = false;
   if (!had) return;                                   // nothing was ever started: a caller that said nothing, not a failure to report
   const uint32_t want = rxKeep ? rxKeep : rxLen;
-  if (ok && rxLen >= want && want >= 24 && fsOk) {
+  // The first block is the vitals, and every piece of it has passed its check: once it is whole it is kept, however the
+  // rest of the transmission ended.
+  if ((ok || (rxKeep && rxLen >= rxKeep)) && rxLen >= want && want >= 24 && fsOk) {
     File f = LittleFS.open(NEWEST, "w");
     if (f && f.write(rxBuf, want) == want) { f.close(); heldLen = want; heldId++; prefs.putUInt("id", heldId); recordWhen(rxBuf, want, heldWhen, sizeof(heldWhen)); prefs.putString("when", heldWhen); heldAt = millis(); lastFail = 0; snprintf(lastSaid, sizeof(lastSaid), "last receive ok"); Serial.printf("kept %u bytes as transmission %u\n", (unsigned)want, (unsigned)heldId); }
     else { if (f) f.close(); lastFail = millis(); snprintf(lastSaid, sizeof(lastSaid), "last receive could not be kept"); }
   } else {
     lastFail = millis();
     snprintf(lastSaid, sizeof(lastSaid), "last receive failed: %s", ok ? "too little came" : why);
-    Serial.printf("receive failed: %s\n", ok ? "too little came" : why);
+    snprintf(lastNumbers, sizeof(lastNumbers), "%u of %u, bad %u, again %u, lost %u", (unsigned)zrx.got(), (unsigned)zrx.size(), (unsigned)zrx.bad, (unsigned)zrx.asked, (unsigned)ringLost);
+    Serial.printf("receive failed: %s (%s)\n", ok ? "too little came" : why, lastNumbers);
   }
   zrx.wantOnly = 0;
   setInfo();
@@ -213,11 +226,12 @@ static void screen(bool monitor) {
     if (zrx.size()) snprintf(b, sizeof(b), "%u of %u KB from the monitor", (unsigned)(zrx.got() / 1024), (unsigned)((zrx.size() + 1023) / 1024)); else snprintf(b, sizeof(b), "%u KB from the monitor", (unsigned)(zrx.got() / 1024));
   } else if (sending) { color = TFT_CYAN; snprintf(a, sizeof(a), "SENDING"); snprintf(b, sizeof(b), "to the tablet"); }
   else if (sentAt && now - sentAt < 15000) { color = TFT_CYAN; snprintf(a, sizeof(a), "SENT"); snprintf(b, sizeof(b), "the tablet has it"); }
-  else if (lastFail && now - lastFail < 30000) { color = TFT_RED; snprintf(a, sizeof(a), "NOT RECEIVED"); snprintf(b, sizeof(b), "%.30s", lastSaid[0] ? lastSaid + (strncmp(lastSaid, "last receive failed: ", 21) ? 0 : 21) : "send it again"); }
+  else if (lastFail && now - lastFail < 120000) { color = TFT_RED; snprintf(a, sizeof(a), "NOT RECEIVED"); snprintf(b, sizeof(b), "%.30s", lastSaid[0] ? lastSaid + (strncmp(lastSaid, "last receive failed: ", 21) ? 0 : 21) : "send it again"); }
   else if (heldAt && now - heldAt < 20000) { color = TFT_GREEN; snprintf(a, sizeof(a), "RECEIVED"); snprintf(b, sizeof(b), "ready for the tablet"); }
   else { color = TFT_GREEN; snprintf(a, sizeof(a), "READY"); snprintf(b, sizeof(b), monitor ? "the monitor is connected" : connected ? "the tablet is connected" : "waiting"); }
   if (heldLen) { if (heldAt) snprintf(c, sizeof(c), "Holds %s, %u min ago", heldWhen[0] ? heldWhen : "a record", (unsigned)((now - heldAt) / 60000)); else snprintf(c, sizeof(c), "Holds %s (earlier)", heldWhen[0] ? heldWhen : "a record"); }
   else snprintf(c, sizeof(c), "Holds the made-up test vitals");
+  if (lastFail && now - lastFail < 120000 && lastNumbers[0]) snprintf(c, sizeof(c), "%s", lastNumbers);   // a failure, in numbers, for two minutes
   snprintf(d, sizeof(d), "Passcode %s    v%s", PAIR_PIN, FW_VERSION);
   // a button held: off after three seconds, said while it is held
   static uint32_t heldSince = 0; const bool down = digitalRead(PIN_BTN) == LOW || digitalRead(PIN_BTN2) == LOW, working = (zrx.busy() && zrx.inFile()) || sending;
@@ -255,6 +269,7 @@ void setup() {
   fsOk = LittleFS.begin(true);                                        // true: made ready the first time (a few seconds, once)
   if (fsOk && LittleFS.exists(NEWEST)) { File f = LittleFS.open(NEWEST, "r"); if (f) { heldLen = f.size() <= KEEP_MAX ? f.size() : 0; f.close(); } }
   // old Bluetooth first (a serial port the monitor can send to), then BLE beside it
+  SerialBT.onData(btData);
   SerialBT.setPin(PAIR_PIN);
   SerialBT.begin(deviceName);
   zrx.send = zSend; zrx.data = zData; zrx.file = zFile; zrx.done = zDone;
@@ -285,11 +300,11 @@ void loop() {
   if (!monitor && monitorWas && zrx.busy()) { zrx.feed(0x18, now); zrx.feed(0x18, now); zrx.feed(0x18, now); zrx.feed(0x18, now); zrx.feed(0x18, now); }   // it let go mid-way: over, as if it had said stop
   monitorWas = monitor;
   static uint32_t lastInfo = 0;
-  while (SerialBT.available()) { const int c = SerialBT.read(); if (c < 0) break; if (!zrx.busy()) { zrx.wantOnly = 0; zrx.begin(now); } zrx.feed((uint8_t)c, millis()); }
+  while (ringOut != ringIn) { const uint8_t c = ring[ringOut & (RING - 1)]; ringOut = ringOut + 1; if (!zrx.busy()) { zrx.wantOnly = 0; zrx.begin(now); } zrx.feed(c, millis()); }
   zrx.tick(now);
   if (zrx.busy() && zrx.inFile() && now - lastInfo > 500) { lastInfo = now; setInfo(); }
   // the tablet
-  if (sendWanted && connected) { sendWanted = false; sendNewest(); }
+  if (sendWanted && connected && !(zrx.busy() && zrx.inFile())) { sendWanted = false; sendNewest(); }   // not in the middle of a receive: it waits its turn
   if (!connected && wasConnected) { delay(300); BLEDevice::startAdvertising(); }   // found again after the tablet lets go
   wasConnected = connected;
   screen(monitor);
