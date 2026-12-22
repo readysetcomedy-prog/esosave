@@ -55,6 +55,11 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **iPad build 23 (2026-12-22): ESO Save 0.20.26**, asked for by the owner ("yes let's go ahead and build for ipad").
+  Expo build `02b6732e-69b0-47ea-8309-d1daa0a4f6d8`, submitted to Apple (Expo submission FINISHED). It carries the
+  three 0.20.26 changes: the AI paperwork reader switched by kind of paper, no strip reading once the monitor's vitals
+  are in, and the monitor button on ESO's own Vitals page. The whole suite, run with it: 101 of 101 on both builds.
+  Not yet reported run on the iPad.
 - **Board program 0.3.1 (2026-12-22): off, and a steadier battery gauge.** The owner: the display board "is connecting
   to monitor" on 0.3.0 (whether a transmission came through is not reported yet), there was no way to turn it off, and
   the battery number jumped a few percent up and down and said 100% the moment it was plugged in. **Off:** either
