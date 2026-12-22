@@ -9,9 +9,13 @@ Do NOT run the whole suite after an edit, a fix, or a new version. The owner has
 than once (last on 2026-12-08, after it was run for five versions in a row): it takes about
 half an hour and holds everything up. While working, run only the tests that cover what was
 changed (`node --test --test-name-pattern="..." test/e2e.test.mjs`), then commit and push.
-The whole suite (both `dist/test` and `ESOSAVE_EXT_DIR=dist/test-inline`) is run once, when
-the owner asks for a tablet build or says a round of work is finished: not before, and not
-"to be safe".
+The whole suite (both `dist/test` and `ESOSAVE_EXT_DIR=dist/test-inline`) is NOT run before a
+tablet build either (the owner, 2026-12-22, after a build of a small vitals change waited on it:
+"I can literally build and test it faster... I get it for big changes, but man"). A tablet build
+starts the moment he says go, on the covering tests alone: he tests in the app anyway. The whole
+suite is run only when he asks for it, or for a big change (something shared by many parts, such
+as how a run is read or sent, sign-in, the settings sync, or the build itself), and even then
+alongside the build, never ahead of it. Not "to be safe".
 
 ## Monitor import from the LIFEPAK 15: the board is STARTED (2026-12-21); the monitor and the iPad side are not
 
