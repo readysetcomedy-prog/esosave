@@ -55,6 +55,11 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **0.3.2 WORKS with the real monitor (the owner, 2026-12-22).** He sent "all" (the full report) from the LIFEPAK to
+  the display board: the vitals came in, and the monitor's count stopped at about 8 percent, which is the board
+  sending it to the end of the file once the first block is in (`wantOnly`), as meant. So the two 0.3.2 fixes held
+  and the skip is honoured by the real monitor. The gauge's "Charging" also reads right on the real board. Not yet
+  told: what the monitor's screen says when it stops at 8 percent (done, or failed).
 - **Board program 0.3.2 (2026-12-22): the first real transmission failed, and why.** The owner sent one set of vitals
   from the real monitor to the display board on 0.3.1: it crawled ("2 minutes" to 45 percent on the monitor), then the
   board said NOT RECEIVED, "The sender went quiet." Two faults found by reading the code, **neither yet proven on the
