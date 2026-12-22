@@ -28,8 +28,12 @@
 #include <Preferences.h>
 #include "sample_file.h"
 #include "zmodem.h"
+#ifdef HAS_DISPLAY
+#include <TFT_eSPI.h>
+#endif
 
-#define FW_VERSION "0.2.0"
+#define FW_VERSION "0.3.0"
+#define PAIR_PIN "0000"           // for a sender that pairs the old way and asks for a passcode (the monitor may)
 #define UUID_SVC  "7e5a0001-0947-411f-9225-84a1af6b1f7c"
 #define UUID_INFO "7e5a0002-0947-411f-9225-84a1af6b1f7c"
 #define UUID_CTRL "7e5a0003-0947-411f-9225-84a1af6b1f7c"
@@ -51,6 +55,28 @@ static uint32_t heldId = 0, heldLen = 0; static bool fsOk = false;
 // a transmission on its way in
 static uint8_t rxBuf[KEEP_MAX]; static uint32_t rxLen = 0, rxKeep = 0; static bool rxOpen = false, monitorWas = false;
 static char lastSaid[72] = "";   // how the last receive ended, for the tablet's line of text
+static char heldWhen[20] = "";   // when the monitor was switched on for the record that is held ("09/23 18:48"), from the record itself
+static uint32_t heldAt = 0;      // millis() when it came in (0: before this power-up)
+static volatile bool sending = false;   // it is going to the tablet right now
+static uint32_t lastFail = 0;    // millis() of a receive that failed, for the screen
+
+// When the monitor was switched on, out of a transmission's first block: its event log's first "power on" line (the layout is
+// in CLAUDE.md). Only to show which call the board is holding; nothing is decided by it here.
+static void recordWhen(const uint8_t *d, size_t n, char *out, size_t outLen) {
+  out[0] = 0;
+  auto u16 = [&](size_t o) { return (uint32_t)d[o] | ((uint32_t)d[o + 1] << 8); };
+  auto u32 = [&](size_t o) { return (uint32_t)d[o] | ((uint32_t)d[o + 1] << 8) | ((uint32_t)d[o + 2] << 16) | ((uint32_t)d[o + 3] << 24); };
+  if (n < 24) return;
+  const uint32_t table = u32(10); if (table < 16 || 8 + table > n) return;
+  size_t at = 0, len = 0;
+  for (size_t o = 22; o + 10 <= 8 + table - 2; o += 10) if (u16(o) == 923) { len = u32(o + 2); at = u32(o + 6) + 1; }
+  if (!len || at + len > n) return;
+  for (size_t o = at + 14; o + 3 <= at + len - 2;) {
+    const size_t l = u16(o + 1); if (o + 3 + l > at + len) return;
+    if (l >= 18 && (d[o] == 0x14 || d[o] == 0x12)) { const uint32_t y = u16(o + 5); if (y >= 2000 && y < 2100) { snprintf(out, outLen, "%02u/%02u %02u:%02u", d[o + 7], d[o + 8], d[o + 9], d[o + 10]); return; } }
+    o += 3 + l;
+  }
+}
 
 static uint32_t crc32(uint32_t c, const uint8_t *p, size_t n) {
   for (size_t i = 0; i < n; i++) { c ^= p[i]; for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xedb88320 & (0 - (c & 1))); }
@@ -83,9 +109,10 @@ static void zDone(bool ok, const char *why, void *) {
   const uint32_t want = rxKeep ? rxKeep : rxLen;
   if (ok && rxLen >= want && want >= 24 && fsOk) {
     File f = LittleFS.open(NEWEST, "w");
-    if (f && f.write(rxBuf, want) == want) { f.close(); heldLen = want; heldId++; prefs.putUInt("id", heldId); snprintf(lastSaid, sizeof(lastSaid), "last receive ok"); Serial.printf("kept %u bytes as transmission %u\n", (unsigned)want, (unsigned)heldId); }
-    else { if (f) f.close(); snprintf(lastSaid, sizeof(lastSaid), "last receive could not be kept"); }
+    if (f && f.write(rxBuf, want) == want) { f.close(); heldLen = want; heldId++; prefs.putUInt("id", heldId); recordWhen(rxBuf, want, heldWhen, sizeof(heldWhen)); prefs.putString("when", heldWhen); heldAt = millis(); lastFail = 0; snprintf(lastSaid, sizeof(lastSaid), "last receive ok"); Serial.printf("kept %u bytes as transmission %u\n", (unsigned)want, (unsigned)heldId); }
+    else { if (f) f.close(); lastFail = millis(); snprintf(lastSaid, sizeof(lastSaid), "last receive could not be kept"); }
   } else {
+    lastFail = millis();
     snprintf(lastSaid, sizeof(lastSaid), "last receive failed: %s", ok ? "too little came" : why);
     Serial.printf("receive failed: %s\n", ok ? "too little came" : why);
   }
@@ -107,7 +134,11 @@ class Ctrl : public BLECharacteristicCallbacks {
 // one frame, then a breath: the radio takes a frame at a time and drops what it is handed faster than it can send
 static void frame(const uint8_t *b, size_t n) { chData->setValue((uint8_t *)b, n); chData->notify(); delay(12); }
 
-static void sendNewest() {
+static void sendNewestNow();
+static void screenNow();
+static uint32_t sentAt = 0;      // millis() when the tablet last took it, for the screen
+static void sendNewest() { sending = true; screenNow(); sendNewestNow(); sending = false; sentAt = millis(); screenNow(); }
+static void sendNewestNow() {
   uint16_t mtu = server->getPeerMTU(connId); if (mtu < 23) mtu = 23;
   size_t room = mtu - 3 - 3; if (room > 240) room = 240;            // 3 for the notification itself, 3 for a piece's own head
   uint8_t b[244];
@@ -126,15 +157,79 @@ static void sendNewest() {
   Serial.printf("sent %u bytes in %u pieces (mtu %u)\n", (unsigned)size, n, mtu);
 }
 
+// ---- the screen (the T-Display only): what the board is doing, in words big enough to read in a truck, and its battery
+#ifdef HAS_DISPLAY
+static TFT_eSPI tft = TFT_eSPI();
+static char shown[5][48]; static uint32_t shownColor = 0xffffffff, lastDraw = 0, brightUntil = 0; static int shownBatt = -2;
+#define PIN_BATT 34
+#define PIN_BATT_ON 14
+#define PIN_BTN 35
+// the battery, in percent; -1 while it is on USB power (the reading is then the charger's, not the battery's)
+static int batteryPercent() {
+  uint32_t mv = 0; for (int i = 0; i < 8; i++) mv += analogReadMilliVolts(PIN_BATT); mv = mv / 8 * 2;   // the board halves it before the pin
+  if (mv > 4300) return -1;
+  int p = (int)((mv - 3300) * 100 / (4150 - 3300)); return p < 0 ? 0 : p > 100 ? 100 : p;
+}
+static void line(int i, int y, int font, uint32_t color, const char *text) {
+  if (!strcmp(shown[i], text) && !(i == 1 && color != shownColor)) return;
+  strncpy(shown[i], text, sizeof(shown[i]) - 1); shown[i][sizeof(shown[i]) - 1] = 0;
+  tft.setTextFont(font); tft.setTextColor(color, TFT_BLACK); tft.setTextDatum(TL_DATUM); tft.setTextPadding(i == 0 ? 170 : 240); tft.drawString(text, 4, y);
+}
+static void screenBegin() {
+  pinMode(PIN_BATT_ON, OUTPUT); digitalWrite(PIN_BATT_ON, HIGH); pinMode(PIN_BTN, INPUT);
+  tft.init(); tft.setRotation(1); tft.fillScreen(TFT_BLACK);
+  ledcSetup(0, 5000, 8); ledcAttachPin(TFT_BL, 0); ledcWrite(0, 255);
+  memset(shown, 0, sizeof(shown));
+  brightUntil = millis() + 60000;
+}
+static void screen(bool monitor) {
+  const uint32_t now = millis();
+  if (now - lastDraw < 300) return; lastDraw = now;
+  char a[48], b[48], c[48], d[48]; uint32_t color = TFT_GREEN;
+  if (zrx.busy() && zrx.inFile()) {
+    color = TFT_YELLOW; snprintf(a, sizeof(a), "RECEIVING");
+    if (zrx.size()) snprintf(b, sizeof(b), "%u of %u KB from the monitor", (unsigned)(zrx.got() / 1024), (unsigned)((zrx.size() + 1023) / 1024)); else snprintf(b, sizeof(b), "%u KB from the monitor", (unsigned)(zrx.got() / 1024));
+  } else if (sending) { color = TFT_CYAN; snprintf(a, sizeof(a), "SENDING"); snprintf(b, sizeof(b), "to the tablet"); }
+  else if (sentAt && now - sentAt < 15000) { color = TFT_CYAN; snprintf(a, sizeof(a), "SENT"); snprintf(b, sizeof(b), "the tablet has it"); }
+  else if (lastFail && now - lastFail < 30000) { color = TFT_RED; snprintf(a, sizeof(a), "NOT RECEIVED"); snprintf(b, sizeof(b), "%.30s", lastSaid[0] ? lastSaid + (strncmp(lastSaid, "last receive failed: ", 21) ? 0 : 21) : "send it again"); }
+  else if (heldAt && now - heldAt < 20000) { color = TFT_GREEN; snprintf(a, sizeof(a), "RECEIVED"); snprintf(b, sizeof(b), "ready for the tablet"); }
+  else { color = TFT_GREEN; snprintf(a, sizeof(a), "READY"); snprintf(b, sizeof(b), monitor ? "the monitor is connected" : connected ? "the tablet is connected" : "waiting"); }
+  if (heldLen) { if (heldAt) snprintf(c, sizeof(c), "Holds %s, %u min ago", heldWhen[0] ? heldWhen : "a record", (unsigned)((now - heldAt) / 60000)); else snprintf(c, sizeof(c), "Holds %s (earlier)", heldWhen[0] ? heldWhen : "a record"); }
+  else snprintf(c, sizeof(c), "Holds the made-up test vitals");
+  snprintf(d, sizeof(d), "Passcode %s    v%s", PAIR_PIN, FW_VERSION);
+  // anything happening, or the button, brings the light up; a minute later it goes low to spare the battery
+  static char was[48] = ""; if (strcmp(was, a) || digitalRead(PIN_BTN) == LOW || monitor || sending) { strncpy(was, a, sizeof(was) - 1); brightUntil = now + 60000; }
+  ledcWrite(0, now < brightUntil ? 255 : 40);
+  line(0, 4, 2, TFT_WHITE, deviceName);
+  line(1, 30, 4, color, a); shownColor = color;
+  line(2, 62, 2, TFT_WHITE, b);
+  line(3, 86, 2, TFT_LIGHTGREY, c);
+  line(4, 112, 2, TFT_DARKGREY, d);
+  static uint32_t lastBatt = 0; static int p = -2;
+  if (p == -2 || now - lastBatt > 10000) { lastBatt = now; p = batteryPercent(); }
+  if (p != shownBatt) {
+    shownBatt = p; char t[12]; if (p < 0) snprintf(t, sizeof(t), "USB"); else snprintf(t, sizeof(t), "%d%%", p);
+    tft.setTextFont(2); tft.setTextColor(p >= 0 && p < 15 ? TFT_RED : p >= 0 && p < 30 ? TFT_YELLOW : TFT_GREEN, TFT_BLACK); tft.setTextDatum(TR_DATUM); tft.setTextPadding(60); tft.drawString(t, 236, 4);
+  }
+}
+static void screenNow() { lastDraw = 0; screen(SerialBT.hasClient()); }
+#else
+static void screenBegin() {}
+static void screen(bool) {}
+static void screenNow() {}
+#endif
+
 void setup() {
   Serial.begin(115200);
   uint64_t mac = ESP.getEfuseMac();
   snprintf(deviceName, sizeof(deviceName), "ESO Save %02X%02X", (uint8_t)(mac >> 32), (uint8_t)(mac >> 40));
   // what was received before the power went off
-  prefs.begin("esosave", false); heldId = prefs.getUInt("id", 0);
+  prefs.begin("esosave", false); heldId = prefs.getUInt("id", 0); prefs.getString("when", heldWhen, sizeof(heldWhen));
+  screenBegin();
   fsOk = LittleFS.begin(true);                                        // true: made ready the first time (a few seconds, once)
   if (fsOk && LittleFS.exists(NEWEST)) { File f = LittleFS.open(NEWEST, "r"); if (f) { heldLen = f.size() <= KEEP_MAX ? f.size() : 0; f.close(); } }
   // old Bluetooth first (a serial port the monitor can send to), then BLE beside it
+  SerialBT.setPin(PAIR_PIN);
   SerialBT.begin(deviceName);
   zrx.send = zSend; zrx.data = zData; zrx.file = zFile; zrx.done = zDone;
   BLEDevice::init(deviceName);
@@ -171,5 +266,6 @@ void loop() {
   if (sendWanted && connected) { sendWanted = false; sendNewest(); }
   if (!connected && wasConnected) { delay(300); BLEDevice::startAdvertising(); }   // found again after the tablet lets go
   wasConnected = connected;
+  screen(monitor);
   delay(zrx.busy() ? 1 : 20);
 }

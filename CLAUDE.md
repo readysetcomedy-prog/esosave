@@ -51,6 +51,17 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **Board program 0.3.0 (2026-12-22): the display board.** The LILYGO T-Display V1.1 and its battery came (the battery
+  he bought plugs in the right way round: the factory screen read 3.99 V from it). `platformio.ini` now has two
+  builds of the one program: `board` (plain) and `tdisplay` (`-DHAS_DISPLAY`, TFT_eSPI set up by build flags:
+  ST7789 135x240, MOSI 19, SCLK 18, CS 5, DC 16, RST 23, light 4). The screen (`screen()` in `main.cpp`,
+  landscape): the board's name, the battery (GPIO 34 through the board's divider, switched on by GPIO 14; "USB"
+  above 4.3 V), one big word (READY, RECEIVING, RECEIVED, SENDING, SENT, NOT RECEIVED), a line under it, which
+  record is held (the monitor's power-on time out of the record: `recordWhen`) and how long ago, and the passcode.
+  The light goes low after a minute of nothing; the right button (GPIO 35) brings it back. Old-Bluetooth pairing
+  now has a fixed passcode, `0000` (`SerialBT.setPin`), for a sender that pairs the old way and asks for one.
+  `release/esosave-board-display-0.3.0.bin` (and `esosave-board-0.3.0.bin` for the plain one). **Compiled only:
+  neither 0.2.0 nor 0.3.0 has been reported run on a board yet.**
 - **0.20.26 (2026-12-21), three things he asked for once it worked:**
   - **The paperwork reader, by kind of paper.** `aiPapers` in the agency's row (`{ facesheet|pcs|strip: false }`; all
     read unless it says otherwise; owner only; Management, "AI paperwork: which papers are read", three ticks).
