@@ -55,6 +55,10 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **iPad build 24 (2026-12-22): ESO Save 0.20.27**, asked for by the owner ("Build and submit iPad"). Expo build
+  `6a8a6a6d-0bd9-41d1-a5f0-49fbca63e416`, submitted to Apple (Expo submission FINISHED). The changed Bluetooth module
+  compiled with Apple's tools first time. It carries the ECG import, the battery reminder and the new not-found
+  wording; none of it reported run on the iPad yet. The whole suite was started alongside it (a big change).
 - **ECG import and battery reminder, built 2026-12-22: ESO Save 0.20.27, board program 0.4.0, app changes (needs
   an iPad build).** The owner said yes to: a switch for the ECG with vitals-only staying the default, one picture of
   strips as an ordinary attachment, and a charge reminder. **None of it has run on a real board, monitor or iPad.**
