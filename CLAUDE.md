@@ -55,6 +55,22 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **Board 0.4.3 (2026-12-23): the receiver waits out the monitor's silence.** The owner, on 0.4.1/0.4.2 with the ECG
+  wanted: the count stands at "about 5 out of over 600" (the first block, the vitals) while "the monitor just keeps
+  trying and never works"; the vitals still import. So it was never the flash or the memory (0.4.0 stuck the same way
+  for the same reason). **My reading, not proven:** after the first block the monitor says nothing for a while (it is
+  getting the rest ready); `ZReceiver::tick` answered ten seconds of silence in a file with "send again from here"
+  (ZRPOS); the monitor starts over with a fresh header, falls silent again, and is asked again, for ever (a header
+  reset the count of tries). It also explains 0.3.2 "stopping at 8 percent": there the monitor was sent to the end of
+  the file, never finished, and the board gave up after 70 seconds and kept the vitals. 0.4.3: a silence inside a
+  file is waited out for 90 seconds (`patience`) and asked about at most three times; the same header at the same
+  place over and over no longer resets the tries; once the sender has been sent to the end of the file the transfer
+  is taken as done after 15 seconds of silence or a minute. A piece that fails its check is still asked for at once.
+  The screen's third line while receiving is now `b0 a0 l0 k10 23s +ecg`: bad pieces, times asked again, bytes lost,
+  how the last piece ended (h i j k) and the last header's kind, seconds since anything came; and for two minutes
+  after ANY receive, good or bad, `5/614K b0 a3 l0 k10 ok`. **If the monitor is in fact waiting for something from
+  the board (not just slow), this will not cure it, and that line is what tells which.** Host checks against `sz`
+  pass as before. Files: `release/esosave-board-display-0.4.3.bin`, `esosave-board-0.4.3.bin`. Not run on a board.
 - **The gateway turns itself off (board 0.4.2, ESO Save 0.20.28, 2026-12-23).** The owner: crews must see when it
   needs charging, so it should be off unless in use ("save battery when they aren't using it but never hold them up by
   turning off when they are"), and turning it on shows the battery. He had loaded 0.4.1 (how its ECG receive went is

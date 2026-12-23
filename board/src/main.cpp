@@ -36,7 +36,7 @@
 #include "battery.h"
 #endif
 
-#define FW_VERSION "0.4.2"
+#define FW_VERSION "0.4.3"
 #define PAIR_PIN "0000"           // for a sender that pairs the old way and asks for a passcode (the monitor may)
 #define UUID_SVC  "7e5a0001-0947-411f-9225-84a1af6b1f7c"
 #define UUID_INFO "7e5a0002-0947-411f-9225-84a1af6b1f7c"
@@ -146,6 +146,9 @@ static void zData(uint32_t at, const uint8_t *p, size_t n, void *) {
 static void zDone(bool ok, const char *why, void *) {
   const bool had = rxOpen; rxOpen = false;
   if (!had) return;                                   // nothing was ever started: a caller that said nothing, not a failure to report
+  // how it went, in numbers, for the screen (two minutes) whether it ended well or not: got of size (thousands), bad pieces,
+  // times asked again, bytes lost, how the last piece ended and the last header, and whether it ended as a success
+  snprintf(lastNumbers, sizeof(lastNumbers), "%u/%uK b%u a%u l%u %c%d %s", (unsigned)(zrx.got() / 1024), (unsigned)(zrx.size() / 1024), (unsigned)zrx.bad, (unsigned)zrx.asked, (unsigned)ringLost, zrx.lastEnd, zrx.lastHdr, ok ? "ok" : "no");
   const uint32_t want = rxKeep ? rxKeep : rxLen;
   // The first block is the vitals, and every piece of it has passed its check: once it is whole it is kept, however the
   // rest of the transmission ended.
@@ -156,7 +159,6 @@ static void zDone(bool ok, const char *why, void *) {
   } else {
     lastFail = millis();
     snprintf(lastSaid, sizeof(lastSaid), "last receive failed: %s", ok ? "too little came" : why);
-    snprintf(lastNumbers, sizeof(lastNumbers), "%u of %u, bad %u, again %u, lost %u", (unsigned)zrx.got(), (unsigned)zrx.size(), (unsigned)zrx.bad, (unsigned)zrx.asked, (unsigned)ringLost);
     Serial.printf("receive failed: %s (%s)\n", ok ? "too little came" : why, lastNumbers);
   }
   // The ECG: the first block and, after it, the pieces that were picked, as one file for the tablet. Written now, with the
@@ -328,9 +330,9 @@ static void screen(bool monitor) {
   if (heldLen) { if (heldAt) snprintf(c, sizeof(c), "Holds %s, %u min ago", heldWhen[0] ? heldWhen : "a record", (unsigned)((now - heldAt) / 60000)); else snprintf(c, sizeof(c), "Holds %s (earlier)", heldWhen[0] ? heldWhen : "a record"); }
   else snprintf(c, sizeof(c), "Holds the made-up test vitals");
   if (wholeLen && wholeId == heldId && strlen(c) + 6 < sizeof(c)) strcat(c, " +ECG");                    // the whole report of it is held too
-  if (lastFail && now - lastFail < 120000 && lastNumbers[0]) snprintf(c, sizeof(c), "%s", lastNumbers);   // a failure, in numbers, for two minutes
+  if (lastNumbers[0] && ((lastFail && now - lastFail < 120000) || (heldAt && now - heldAt < 120000))) snprintf(c, sizeof(c), "%s%s", lastNumbers, wholeLen && wholeId == heldId ? " +ECG" : "");   // the last receive, in numbers, for two minutes
   snprintf(d, sizeof(d), "Passcode %s  v%s  %uK", PAIR_PIN, FW_VERSION, (unsigned)(ESP.getFreeHeap() / 1024));   // the last number: memory free, in thousands of bytes
-  if (zrx.busy() && zrx.inFile()) snprintf(c, sizeof(c), "bad %u again %u lost %u%s", (unsigned)zrx.bad, (unsigned)zrx.asked, (unsigned)ringLost, keepAll ? (keepSkip ? " ecg in" : " +ecg") : "");   // how the receive is going, as it goes
+  if (zrx.busy() && zrx.inFile()) snprintf(c, sizeof(c), "b%u a%u l%u %c%d %us%s", (unsigned)zrx.bad, (unsigned)zrx.asked, (unsigned)ringLost, zrx.lastEnd, zrx.lastHdr, (unsigned)(zrx.quiet(now) / 1000), keepAll ? (keepSkip ? " ecg in" : " +ecg") : "");   // how the receive is going, as it goes: bad pieces, asked again, bytes lost, how the last piece ended and the last header, seconds since anything came
   // a button held: off after three seconds, said while it is held
   static uint32_t heldSince = 0; const bool down = digitalRead(PIN_BTN) == LOW || digitalRead(PIN_BTN2) == LOW, working = (zrx.busy() && zrx.inFile()) || sending;
   if (!down || working) heldSince = 0; else if (!heldSince) heldSince = now;

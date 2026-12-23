@@ -48,18 +48,33 @@ class ZReceiver {
     }
   }
 
-  // Patience (the first real monitor, 2026-12-22: it crawled and then stopped): a sender is asked again only after ten
-  // seconds of nothing, as every ZMODEM receiver does. Asking every three, as this first did, piles requests up in a
-  // sender that is slow to start, and it starts over for each one it finds waiting.
+  // Patience. Twice the real monitor has taught this (2026-12-22, 2026-12-23):
+  //  - Before a file, a sender is told we are ready every ten seconds, as every ZMODEM receiver does (every three, as this
+  //    first did, piles requests up in a sender that is slow to start).
+  //  - INSIDE a file, a silence is NOT answered with "send again from here" for a long time. The monitor sends the vitals
+  //    (the first block, about 5 KB), then falls silent while it gets the rest of the report ready. Asked to send again
+  //    after ten seconds of that, it starts over, falls silent again, is asked again, and so on for ever: the count
+  //    stood at the first block while the monitor "kept trying". So a silence in a file is waited out for `patience`
+  //    (a minute and a half), and asked about only then, and only three times. A piece that fails its check is still
+  //    asked for at once: that is not silence.
+  //  - Once the sender has been sent to the end of its file (`wantOnly`), there is nothing more we want from it: if it
+  //    says nothing for fifteen seconds, or has not finished within a minute, the transfer is taken as done.
+  uint32_t patience = 90000;
   void tick(uint32_t now) {
     if (!active) return;
     clock = now;
     if (st == S_OO && now - lastRx > 1500) { finish(true, ""); return; }        // the "OO" is a courtesy: not every sender sends it
-    if (now - lastRx < 10000 || now - lastTx < 10000) return;
-    if (++retries > 6) { finish(false, haveFile ? "The sender went quiet." : "The sender did not answer."); return; }
+    if (skipping) { if (now - lastRx > 15000 || now - skippedAt > 60000) finish(true, ""); return; }
+    const uint32_t wait = haveFile ? patience : 10000;
+    if (now - lastRx < wait || now - lastTx < wait) return;
+    if (++retries > (haveFile ? 3 : 6)) { finish(false, haveFile ? "The sender went quiet." : "The sender did not answer."); return; }
     if (!haveFile) sendRinit();
     else { st = S_IDLE; bn = 0; tail = 0; esc = false; asked++; sendPos(ZRPOS, expect); }   // it will start again with a header: be ready for one
   }
+  // for the screen, to see from outside how a receive stands: how a piece last ended (h i j k, as the sender marks it),
+  // the last header's kind, and how long since anything came
+  char lastEnd = '-'; int lastHdr = -1;
+  uint32_t quiet(uint32_t now) const { return active ? now - lastRx : 0; }
 
  private:
   enum { ZPAD = '*', ZDLE = 0x18, ZBIN = 'A', ZHEX = 'B', ZBIN32 = 'C' };
@@ -78,9 +93,9 @@ class ZReceiver {
   int frame = 0;                    // which frame the data belongs to (ZFILE, ZSINIT or ZDATA)
   int eol = 0;                      // what is left of a hex header's line end, to be passed over
   // the file
-  bool haveFile = false, skipping = false; uint32_t fileSize = 0, received = 0, expect = 0;
+  bool haveFile = false, skipping = false; uint32_t fileSize = 0, received = 0, expect = 0, skippedAt = 0, lastDataAt = 0xffffffff;
 
-  void reset() { st = S_IDLE; retries = cans = oo = pads = hn = eol = 0; sawDle = hexHalf = esc = false; bn = 0; tail = 0; haveFile = skipping = false; fileSize = received = expect = 0; frame = 0; }
+  void reset() { st = S_IDLE; retries = cans = oo = pads = hn = eol = 0; sawDle = hexHalf = esc = false; bn = 0; tail = 0; haveFile = skipping = false; fileSize = received = expect = 0; frame = 0; lastDataAt = 0xffffffff; lastEnd = '-'; lastHdr = -1; }
   void finish(bool ok, const char *why) { active = false; if (done) done(ok, why, ctx); }
 
   // ---- the two checks
@@ -164,7 +179,9 @@ class ZReceiver {
 
   // ---- a header has arrived whole
   void header(uint8_t type, const uint8_t *h, bool crc32, bool hex) {
-    retries = 0;
+    if (type != ZDATA || pos(h) != lastDataAt) retries = 0;   // the same "here it is again" over and over is not progress
+    if (type == ZDATA) lastDataAt = pos(h);
+    lastHdr = type;
 #ifdef ZRX_TRACE
     fprintf(stderr, "  <- type %d  %02x %02x %02x %02x  %s\n", type, h[0], h[1], h[2], h[3], crc32 ? "crc32" : "crc16");
 #endif
@@ -223,9 +240,10 @@ class ZReceiver {
     received += (uint32_t)n; expect += (uint32_t)n;
     if (wantOnly && !skipping && fileSize > wantOnly + 8192 && received >= wantOnly && expect < fileSize) {   // only when there is a lot left: a short file is simply taken whole
       // enough: the sender is sent to the end of its file, where it has nothing left to send but "that is all"
-      skipping = true; expect = fileSize; st = S_IDLE; sendPos(ZRPOS, fileSize);
+      skipping = true; skippedAt = clock; expect = fileSize; st = S_IDLE; sendPos(ZRPOS, fileSize);
       return;
     }
+    lastEnd = (char)endType;
     if (endType == ZCRCG) return;                                                // more follows at once
     if (endType == ZCRCQ) { sendPos(ZACK, expect); return; }                     // more follows, and it wants to hear we are with it
     st = S_IDLE;
