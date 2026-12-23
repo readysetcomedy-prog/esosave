@@ -55,6 +55,22 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **What was really wrong, from the owner's photo of 0.4.3's screen (2026-12-23); board 0.4.4.** The screen after a
+  transmit: `5/636K b0 a0 l0 j10 ok`, no "+ECG", 69K of memory free. Read: 5 of 636 KB taken, nothing bad, nothing
+  asked again, nothing lost, the last piece ended `j` (ZCRCQ: this monitor wants each piece acknowledged, and they
+  are), the last header was data, and it ended as a success. That is a vitals-only receive doing what it is meant to:
+  take the first block, send the monitor to the end, call it done. **The gateway was in vitals-only mode every time.**
+  The ECG choice is set by the tablet on a pull and was kept only in the settings (NVS), and the one-file image the
+  owner loads covers that area with blanks, so every new program forgot it; he transmitted right after each load. So
+  0.4.0's "crawl", 0.4.1/0.4.2 "stuck at 5" and 0.4.3 were all the same thing, **the ECG path has not yet run on the
+  real monitor**, and my readings of flash, memory and impatience were guesses that the evidence did not support (the
+  patience change in 0.4.3 is harmless and stays). I had also not told him that a load resets the choice. What it
+  also shows: after being sent to the end of the file this monitor does not finish ("keeps trying"); it has done that
+  since 0.3.2 and is why its screen stops at 8 percent. Not solved, not asked for.
+  0.4.4: the choice is also kept in the file store (`/mode`), which a load does not touch, and the screen says which
+  it will take before anything is sent ("waiting - ECG on" / "waiting - vitals only"). With 0.4.3 as loaded the way
+  to test is: pull once from ESO Save with the ECG switch on, then transmit, and look for "+ecg" on the third line.
+  Files: `release/esosave-board-display-0.4.4.bin`, `esosave-board-0.4.4.bin`. Compiled, not run on a board.
 - **Board 0.4.3 (2026-12-23): the receiver waits out the monitor's silence.** The owner, on 0.4.1/0.4.2 with the ECG
   wanted: the count stands at "about 5 out of over 600" (the first block, the vitals) while "the monitor just keeps
   trying and never works"; the vitals still import. So it was never the flash or the memory (0.4.0 stuck the same way

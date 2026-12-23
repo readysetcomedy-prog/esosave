@@ -36,7 +36,7 @@
 #include "battery.h"
 #endif
 
-#define FW_VERSION "0.4.3"
+#define FW_VERSION "0.4.4"
 #define PAIR_PIN "0000"           // for a sender that pairs the old way and asks for a passcode (the monitor may)
 #define UUID_SVC  "7e5a0001-0947-411f-9225-84a1af6b1f7c"
 #define UUID_INFO "7e5a0002-0947-411f-9225-84a1af6b1f7c"
@@ -44,6 +44,9 @@
 #define UUID_DATA "7e5a0004-0947-411f-9225-84a1af6b1f7c"
 #define KEEP_MAX 32768            // the most of a transmission that is kept: its first block (a few thousand bytes on a real call)
 #define NEWEST "/newest.bin"
+#define MODE "/mode"              // "1": the tablet has asked for the ECG too. Kept in the file store as well as the settings, because loading a new
+                                  // program wipes the settings (the image covers them) but not the file store: 0.4.0 to 0.4.3 forgot the choice at every
+                                  // load, went back to vitals only, and stopped after the first block exactly as vitals only is meant to (2026-12-23)
 #define WHOLE "/whole.bin"        // the newest transmission's vitals AND the ECG around them, when the tablet has asked for the ECG
 
 static BluetoothSerial SerialBT;
@@ -326,7 +329,7 @@ static void screen(bool monitor) {
     color = lv == 2 ? TFT_RED : lv == 1 ? TFT_YELLOW : TFT_GREEN; snprintf(a, sizeof(a), batt.onCharge() ? "%s" : "BATTERY %s", w); for (char *q = a; *q; q++) *q = toupper(*q);
     snprintf(b, sizeof(b), lv == 2 ? "charge it soon" : "ready for the monitor");
   }
-  else { color = TFT_GREEN; snprintf(a, sizeof(a), "READY"); snprintf(b, sizeof(b), monitor ? "the monitor is connected" : connected ? "the tablet is connected" : "waiting"); }
+  else { color = TFT_GREEN; snprintf(a, sizeof(a), "READY"); snprintf(b, sizeof(b), "%s - %s", monitor ? "monitor connected" : connected ? "tablet connected" : "waiting", keepAll ? "ECG on" : "vitals only"); }   // which it will take, said before anything is sent
   if (heldLen) { if (heldAt) snprintf(c, sizeof(c), "Holds %s, %u min ago", heldWhen[0] ? heldWhen : "a record", (unsigned)((now - heldAt) / 60000)); else snprintf(c, sizeof(c), "Holds %s (earlier)", heldWhen[0] ? heldWhen : "a record"); }
   else snprintf(c, sizeof(c), "Holds the made-up test vitals");
   if (wholeLen && wholeId == heldId && strlen(c) + 6 < sizeof(c)) strcat(c, " +ECG");                    // the whole report of it is held too
@@ -387,6 +390,7 @@ void setup() {
   screenBegin();
   fsOk = LittleFS.begin(true);                                        // true: made ready the first time (a few seconds, once)
   if (fsOk && LittleFS.exists(NEWEST)) { File f = LittleFS.open(NEWEST, "r"); if (f) { heldLen = f.size() <= KEEP_MAX ? f.size() : 0; f.close(); } }
+  if (fsOk && LittleFS.exists(MODE)) { File m = LittleFS.open(MODE, "r"); if (m) { keepAll = m.read() == '1'; m.close(); } }   // the choice as last made, whatever a load did to the settings
   if (fsOk) {                                                         // the vitals-and-ECG file, if the one held is of the newest transmission; anything else left over goes
     LittleFS.remove("/coming.bin");
     if (heldLen && wholeId == heldId && LittleFS.exists(WHOLE)) { File f = LittleFS.open(WHOLE, "r"); if (f) { wholeLen = f.size(); f.close(); } }
@@ -427,7 +431,7 @@ void loop() {
   while (ringOut != ringIn) { const uint8_t c = ring[ringOut & (RING - 1)]; ringOut = ringOut + 1; if (!zrx.busy()) { zrx.wantOnly = 0; zrx.begin(now); } zrx.feed(c, millis()); }
   zrx.tick(now);
   if ((zrx.busy() && zrx.inFile() && now - lastInfo > 500) || now - lastInfo > 15000 || (connected && !wasConnected)) { lastInfo = now; setInfo(); }   // fresh for a tablet that has just come: it reads the battery from it
-  if (modeWanted) { keepAll = modeWanted == 0x02; modeWanted = 0; prefs.putUChar("all", keepAll ? 1 : 0); setInfo(); Serial.printf("from now on: %s\n", keepAll ? "whole reports are kept" : "the first block only"); }
+  if (modeWanted) { keepAll = modeWanted == 0x02; modeWanted = 0; prefs.putUChar("all", keepAll ? 1 : 0); if (fsOk) { File m = LittleFS.open(MODE, "w"); if (m) { m.write((uint8_t)(keepAll ? '1' : '0')); m.close(); } } setInfo(); screenNow(); Serial.printf("from now on: %s\n", keepAll ? "whole reports are kept" : "the first block only"); }
   if (sendAllWanted && connected && !(zrx.busy() && zrx.inFile())) { sendAllWanted = false; wholeStart(); }
   wholePump();
   // the tablet
