@@ -55,6 +55,10 @@ PlatformIO's registry, which this environment reaches).
 - **iPad build 22 (0.20.25), 2026-12-21**: built on Expo and sent to Apple (Apple's tools compiled the new Swift
   module first time). The whole suite before it: 100 of 100 on both builds. He adds his tester group in App Store
   Connect himself (the Apple key Expo holds was not read; he said "no worries").
+- **THE ECG IMPORT WORKS on the real monitor, gateway and iPad (the owner, 2026-12-23: "WORKED!").** Board 0.4.3,
+  iPad build 24 (ESO Save 0.20.27), "ECG strips from the monitor" turned on for himself, in the order: pull once from
+  ESO Save (sets the gateway to take the ECG), transmit, pull again. Not yet told: how long the monitor took to send,
+  how long the pull took, what the picture looks like in ESO, and whether the strips' height matches a printed strip.
 - **What was really wrong, from the owner's photo of 0.4.3's screen (2026-12-23); board 0.4.4.** The screen after a
   transmit: `5/636K b0 a0 l0 j10 ok`, no "+ECG", 69K of memory free. Read: 5 of 636 KB taken, nothing bad, nothing
   asked again, nothing lost, the last piece ended `j` (ZCRCQ: this monitor wants each piece acknowledged, and they
