@@ -409,6 +409,9 @@ const records = new Map();
     'billing.transport.physiciansCertificationStatement': F('BILLINGPHYSICIANSCERTIFICATIONSTATEMENT', 'boolean', "Physician's Certification Statement (PCS)"),
     'signatures.standardSignatures.standardRefusal.capacityAssessment.legalIds': F('STANDARDREFUSALLEGALIDS', 'multiselect', 'Legal', 'UDL.STANDARDREFUSAL_LEGAL'),
     'signatures.standardSignatures.patientSignature.strokes': F('PATIENTSIGNATURESTROKES', 'strokes', 'Signature'),
+    // the first provider line of the Signatures tab, as ESO Save's own signing writes it (LEADPROVIDER and LEADPROVIDERSIGNATURE)
+    'signatures.standardSignatures.providerSignatures.leadProviderId': F('LEADPROVIDER', 'singleselect', 'Provider'),
+    'signatures.standardSignatures.providerSignatures.leadProviderSignature.strokes': F('LEADPROVIDERSIGNATURE', 'strokes', 'Signature'),
   };
   const V = (pairs, extra) => ({ values: pairs.map(([itemId, itemName], i) => ({ itemId, itemName, parentItemId: null, ...(extra ? extra(itemId, i) : {}) })) });
   const TPL_LISTS = {

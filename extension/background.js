@@ -108,6 +108,7 @@ async function purge() {
   const att = all.qpcrAtt && typeof all.qpcrAtt === 'object' ? all.qpcrAtt : {}; let attChanged = false;
   for (const [k, r] of Object.entries(all)) {
     if (!k.startsWith('run:') || !r || !r.locked || !r.lockedAt || r.lockedAt > cutoff) continue;
+    if (!(r.batches || []).length && !r.pendingCreate && (r.lastSeenAt || 0) > Date.now() - 24 * 3600 * 1000) continue; // only opened, in the last day: kept so it can be pushed into another run (the page's own clearing lets it go after that)
     if ((r.batches || []).some(b => b.status === 'held')) continue; // a refusal does not keep a locked run
     if ((att[r.recordId] || []).some(d => d.queued && !d.sent)) continue; // paperwork sent with no signal still has to go
     keys.push(k, 'sigs:' + r.recordId, 'qpcr:' + r.recordId, 'ainar:' + r.recordId, 'mon:' + r.recordId);

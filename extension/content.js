@@ -164,7 +164,14 @@
     // A refused change does not keep a run: once locked, the run can take no change, and a refusal
     // would otherwise keep it (and its signature images) on the device for good.
     const att = all.qpcrAtt && typeof all.qpcrAtt === 'object' ? all.qpcrAtt : {};
+    // A run that was only opened (nothing saved to it here) is kept for a day with the tabs read from ESO, locked or not, so
+    // that what it holds can be pushed into another run (the owner, 2026-12-30); the eight opened last, so that someone
+    // going through a hundred runs in a day does not fill the browser with them. After that it goes, as it always did.
+    const LOOK_MS = 24 * 3600 * 1000;
+    const looked = new Set(Object.values(runs).filter(r => !r.batches.length && !r.pendingCreate && Object.keys(r.views || {}).length && (r.lastSeenAt || 0) > Date.now() - LOOK_MS)
+      .sort((a, b) => (b.lastSeenAt || 0) - (a.lastSeenAt || 0)).slice(0, 8).map(r => r.recordId));
     const dead = Object.values(runs).filter(r => {
+      if (looked.has(r.recordId)) return false;
       if (r.batches.some(b => b.status === 'held')) return false;
       if ((att[r.recordId] || []).some(d => d.queued && !d.sent)) return false; // paperwork sent with no signal: it still has to go
       if ((r.sends || []).some(x => x.status === 'held')) return false;
@@ -758,7 +765,9 @@
         `<div class="actions"><button class="a sec" data-act="rescan">Check again</button></div></div>`);
     }
     if (panelView === 'runs') {
-    const listed = s.runs.filter(r => r.recordId === s.currentRecordId || (mine(r) && (r.counts.total || r.pendingCreate) && !(r.locked && !r.counts.held && !r.counts.rejected && !r.sends.some(x => x.status === 'held'))));
+    // a run that was only opened in the last day is listed too, locked or not: what it holds on ESO can be pushed into the open run
+    const lookedAt = (r) => !r.counts.total && !r.pendingCreate && r.hasViews && (r.lastSeenAt || 0) > Date.now() - 24 * 3600 * 1000 && (!user || !r.owner || r.owner === user || mine(r));
+    const listed = s.runs.filter(r => r.recordId === s.currentRecordId || lookedAt(r) || (mine(r) && (r.counts.total || r.pendingCreate) && !(r.locked && !r.counts.held && !r.counts.rejected && !r.sends.some(x => x.status === 'held'))));
     if (!listed.length) parts.push(`<p class="muted">No runs recorded yet. Open a run in ESO and every save will be recorded here.</p>`);
     for (const r of listed) {
       const sigs = all['sigs:' + r.recordId] || [];
@@ -774,9 +783,9 @@
       if (r.restoredFrom) pills.push('<span class="pill gray">restored</span>');
       parts.push(`<div class="run ${r.recordId === s.currentRecordId ? 'current' : ''}" data-id="${esc(r.recordId)}">
         <div class="head"><span class="num">${esc(r.incidentNumber || '(no incident number yet)')}</span><span>${pills.join('')}</span></div>
-        <div class="muted">${c.total} save${c.total === 1 ? '' : 's'} recorded · started ${fmtWhen(r.createdAt)} · last activity ${fmtWhen(r.lastSeenAt)}${r.lastSavedAt ? ' · last confirmed by ESO ' + fmtTime(r.lastSavedAt) : ''}${sigs.length ? ` · ${sigs.length} signature image${sigs.length === 1 ? '' : 's'}` : ''}</div>
+        <div class="muted">${c.total ? `${c.total} save${c.total === 1 ? '' : 's'} recorded` : 'nothing typed on this device; what it holds on ESO can be pushed'} · started ${fmtWhen(r.createdAt)} · last activity ${fmtWhen(r.lastSeenAt)}${r.lastSavedAt ? ' · last confirmed by ESO ' + fmtTime(r.lastSavedAt) : ''}${sigs.length ? ` · ${sigs.length} signature image${sigs.length === 1 ? '' : 's'}` : ''}</div>
         <div class="actions">
-          <button class="a" data-act="into-current" ${!s.currentRecordId || s.currentRecordId === r.recordId || !c.total ? 'disabled' : ''} title="Push every recorded change of this run into the run that is open in ESO right now (open a new run first to restore into a fresh one)">Push into the open run</button>
+          <button class="a" data-act="into-current" ${!s.currentRecordId || s.currentRecordId === r.recordId || !(c.total || r.hasViews) ? 'disabled' : ''} title="Push what this run holds on ESO, and every change recorded for it on this device, into the run that is open in ESO right now (open a new run first to restore into a fresh one)">Push into the open run</button>
           ${c.rejected ? '<button class="a sec" data-act="retry">Retry rejected</button><button class="a sec" data-act="drop">Drop rejected</button>' : ''}
           ${featureOn('runTemplates') ? `<button class="a sec" data-act="mktpl" title="A template of your own from what this run holds now; nothing is saved until you name it and press Save">${tplOfRun(r.recordId) ? 'Update template' : 'Make a Template'}</button>` : ''}
           ${featureOn('quickPcr') && r.recordId === s.currentRecordId && !r.locked ? '<button class="a sec" data-act="quick" title="The interview form for this run">Quick PCR</button>' : ''}
@@ -787,7 +796,7 @@
         ${openLogs.has(r.recordId) && sigs.length ? `<div class="sigs">${sigs.map((g, i) => `<div class="sig"><img src="${g.dataUrl}" alt=""><div>${esc(g.label)}</div><div class="muted">${esc(fmtWhen(g.ts))} · <a href="${g.dataUrl}" download="signature-${esc(r.incidentNumber || r.recordId)}-${i + 1}.png">save image</a></div></div>`).join('')}</div>` : ''}
       </div>`);
     }
-    parts.push(`<p class="muted">Everything here stays on this device until ESO confirms it. Locked runs clear ${Number(settings.purgeHoursAfterLock) ? esc(settings.purgeHoursAfterLock) + ' hour(s) after locking' : 'as soon as the lock is seen'}. Runs untouched for 30 days clear too. Signature images are a backup in case a signature never reaches ESO.</p>`);
+    parts.push(`<p class="muted">Everything here stays on this device until ESO confirms it. A run that was only opened stays for a day, so that what it holds can be pushed into another run. Locked runs clear ${Number(settings.purgeHoursAfterLock) ? esc(settings.purgeHoursAfterLock) + ' hour(s) after locking' : 'as soon as the lock is seen'}. Runs untouched for 30 days clear too. Signature images are a backup in case a signature never reaches ESO.</p>`);
     }
     const keepTop = panel.scrollTop; // a redraw keeps the place on the panel
     panel.innerHTML = parts.join('');
@@ -1900,6 +1909,8 @@
     const run = lastStatus.runs.find(r => r.recordId === sourceId);
     if (!run) return;
     const counts = run.pages || {};
+    // a page can be pushed if changes were recorded for it here, or if the run's tabs are held (what ESO holds is pushed then)
+    const can = (k) => !!counts[k] || !!run.hasViews;
     const on = new Set(['incident', 'narrative'].filter(p => counts[p]));
     const wrap = document.createElement('div');
     wrap.className = 'veil';
@@ -1911,8 +1922,8 @@
       const anySensitive = [...on].some(p => SENSITIVE[p]);
       wrap.innerHTML = `<div class="box pick"><h2>${toNew ? 'Push into a NEW run' : 'Push into the open run'}</h2>
         <div class="sub">${esc(run.incidentNumber || 'this run')} · choose which pages to copy</div>
-        ${PAGES.map(([key, label]) => `<div class="row ${on.has(key) ? '' : 'off'}"><span class="name">${label}<span class="n">${counts[key] ? counts[key] + ' save' + (counts[key] === 1 ? '' : 's') : 'nothing saved'}</span></span>
-          <button class="sw ${on.has(key) ? 'on' : ''}" data-page="${key}" ${counts[key] ? '' : 'disabled'} aria-label="${label}"></button></div>`).join('')}
+        ${PAGES.map(([key, label]) => `<div class="row ${on.has(key) ? '' : 'off'}"><span class="name">${label}<span class="n">${counts[key] ? counts[key] + ' save' + (counts[key] === 1 ? '' : 's') + (run.hasViews ? ', and what it holds on ESO' : '') : run.hasViews ? 'what it holds on ESO' : 'nothing saved'}</span></span>
+          <button class="sw ${on.has(key) ? 'on' : ''}" data-page="${key}" ${can(key) ? '' : 'disabled'} aria-label="${label}"></button></div>`).join('')}
         ${anySensitive ? `<div class="warn">${esc(SENSITIVE_WARNING)}</div>` : ''}
         <div class="btns"><button class="a sec" data-act="all">Toggle all</button><button class="a sec" data-act="cancel">Cancel</button><button class="a" data-act="go" ${on.size ? '' : 'disabled'}>Push ${on.size} page${on.size === 1 ? '' : 's'}</button></div></div>`;
     };
@@ -1922,14 +1933,14 @@
       if (sw && !sw.disabled) { const k = sw.dataset.page; if (on.has(k)) on.delete(k); else on.add(k); render(); return; }
       const act = e.target.dataset && e.target.dataset.act;
       if (act === 'all') {
-        const all = PAGES.map(([k]) => k).filter(k => counts[k]);
+        const all = PAGES.map(([k]) => k).filter(k => can(k));
         if (all.every(k => on.has(k))) on.clear(); else all.forEach(k => on.add(k));
         render();
       } else if (act === 'cancel') close();
       else if (act === 'go') {
         const pages = PAGES.map(([k]) => k).filter(k => on.has(k));
         const names = PAGES.filter(([k]) => on.has(k)).map(([, l]) => l).join(', ');
-        const blank = PAGES.filter(([k]) => !on.has(k) && counts[k]).map(([, l]) => l).join(', ');
+        const blank = PAGES.filter(([k]) => !on.has(k) && can(k)).map(([, l]) => l).join(', ');
         const sensitive = pages.some(p => SENSITIVE[p]);
         const msg = `${toNew ? 'Create a NEW run and copy' : 'Copy'}: ${names}.` + (blank ? `\\nNot copied: ${blank}.` : '') +
           (sensitive ? `\\n\\n⚠ ${SENSITIVE_WARNING}\\nIf this is a different patient, press Cancel and turn those pages off.` : '') + '\\n\\nContinue?';

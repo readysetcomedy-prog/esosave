@@ -365,9 +365,70 @@ test('the page picker opens from the panel with Incident and Narrative on, warns
   assert.equal(st.warn, true, 'warning shown once signatures is on');
   await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('.pick [data-act=all]').click());
   st = await state();
-  assert.deepEqual(st.on, ['incident', 'patient', 'narrative', 'signatures'], 'toggle all turns on every page that has saves');
-  assert.match(st.go, /Push 4 pages/);
+  // (0.20.29) a run whose tabs are held can be pushed page by page whether or not anything was typed on that page here: what it holds on ESO goes
+  assert.deepEqual(st.on, ['incident', 'patient', 'vitals', 'flowchartTreatments', 'assessments', 'narrative', 'forms', 'billing', 'signatures'], 'toggle all turns on every page');
+  assert.match(st.go, /Push 9 pages/);
   await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('.pick [data-act=cancel]').click());
+});
+
+test('a run that was only opened on this device can be pushed into the open run: what it holds on ESO goes with it, whoever typed it and on whatever tablet (the patient, a time of the call, a vital at its own time, a history, the patient\'s signature and a crew member\'s on their own line), the run number does not, a signature already on the run is not written over, a second push adds nothing twice, and the run is listed under Current Runs and kept in the browser though nothing was typed here', async () => {
+  await freshRun();
+  const api = (path, body) => fetch(T.base + '/ehr/api/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+  // ---- run A, charted on another tablet: written straight to ESO, never through this browser
+  const a = (await api('PatientCareRecords', { createdDateTime: '12/29/2026 14:00:00' })).data;
+  const crewA = (await T.record(a)).crew;
+  const vk = '11111111-2222-4333-8444-555555555555', hk = '66666666-7777-4888-8999-000000000000';
+  const save = (scope, ops) => api(`PatientCareRecords/${a}/autosave?scope=${scope}`, ops.map(o => ({ fieldRef: 'X', dataType: 'string', ...o })));
+  await save('patient', [{ verb: 'EDIT', address: 'patient.demographics.lastName', value: 'OTHERCREW' }, { verb: 'EDIT', address: 'patient.demographics.sexId', value: 8601, dataType: 'singleselect' },
+    { verb: 'ADD', address: `patient.patientMedicalHistories.['${hk}']`, value: { itemId: 8101 }, dataType: 'fieldGroup', isComplexType: true }]);
+  await save('incident', [{ verb: 'EDIT', address: 'incident.incidentTimes.atPatientTime', value: '01/01/1890 14:05:00', dataType: 'time' }, { verb: 'EDIT', address: 'incident.incidentTimes.atPatientDate', value: '12/29/2026 00:00:00', dataType: 'date' },
+    { verb: 'EDIT', address: 'incident.response.runTypeId', value: 326, dataType: 'singleselect' }]);
+  await save('vitals', [{ verb: 'ADD', address: `vitals.vitalSigns.['${vk}']`, value: { vitalSignDateTime: '12/29/2026 14:10:00' }, dataType: 'collectionWithData', isComplexType: true },
+    { verb: 'EDIT', address: `vitals.vitalSigns.['${vk}'].bloodPressure.bloodPressureSystolic`, value: '142' }, { verb: 'EDIT', address: `vitals.vitalSigns.['${vk}'].painScale`, value: 3, dataType: 'integer' }]);
+  await save('signatures', [{ verb: 'EDIT', address: 'signatures.standardSignatures.patientSignature.strokes', value: { strokes: [[1, 2], [3, 4]], signTimestamp: '12/29/2026 14:30:00' }, dataType: 'strokes' },
+    { verb: 'EDIT', address: 'signatures.standardSignatures.providerSignatures.leadProviderId', value: crewA[0].itemId, dataType: 'singleselect' },
+    { verb: 'EDIT', address: 'signatures.standardSignatures.providerSignatures.leadProviderSignature.strokes', value: { strokes: [[5, 6], [7, 8]], signTimestamp: '12/29/2026 14:31:00' }, dataType: 'strokes' }]);
+  const numA = (await T.record(a)).incidentNumber;
+  // ---- it is opened here and looked at: nothing typed, its tabs read
+  await app((i) => window.app.use(i), a);
+  await waitFor(async () => { const r = await T.run(a); return r && r.prefetchedAt && Object.keys(r.views || {}).length >= 5 ? r : null; }, { label: 'run A opened, its tabs read', timeout: 30000 });
+  assert.equal((await T.status()).runs.find(r => r.recordId === a).counts.total, 0, 'nothing was typed into it on this device');
+  await waitFor(async () => { const st = (await T.storage())['run:' + a]; return st && Object.keys(st.views || {}).length >= 5; }, { label: 'kept in the browser though nothing was typed', timeout: 15000 });
+  // ---- run B is opened; it has a signature of its own on the patient line
+  const b = await app(() => window.app.start());
+  await waitFor(async () => (await T.status()).currentRecordId === b, { label: 'run B is the open one' });
+  const numB = (await T.record(b)).incidentNumber, crewB = (await T.record(b)).crew;
+  assert.notEqual(numA, numB);
+  // ---- Current Runs lists A, with nothing typed, and its push is offered; the picker offers every page
+  await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('[data-act=open]').click());
+  const card = (i) => T.page.evaluate((i) => { const r = [...document.getElementById('esosave-host').shadowRoot.querySelectorAll('.panel .run')].find(x => x.dataset.id === i); return r ? { text: r.textContent.replace(/\s+/g, ' '), push: !!(r.querySelector('[data-act=into-current]') && !r.querySelector('[data-act=into-current]').disabled) } : null; }, i);
+  const c = await waitFor(async () => { const x = await card(a); return x && x.push ? x : null; }, { label: 'run A in Current Runs, with its push offered' });
+  assert.match(c.text, /nothing typed on this device; what it holds on ESO can be pushed/); assert.ok(c.push, 'its push is offered');
+  await T.page.evaluate((i) => { const p = document.getElementById('esosave-host').shadowRoot; [...p.querySelectorAll('.run')].find(r => r.dataset.id === i).querySelector('[data-act=into-current]').click(); }, a);
+  const pick = await waitFor(() => T.page.evaluate(() => { const p = document.getElementById('esosave-host').shadowRoot.querySelector('.pick'); return p && { can: [...p.querySelectorAll('.sw:not([disabled])')].map(x => x.dataset.page), text: p.textContent.replace(/\s+/g, ' ') }; }), { label: 'the picker' });
+  assert.ok(['incident', 'patient', 'vitals', 'signatures'].every(k => pick.can.includes(k)), 'every page can be picked: ' + pick.can.join()); assert.match(pick.text, /what it holds on ESO/);
+  await T.page.evaluate(() => document.getElementById('esosave-host').shadowRoot.querySelector('.pick [data-act=cancel]').click());
+  // ---- pushed: every page
+  const push = () => app((i) => window.postMessage({ __esosave: 'to-page', type: 'action', payload: { name: 'pushIntoCurrent', recordId: i } }, location.origin), a);
+  await push();
+  const tree = await waitFor(async () => { const t = (await T.record(b)).tree; return t.patient && t.patient.demographics && t.patient.demographics.lastName === 'OTHERCREW' && t.vitals && t.signatures && t.incident && t.incident.incidentTimes ? t : null; }, { label: 'what A held is on B', timeout: 40000 });
+  assert.equal(tree.patient.demographics.sexId, 8601);
+  assert.equal(tree.incident.incidentTimes.atPatientTime, '01/01/1890 14:05:00'); assert.equal(tree.incident.incidentTimes.atPatientDate, '12/29/2026 00:00:00', 'a time of the call, with its day');
+  assert.equal(tree.incident.response.runTypeId, 326);
+  { const v = Array.isArray(tree.vitals.vitalSigns) ? tree.vitals.vitalSigns : Object.values(tree.vitals.vitalSigns); assert.equal(v.length, 1); assert.equal(v[0].vitalSignDateTime, '12/29/2026 14:10:00', 'the vital at its own time'); assert.equal(String(v[0].bloodPressure.bloodPressureSystolic), '142'); assert.equal(Number(v[0].painScale), 3); }
+  { const h = tree.patient.patientMedicalHistories, ids = (Array.isArray(h) ? h.map(x => x.itemId) : Object.keys(h)).map(String); assert.deepEqual(ids, ['8101'], 'the history'); }
+  { const ss = tree.signatures.standardSignatures; assert.deepEqual(ss.patientSignature.strokes.strokes, [[1, 2], [3, 4]], 'the patient\'s signature, stroke for stroke'); assert.equal(ss.patientSignature.strokes.signTimestamp, '12/29/2026 14:30:00');
+    assert.equal(ss.providerSignatures.leadProviderId, crewB[0].itemId, 'the crew member\'s line names them as THIS run knows them'); assert.deepEqual(ss.providerSignatures.leadProviderSignature.strokes.strokes, [[5, 6], [7, 8]]); assert.equal(ss.providerSignatures.leadProviderSignature.strokes.signTimestamp, '12/29/2026 14:31:00'); }
+  assert.equal((await T.record(b)).incidentNumber, numB, 'the run number is never pushed');
+  await waitFor(async () => (await T.run(b)).log.some(l => /^From what .* already held \(.*\): \d+ fields?, 2 entries, 2 signatures put in/.test(l.msg)), { label: 'said in the log', timeout: 15000 });
+  // ---- pushed again: nothing twice, and the patient's signature (now on B) is not written over
+  await api(`PatientCareRecords/${a}/autosave?scope=signatures`, [{ verb: 'EDIT', address: 'signatures.standardSignatures.patientSignature.strokes', fieldRef: 'X', value: { strokes: [[9, 9]], signTimestamp: '12/29/2026 15:00:00' }, dataType: 'strokes' }]);
+  const autos = (await T.record(b)).autosaves;
+  await push();
+  await waitFor(async () => (await T.run(b)).log.filter(l => /already held/.test(l.msg)).length >= 2, { label: 'the second push, said', timeout: 40000 });
+  { const t = (await T.record(b)).tree, v = Array.isArray(t.vitals.vitalSigns) ? t.vitals.vitalSigns : Object.values(t.vitals.vitalSigns); assert.equal(v.length, 1, 'the vital is not added twice');
+    assert.deepEqual(t.signatures.standardSignatures.patientSignature.strokes.strokes, [[1, 2], [3, 4]], 'a signature that is on the run is never written over'); }
+  assert.ok((await T.record(b)).autosaves - autos <= 1, 'and next to nothing was sent the second time');
 });
 
 test('a copy button beside a saved treatment on the Flowchart tab enters it again as a new one with the current time, every other value the same', async () => {

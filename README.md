@@ -14,6 +14,9 @@ to bad signal or a hung page.
   ESO has really accepted every change. Signatures are just data in those saves, so they go too.
 - **Reloaded page, hung run, ruined run?** Open Current Runs on the card and push a whole recorded run
   back into the run that is open with one tap (open a new run first to restore into a fresh one).
+  What the run already held on ESO goes with the push too, whoever typed it and on whatever tablet: a
+  run that was only opened on this device stays under Current Runs for a day and can be pushed into
+  the open run, page by page.
 - **Always loud.** Logged out, a change ESO rejected, a run that has been held for a while: the card
   turns red or amber and stays that way until it is resolved. There is a per-run log of everything
   that was sent and when.

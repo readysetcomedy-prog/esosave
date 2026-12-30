@@ -17,6 +17,39 @@ suite is run only when he asks for it, or for a big change (something shared by 
 as how a run is read or sent, sign-in, the settings sync, or the build itself), and even then
 alongside the build, never ahead of it. Not "to be safe".
 
+## Push into the open run: what the run already held goes too (0.20.29, 2026-12-30)
+
+The owner had himself put on another crew's run to push it into a second run: the signatures and the patient were not
+pushed. Why: "Push into the open run" (`restoreInto`, inject.js) replayed only the changes THIS browser recorded, and
+he had typed none of that run. His ask, in his words: "simply saving anything to the browser that is in the run you're
+opening is enough ... we are simply adding what anyone did. No reason to add the extra step of a new button." And of a
+locked run: "It should delete after a time, if they haven't done it by then then no worries."
+
+- **What I told him wrongly, and corrected:** that ESO Save already kept the downloaded tabs in the browser. It did
+  only for a run with something saved to it; a run that was only opened was never written to storage (`persist`
+  returned early) and was cleared at the next sweep.
+- **`pictureInto(src, tgt, wanted)`** runs inside `restoreInto` before the recorded changes are queued (not for the
+  test baseline, not into the same run). For each page being pushed it reads the source's tab (`currentModel`: from
+  ESO when there is signal, the kept copy otherwise) and the target's, and writes with `saveOpsIsolating`:
+  every plain field ESO's field list knows where the target does not hold the same (a No is not written; `S.fcAll` is
+  every field config, the call's own included, learned at each load); the entries of the ten kinds in `CATALOG_ITEMS`
+  at their own times, added as ESO's screens add them (`PIC_ROOT_REF`, `picRootType`; an assessment's findings one by
+  one); a signature's strokes as `{ strokes, signTimestamp }`, only where the target has none. An entry the recorded
+  changes add themselves is left to them; one put in from that run before is not put in again (`tgt.pictured`); an
+  entry's old id maps to its new one (`tgt.keyMap`) so a recorded change to it still lands. Crew ids are mapped by
+  `mapCrew` as before. Never: the run number, ESO's bookkeeping, what ESO works out itself (`PIC_NEVER`), the crew
+  list and every other list of a kind not known here (named in the log line), attachments.
+- **The run number** still goes with the Incident page when the source has changes recorded here (as it always did,
+  for a ruined run restored into a fresh one). A run that was only opened never gives its number.
+- **Kept for a day:** a run with its tabs read and nothing saved is now persisted, listed under Current Runs for 24
+  hours ("nothing typed on this device; what it holds on ESO can be pushed"), locked or not, the eight opened last
+  (`purgeLocked`, content.js; background.js leaves them for the day). Runs with recorded changes clear as before.
+- **The picker** offers every page of a run whose tabs are held, not only pages with recorded saves.
+- **Not proven on real ESO:** every write here is in the form recorded from ESO's own screens, but a whole run has
+  never been pushed this way against the real thing. Patient and other signature lines besides the crew's, and the
+  format of the time ESO returns with a signature, are the least certain. What ESO refuses is named in the run's log.
+- Test: "a run that was only opened on this device can be pushed into the open run".
+
 ## Monitor import from the LIFEPAK 15: the board is STARTED (2026-12-21); the monitor and the iPad side are not
 
 **Where it stands (2026-12-21).** The owner has the two plain boards, no monitor with him, and said "Start the board".

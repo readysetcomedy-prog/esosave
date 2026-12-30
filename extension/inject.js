@@ -27,7 +27,7 @@
   if (ext) return;
   if (window.__esosave) return;
 
-  const VERSION = '0.20.28';
+  const VERSION = '0.20.29';
   const API_PREFIX_RE = /^\/ehr\/api\/+/i;
   const FAKE_OK_TEXT = '{"result":"Success","data":[]}';
   const PROBE_PATH = '/ehr/api/thirdpartydata/partners';
@@ -164,7 +164,10 @@
 
   const persistTimers = new Map();
   function persist(run, now) {
-    if (!run.batches.length && !run.pendingCreate) return; // nothing worth keeping yet
+    // nothing worth keeping yet: nothing saved to it, and its tabs not read. A run that was only opened is kept once its tabs
+    // have been read (the owner, 2026-12-30: "upon opening it saves it to your browser"), so that it can be pushed into
+    // another run from this browser after a reload; the extension side lets those go after a day (`purgeLocked`).
+    if (!run.batches.length && !run.pendingCreate && !(run.prefetchedAt && Object.keys(run.views || {}).length)) return;
     clearTimeout(persistTimers.get(run.recordId));
     const flush = () => {
       persistTimers.delete(run.recordId);
@@ -583,6 +586,158 @@
     const s = String(scope || '').toLowerCase();
     return PAGE_SCOPES.find(p => p.toLowerCase() === s) || 'incident';
   }
+  // ---- What a run already held (the owner, 2026-12-30). "Push into the open run" replayed only the changes this browser
+  // had recorded, so a run charted on another tablet pushed nothing: its signatures and its patient were on ESO, not here
+  // ("simply saving anything to the browser that is in the run you're opening is enough ... we are simply adding what anyone
+  // did"). The browser has each tab of a run it has opened (`run.views`), and reads them again from ESO when there is
+  // signal. So before the recorded changes are replayed, what the source run holds on each page that is being pushed is
+  // written into the target, the way ESO's own screens write it:
+  //   - every plain field ESO's field list knows (a No is not written: only a Yes, a pick, a number, a text, a date), where
+  //     the target does not already hold the same; the patient's name and the times included
+  //   - the entries of the kinds ESO Save knows how to add (vitals, treatments, assessments with their findings, history,
+  //     allergies, medications, belongings, signs, protocols, immunizations), each at its own time; one the recorded changes
+  //     add themselves is left to them, and one put in from this run before is not put in twice (`tgt.pictured`)
+  //   - a signature's pen strokes, only where the target has none (a signature is never written over)
+  // Never: the run number, the crew list and any other list of a kind not known here (named in the log), attachments, and
+  // ESO's own bookkeeping. What ESO refuses is left out and named, the rest goes (`saveOpsIsolating`).
+  const PIC_NEVER = [
+    /^(search|faxHistory|positiveIdProviderConfirm|m2m|pcrHeader|imports|demFilesGenerate|attachments|quickTreats)\./,
+    /^incident\.response\.(incidentNumber|runNumber|unitCapabilityID|unitsLevelOfCareID)$/,
+    /^narrative\.clinicalImpression\.protocolAgeCategoryId$/, /^narrative\.supportingSignsAndSymptoms\b/, /^assessments\.assessments\b/,
+    /^(patient\.demographics\.(weightKg|heightFtComponent|heightInComponent)|forms\.specialtyForms\.lams\.strokeScore)$/, // ESO's own to work out: refused when sent (2026-12-04)
+    /\.(itemId|mobileToMobile|softDeleted|fileId|imageType|version)$/,
+  ];
+  const PIC_META = new Set(['itemId', 'mobileToMobile', 'softDeleted', 'fileId', 'imageType', 'version', 'summary', 'treatmentName']);
+  const PIC_VITAL_COMPUTED = /shockIndex|temperatureC$|etCO2mmHg|etCO2Percentage|etCO2kPa|coDecimal|patientSide|patientPosture|glascowComaTotalScore|revisedTrauma/; // ESO works these out itself (the same list the templates leave out)
+  const PIC_FIRST = /^incident\.disposition\.(unitDispositionItemID|patientEvaluationCareDispositionItemID|crewDispositionItemID|transportDispositionItemID)$/;
+  // each kind of entry is added under the reference and the type ESO's own screens add it with (recorded; the same table the templates use)
+  const PIC_ROOT_REF = { 'vitals.vitalSigns': 'VITALSIGN', 'flowchartTreatments.treatments': 'FLOWCHARTTREATMENT', 'assessments.assessmentsV2': 'ASSESSMENT2', 'patient.patientMedicalHistories': 'PATIENTMEDICALHISTORY', 'patient.patientAllergies': 'PATIENTALLERGIES', 'patient.patientMedications': 'PATIENTMEDICATIONS', 'patient.patientPersonalItems': 'PATIENTPERSONALITEMS', 'narrative.supportingSignsAndSymptomsEnhanced.signsAndSymptomsEnhanced': 'SIGNSANDSYMPTOMSENHANCED', 'narrative.clinicalImpression.protocolsUsed.items': 'PROTOCOLSUSED', 'patient.patientImmunizations.items': 'PATIENTIMMUNIZATIONS' };
+  const picRootType = (kind) => ['history', 'allergy', 'medication', 'belonging'].includes(kind) ? 'fieldGroup' : ['protocol', 'immunization'].includes(kind) ? 'collection' : 'collectionWithData';
+  const picRows = (raw) => Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.entries(raw).map(([k, x]) => (x && typeof x === 'object' ? { itemId: k, ...x } : null)) : []);
+  const picCoerce = (v, t) => t === 'string' || t === 'phone' || t === 'ssn' ? String(v) : t === 'integer' && typeof v === 'string' && v.trim() !== '' && !isNaN(Number(v)) ? Number(v) : v;
+  const picStamp = (v) => { const t = String(v == null ? '' : v); if (/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2}$/.test(t)) return t; const d = t ? new Date(t) : null; return d && !isNaN(d.getTime()) && d.getFullYear() > 1990 ? fmtEsoLocal(d) : esoNow(); };
+  async function pictureInto(src, tgt, wanted) {
+    const fc = S.fcAll;
+    if (!fc || !fc.size) { log(tgt, `What ${src.incidentNumber || 'the other run'} already held was not put in: ESO's field list has not been seen since this page was opened. Reload the page, then push again.`, 'warn'); return; }
+    // entries the recorded changes add themselves: by the id they were sent under, the id ESO gave, and what was picked
+    const own = new Set();
+    for (const b of src.batches) { if (b.status === 'dropped') continue; for (const op of (b.ops || [])) { const m = op && op.verb === 'ADD' && op.isComplexType && /\.\['([^']+)'\]$/.exec(op.address || ''); if (!m) continue; own.add(m[1]); if (op.value && typeof op.value === 'object' && op.value.itemId != null) own.add(String(op.value.itemId)); } }
+    for (const b of src.batches) for (const m of (b.mappings || [])) { if (!m) continue; if (own.has(String(m.originalKey))) own.add(String(m.newKey)); else if (own.has(String(m.newKey))) own.add(String(m.originalKey)); }
+    for (const [k, v] of Object.entries(src.keyMap || {})) { if (own.has(String(k))) own.add(String(v)); else if (own.has(String(v))) own.add(String(k)); }
+    tgt.pictured = tgt.pictured || {};
+    const seen = tgt.pictured[src.realId || src.recordId] = tgt.pictured[src.realId || src.recordId] || {};
+    const order = new Map([...fc.keys()].map((a, i) => [a, i]));
+    const rank = (op) => (PIC_FIRST.test(op.address) ? -1e6 : 0) + (op.dataType === 'multiselect' ? 1e6 : 0) + (order.has(op.address.replace(/\.\['[^']*'\]$/, '')) ? order.get(op.address.replace(/\.\['[^']*'\]$/, '')) : 5e5);
+    const from = src.incidentNumber || 'the other run';
+    let nf = 0, ni = 0, ns = 0, held = false; const left = new Set(), refusedAll = [], pages = [];
+    for (const sc of SCOPE_ORDER) {
+      if (wanted && !wanted.has(sc)) continue;
+      const view = RUN_VIEWS[sc]; if (!view) continue;
+      const q = sc === 'assessments' ? '?getAssessmentListsData=true' : '';
+      let m = null, tm = null;
+      try { m = await currentModel(src, view, q); } catch (e) { m = null; }
+      if (!m) continue;
+      try { tm = await currentModel(tgt, view, q); } catch (e) { tm = null; }
+      const plain = [], sigs = [], entries = [], added = [];
+      const itemRoots = Object.keys(CATALOG_ITEMS).filter(r => r.startsWith(sc + '.'));
+      const items = (root, raw, traw) => {
+        const kind = CATALOG_ITEMS[root], rref = PIC_ROOT_REF[root] || (fc.get(root) || {}).r; if (!rref) { left.add(root); return; }
+        const trows = picRows(traw);
+        for (const row of picRows(raw)) {
+          if (!row || row.softDeleted === true || row.itemId == null) continue;
+          const id = String(row.itemId), mark = `${root}:${id}`;
+          if (own.has(id) || seen[mark]) continue;
+          const picked = ['history', 'allergy', 'medication', 'belonging'].includes(kind);
+          let init;
+          switch (kind) {
+            case 'vital': init = { vitalSignDateTime: row.vitalSignDateTime }; break;
+            case 'treatment': init = { flowchartTreatmentRegistryId: row.flowchartTreatmentRegistryId, treatmentDate: row.treatmentDate }; break;
+            case 'assessment': init = { assessmentDate: row.assessmentDate, assessmentTime: row.assessmentTime || row.assessmentDate }; break;
+            case 'history': case 'allergy': case 'medication': case 'belonging': init = { itemId: row.itemId }; break;
+            case 'sign': init = { primaryId: row.primaryId, signId: row.signId, isPrimary: row.isPrimary !== false }; break;
+            default: init = {};
+          }
+          if (Object.values(init).some(x => x === null || x === undefined || x === '')) { left.add(`${root} (an entry with no ${Object.keys(init).find(k => init[k] == null || init[k] === '')})`); continue; }
+          if (picked && trows.some(t => t && t.softDeleted !== true && String(t.itemId) === id)) { seen[mark] = 1; continue; } // the run has that one already
+          const key = uuid(), base = `${root}.['${key}']`;
+          const one = [{ verb: 'ADD', address: base, fieldRef: rref, value: init, dataType: picRootType(kind), isComplexType: true }];
+          const iw = (obj, rel) => {
+            for (const [k, v] of Object.entries(obj)) {
+              if (v === null || v === undefined || v === '') continue;
+              if (!rel && (PIC_META.has(k) || k in init)) continue;
+              const p = rel ? rel + '.' + k : k, def = fc.get(`${root}.${p}`);
+              if (kind === 'vital' && PIC_VITAL_COMPUTED.test(p)) continue;
+              if (kind === 'assessment' && p === 'findings') { for (const fd of picRows(v)) if (fd && fd.findingId && fd.findingLocationId) one.push({ verb: 'ADD', address: `${base}.findings.['${uuid()}']`, fieldRef: 'ASSESSMENT2FINDINGS', value: { findingId: fd.findingId, findingLocationId: fd.findingLocationId, present: fd.present !== false }, dataType: 'binary', isComplexType: true }); continue; }
+              if (Array.isArray(v)) {
+                if (v.some(el => el && typeof el === 'object')) { if (def && v.length) left.add(`${root}.${p}`); continue; }
+                if (!def) continue;
+                for (const el of v) if (el !== null && el !== '') one.push({ verb: 'ADD', address: `${base}.${p}.['${el}']`, fieldRef: def.r, value: el, dataType: 'multiselect' });
+                continue;
+              }
+              if (typeof v === 'object') { if (def && (def.t === 'collection' || def.t === 'collectionWithData')) { if (Object.keys(v).length) left.add(`${root}.${p}`); continue; } if (def && (def.t === 'strokes' || def.t === 'binary')) continue; iw(v, p); continue; }
+              if (!def || ['fieldGroup', 'collection', 'collectionWithData', 'binary', 'strokes'].includes(def.t)) continue;
+              if (def.t === 'boolean' && v !== true) continue;
+              if (def.t === 'multiselect') one.push({ verb: 'ADD', address: `${base}.${p}.['${v}']`, fieldRef: def.r, value: v, dataType: 'multiselect' });
+              else one.push({ verb: 'EDIT', address: `${base}.${p}`, fieldRef: def.r, value: picCoerce(v, def.t), dataType: def.t });
+            }
+          };
+          iw(row, '');
+          entries.push(...one); added.push({ mark, id, key });
+        }
+      };
+      const walk = (obj, path, tobj) => {
+        for (const [k, v] of Object.entries(obj)) {
+          if (v === null || v === undefined || v === '') continue;
+          const a = `${path}.${k}`;
+          if (PIC_NEVER.some(re => re.test(a))) continue;
+          const tv = tobj && typeof tobj === 'object' && !Array.isArray(tobj) ? tobj[k] : undefined;
+          if (itemRoots.includes(a)) { items(a, v, tv); continue; }
+          const def = fc.get(a);
+          if (def && def.t === 'strokes') { // a signature: the pen strokes as ESO holds them, with the time they were put there (ESO's own save of one, recorded)
+            const st = Array.isArray(v) ? v : (v && typeof v === 'object' ? v.strokes : null); if (!Array.isArray(st) || !st.length) continue;
+            const tk = Array.isArray(tv) ? tv : (tv && typeof tv === 'object' ? tv.strokes : null); if (Array.isArray(tk) && tk.length) continue; // signed on the target already: never written over
+            sigs.push({ verb: 'EDIT', address: a, fieldRef: def.r, value: { strokes: st, signTimestamp: picStamp((!Array.isArray(v) && v.signTimestamp) || obj.timestamp || obj.signTimestamp) }, dataType: 'strokes', isComplexType: true });
+            continue;
+          }
+          if (Array.isArray(v)) {
+            if (!v.length) continue;
+            if (v.some(el => el && typeof el === 'object')) { if (def) left.add(a); continue; } // a list of a kind not known here
+            if (!def) continue;
+            const have = new Set((Array.isArray(tv) ? tv : []).map(String));
+            for (const el of v) if (el !== null && el !== '' && !have.has(String(el))) plain.push({ verb: 'ADD', address: `${a}.['${el}']`, fieldRef: def.r, value: el, dataType: 'multiselect' });
+            continue;
+          }
+          if (typeof v === 'object') {
+            if (def && (def.t === 'collection' || def.t === 'collectionWithData')) { if (Object.keys(v).length) left.add(a); continue; }
+            if (def && def.t === 'binary') continue;
+            walk(v, a, tv); continue;
+          }
+          if (!def || ['fieldGroup', 'collection', 'collectionWithData', 'binary', 'strokes'].includes(def.t)) continue;
+          if (def.t === 'boolean' && v !== true) continue;
+          if (tv !== undefined && tv !== null && String(tv) === String(v)) continue; // the run holds that already
+          if (def.t === 'multiselect') plain.push({ verb: 'ADD', address: `${a}.['${v}']`, fieldRef: def.r, value: v, dataType: 'multiselect' });
+          else plain.push({ verb: 'EDIT', address: a, fieldRef: def.r, value: picCoerce(v, def.t), dataType: def.t });
+        }
+      };
+      walk(m, sc, tm);
+      plain.sort((x, y) => rank(x) - rank(y));
+      const ops = plain.concat(sigs, entries);
+      if (!ops.length) continue;
+      const r = await saveOpsIsolating(tgt, sc, ops, `what ${from} held on the ${sc} tab`, 'picture');
+      if (!r.ok) { log(tgt, `What ${from} already held on the ${sc} tab could not be put in. ${r.error || ''}`, 'error'); continue; }
+      if (r.held) held = true;
+      const bad = new Set(r.refused.map(x => x.op));
+      for (const x of r.refused) { refusedAll.push(x.op.address); log(tgt, `From ${from}: ESO would not take ${x.op.address.replace(/\.\['[^']*'\]/g, '')} on the ${sc} tab: ${x.error}. Left out.`, 'warn'); }
+      { const took = ops.filter(op => !bad.has(op)); noteTimes(tgt, took); }
+      // an entry that went in is not put in again by a second push, and a recorded change to it finds it under its new id
+      for (const e of added) { const base = entries.find(op => op.verb === 'ADD' && op.isComplexType && op.address.endsWith(`['${e.key}']`)); if (base && bad.has(base)) continue; seen[e.mark] = 1; if (e.id !== e.key && !tgt.keyMap[e.id]) tgt.keyMap[e.id] = e.key; ni++; }
+      nf += plain.filter(op => !bad.has(op)).length; ns += sigs.filter(op => !bad.has(op)).length; pages.push(sc);
+      persist(tgt);
+    }
+    const bits = [nf ? `${nf} field${nf === 1 ? '' : 's'}` : '', ni ? `${ni} entr${ni === 1 ? 'y' : 'ies'}` : '', ns ? `${ns} signature${ns === 1 ? '' : 's'}` : ''].filter(Boolean);
+    log(tgt, bits.length ? `From what ${from} already held (${pages.join(', ')}): ${bits.join(', ')} put in${held ? ', held until ESO answers' : ''}${refusedAll.length ? `; ${refusedAll.length} refused by ESO and left out` : ''}.${left.size ? ` Not copied, because ESO Save does not know how to add them: ${[...left].slice(0, 12).join(', ')}${left.size > 12 ? ' and more' : ''}.` : ''}` : `What ${from} already held: nothing that this run does not hold already${left.size ? ` (not copied, because ESO Save does not know how to add them: ${[...left].slice(0, 12).join(', ')})` : ''}.`, refusedAll.length ? 'warn' : 'good');
+    emit();
+  }
   // `hand`: only what was put in on ESO's own pages (not what a template, the Quick PCR or a facesheet wrote), and never the
   // run's number: a run kept as the baseline for test calls, pulled into another
   async function restoreInto(sourceId, targetId, pages, hand) {
@@ -605,13 +760,18 @@
     if (targetId !== sourceId) {
       for (const b of src.batches) for (const m of (b.mappings || [])) if (m.newKey && m.originalKey) tgt.keyMap[m.newKey] = m.originalKey;
       await mapCrew(tgt, targetId, src.crew);
+      // what the run already held, before the changes recorded here are laid over it (not for the test baseline, which is
+      // only what was put in by hand)
+      if (!hand && !tgt.locked) { try { await pictureInto(src, tgt, wanted); } catch (e) { log(tgt, `What ${src.incidentNumber || 'the other run'} already held could not be put in: ${String(e && e.message || e).slice(0, 200)}. The changes recorded on this device are still pushed.`, 'warn'); } }
     }
     let n = 0;
     // the run number goes with the push when the Incident page does: a number the source got from
     // ESO (a CAD import) is written as the one save the recorded changes do not carry
     const carriesNumber = src.batches.some(b => b.status !== 'dropped' && Array.isArray(b.ops) && b.ops.some(op => op && op.address === 'incident.response.incidentNumber'));
     const num = src.incidentNumber && !/^PENDING/i.test(src.incidentNumber) ? src.incidentNumber : null;
-    if (num && !hand && !carriesNumber && targetId !== sourceId && (!wanted || wanted.has('incident'))) {
+    // (a run that was only opened here, with nothing recorded, never gives its number: that push is of what another crew
+    // charted into a run that has a number of its own, and a wrong number pulls the wrong call's times)
+    if (num && !hand && !carriesNumber && targetId !== sourceId && (!wanted || wanted.has('incident')) && src.batches.some(b => b.status !== 'dropped')) {
       tgt.batches.push({ seq: tgt.nextSeq++, ts: Date.now(), origTs: Date.now(), scope: 'incident', ops: [{ verb: 'EDIT', address: 'incident.response.incidentNumber', fieldRef: 'INCIDENTNUMBER', value: num, dataType: 'string' }], status: 'held', attempts: 0, restored: true });
       n++;
     }
@@ -1116,6 +1276,9 @@
     const fc = j && j.fieldConfigs, lists = j && j.lists;
     if (!fc || typeof fc !== 'object') return;
     const version = String(j.bundleVersion || j.configVersion || '');
+    // every field of ESO's list, the call's own included (the catalog below leaves those out for templates): what a push of
+    // one run into another writes from what the run already held (`pictureInto`). Page side only, learned at each load.
+    { const all = new Map(); for (const [a, c] of Object.entries(fc)) if (c && c.fieldRef && c.dataType) all.set(a, { r: c.fieldRef, t: c.dataType }); S.fcAll = all; }
     if (S.catalog && S.catalog.version === version && S.catalog.own && S.catalog.own.places) return;
     const roots = Object.keys(CATALOG_ITEMS);
     const fields = [], need = new Set();
