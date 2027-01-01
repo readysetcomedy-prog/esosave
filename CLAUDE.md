@@ -2141,6 +2141,20 @@ repo.** The model is a constant in the function (`MODEL`). The function logs not
   vitals become `vital` items at their printed times (`MAP` of the function's names to ESO's
   member fields; merged into an unsent entry of the same minute), with the ECG type, rhythm
   and notes only as the monitor printed them. Only these three kinds are sent to be read.
+- **The AI cost count (2027-01-01): do not take it out, and do not deploy a copy without it.** The website now counts
+  what every AI feature costs (table `ai_usage_daily`, written through the database function `ai_usage_add`; both
+  are the website's and already exist: nothing is made in the database from here). Each function carries the same
+  block, "// ---- AI cost count ----", right under its opening comment: it wraps `fetch`, reads a copy of each
+  OpenAI answer after the fact, and adds the tokens under its `AI_FEATURE`. Here that name is exactly `"ESO Save"`
+  (any other spelling makes a second row on the website's cost screen). The block came from the website repository's
+  `supabase/functions/dispatch-help/index.ts` (branch `claude/fix-pcr-permissions-PHg16`) and only counts: it must
+  never change what the function does. The website's session had put it on the running copy first (version 30,
+  from the built code, with a copy of this function recovered into the website repository); the owner asked for it
+  in this source so a deploy from here keeps it. Done: pasted, and deployed from this source as version 31 with
+  `verify_jwt` true. Before deploying, this source and the running copy were compared with types and formatting
+  removed: identical. Checked after: one made-up review through the deployed function, and today's "ESO Save" row
+  went from 1 call to 2, still one row. **This repository's `index.ts` is the source to deploy from**; the copy in
+  the website repository is the built form of the same thing.
 - Deploying the function: the Management API, `POST /v1/projects/<ref>/functions/deploy?slug=esosave-ai`
   (multipart: `metadata` JSON with `entrypoint_path`, `name`, `verify_jwt: true`; `file`), with
   a token of the owner's. The owner asked for it to be deployed from a session (2026-12-07).

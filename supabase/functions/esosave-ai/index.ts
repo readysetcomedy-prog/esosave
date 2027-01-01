@@ -15,6 +15,39 @@
 // Deployed by the Management API (see CLAUDE.md, "The AI"). The model is fixed below (the owner's choice).
 // NOT DEPLOYED YET (2026-12-07): it waits for a working Supabase access token and the model's exact name.
 
+// ---- AI cost count ----
+// Every call this function makes to OpenAI is counted (tokens in, already-seen tokens, tokens out), by day,
+// feature and model, so the admin dashboard can show what all the AI features cost together. The count is
+// taken from a copy of the answer after the fact: it never slows, changes or breaks the call itself.
+const AI_FEATURE = "ESO Save";
+function aiCount(feature: string, model: string, x: { in?: number; cached?: number; out?: number; seconds?: number }, realFetch: typeof fetch = fetch) {
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const work = realFetch(`${Deno.env.get("SUPABASE_URL")}/rest/v1/rpc/ai_usage_add`, { method: "POST", headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ p_feature: feature, p_model: model, p_in: Math.round(x.in || 0), p_cached: Math.round(x.cached || 0), p_out: Math.round(x.out || 0), p_seconds: x.seconds || 0 }) }).then(r => r.body?.cancel()).catch(() => undefined);
+  try { (globalThis as any).EdgeRuntime?.waitUntil?.(work); } catch { /* the count is still sent */ }
+  return work;
+}
+{
+  const realFetch = globalThis.fetch.bind(globalThis);
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const res = await realFetch(input, init);
+    try {
+      const url = typeof input === "string" ? input : input?.url || String(input);
+      // sound (billed by the minute) and live listening are counted where they are used, not here
+      if (url.includes("api.openai.com") && res.ok && !url.includes("/audio/") && !url.includes("/realtime/")) {
+        let model = "";
+        try { const b = init?.body; model = typeof b === "string" ? String(JSON.parse(b).model || "") : ""; } catch { /* no model in the request */ }
+        res.clone().json().then((j: any) => {
+          const u = j?.usage; if (!u) return;
+          const cached = Number(u.prompt_tokens_details?.cached_tokens ?? u.input_tokens_details?.cached_tokens ?? 0);
+          return aiCount(AI_FEATURE, model || String(j?.model || ""), { in: Math.max(0, Number(u.prompt_tokens ?? u.input_tokens ?? 0) - cached), cached, out: Number(u.completion_tokens ?? u.output_tokens ?? 0) }, realFetch);
+        }).catch(() => undefined);
+      }
+    } catch { /* counting must never break the call */ }
+    return res;
+  }) as typeof fetch;
+}
+
 const MODEL = "gpt-6.2-astra"; // the owner's choice (the model ID as his OpenAI page gives it, 2026-12-07)
 const KEY = Deno.env.get("OPENAI_API_KEY");
 const cors = {
