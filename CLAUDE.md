@@ -3,6 +3,14 @@
 Browser extension (Chrome, and Safari on iPad via the Expo wrapper in `ios-app/`) for the ESO EHR
 web app. See README.md for what it does and how it is tested (`npm test`, `npm run test:inline`).
 
+## The website repository: the branch is `claude/fix-pcr-permissions-PHg16`, not `main`
+
+The owner deploys the live site (rmedems.com) from `readysetcomedy-prog/rmedwebsite`, branch
+`claude/fix-pcr-permissions-PHg16`. He has said so many times (again on 2027-01-01, after a session looked on `main`
+first and reported the branch as if it were news). `main` is months old. So: a fresh clone gives `main`, which is the
+wrong place; fetch that branch and read and work there, always. Never push to `main`. Only ESO Save related changes
+go into that repository, and "Files changed" are listed for him when any do.
+
 ## Testing: the owner's standing rule
 
 Do NOT run the whole suite after an edit, a fix, or a new version. The owner has said this more
